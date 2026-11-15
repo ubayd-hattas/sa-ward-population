@@ -140,7 +140,7 @@ Read-only, small, and replaceable by static files.
   - OpenAPI docs at `/api/v1/docs`
 - Every response carries `kind: "model_estimate"`, the interval, the model version and a link to the method page.
 - **Caching:** data for a version never change, so responses send long `Cache-Control` headers and Vercel's CDN serves most requests without invoking the function.
-- **Rate limiting:** an in-memory limiter does not work across serverless instances. Decision: rely on CDN caching and small paginated responses, add a per-IP limiter in the app as a best effort, and state the limits in the docs. Platform-level rate limiting on the Hobby plan is UNVERIFIED and to be checked in T5.2.
+- **Rate limiting:** an in-memory limiter does not work across serverless instances. Decision: rely on CDN caching and small paginated responses, add a per-IP limiter in the app as a best effort, and state the limits in the docs. Platform-level rate limiting is available on Hobby (verified 15 November 2026): one WAF rate-limit rule per project, fixed window, counted per IP, and counters are kept per region so the limit is approximate. T5.2 configures that one rule.
 - **Host:** Vercel Python function, same platform as the frontend, no expiring credit. Limits in `data-sources.md`.
 - **Fallback:** the export stage also writes `api-static/v1/wards/<ward_id>.json`. If Python hosting on the free tier stops working, the frontend and documentation point at those files and nothing else changes.
 
