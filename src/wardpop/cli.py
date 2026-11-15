@@ -29,9 +29,38 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-IMPLEMENTED: frozenset[str] = frozenset({"ee"})
+IMPLEMENTED: frozenset[str] = frozenset({"ingest", "ee"})
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
+
+
+def _ascii(text: str) -> str:
+    """Windows consoles may not print every character a library error contains."""
+    return text.encode("ascii", "replace").decode("ascii")
+
+
+@app.command("ingest", help=STAGES["ingest"])
+def ingest() -> None:
+    # Imported here so that `wardpop --help` stays fast.
+    from wardpop.ingest.raw import IngestError
+    from wardpop.ingest.tables import format_report, run_ingest, write_tables
+
+    if not config.RAW_DIR.is_dir():
+        typer.echo(
+            f"No raw data folder at {config.RAW_DIR}. The Stats SA files are downloaded by hand "
+            "and listed in data/raw-manifest.json; see docs/data-sources.md.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    try:
+        result = run_ingest(config.RAW_DIR, config.RAW_MANIFEST)
+        written = write_tables(result, config.INTERIM_DIR) if result.ok else []
+    except IngestError as err:
+        typer.echo(_ascii(f"ingest stopped: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(format_report(result, written, root=config.REPO_ROOT))
+    if not result.ok:
+        raise typer.Exit(code=1)
 
 
 @ee_app.command("check")
@@ -75,5 +104,5 @@ def _stub(stage: str) -> Callable[[], None]:
 for _name, _help in STAGES.items():
     if _name == "ee":
         app.add_typer(ee_app, name="ee", help=_help)
-    else:
+    elif _name not in IMPLEMENTED:
         app.command(name=_name, help=_help)(_stub(_name))
