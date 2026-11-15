@@ -211,6 +211,18 @@ def eecu_projection(
     ]
 
 
+def eecu_projection_lines(outcomes: list[ExportOutcome], area_km2: float) -> list[str]:
+    """EECU of the tasks that ran now, per km2 of `area_km2`, for any batch of exports."""
+    ran = [o for o in outcomes if o.eecu_seconds is not None]
+    if not ran:
+        return ["EECU: nothing ran in this call (all outputs already existed)."]
+    seconds = sum(o.eecu_seconds or 0.0 for o in ran)
+    return [
+        f"EECU: {seconds:,.0f} s ({seconds / 3600:.2f} h) for {area_km2:,.0f} km2 "
+        f"({seconds / area_km2:.3f} s per km2) over {len(ran)} task(s)"
+    ]
+
+
 def output_paths(province: str, params: BuildingParams, out_dir: Path) -> tuple[Path, Path]:
     stem = f"buildings_{params.year}_{province}"
     return out_dir / f"{stem}.csv", out_dir / f"{stem}.meta.json"

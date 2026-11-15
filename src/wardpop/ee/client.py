@@ -235,6 +235,40 @@ class RealEeClient:
         features = ee.FeatureCollection(self._abs(relative)).getInfo()["features"]
         return [dict(f["properties"]) for f in features]
 
+    def start_atom_count(self, chunk: Any, params: BuildingParams) -> str:
+        atoms = ee.FeatureCollection(
+            [
+                ee.Feature(ee.Geometry(f["geometry"], "EPSG:4326", False), f["properties"])
+                for f in chunk.features
+            ]
+        )
+        stats = (
+            building_image(params, chunk.crs)
+            .select(["building_count", "valid_area_m2"])
+            .reduceRegions(
+                collection=atoms,
+                reducer=ee.Reducer.sum(),
+                scale=params.scale_m,
+                crs=chunk.crs,
+                tileScale=4,
+            )
+        )
+        rows = stats.map(
+            lambda f: ee.Feature(
+                f.geometry().centroid(maxError=1),
+                {
+                    "atom_id": f.get("atom_id"),
+                    "building_count": f.get("building_count"),
+                    "valid_area_m2": f.get("valid_area_m2"),
+                },
+            )
+        )
+        task = ee.batch.Export.table.toAsset(
+            collection=rows, description=chunk.description, assetId=self._abs(chunk.output)
+        )
+        task.start()
+        return str(task.id)
+
     def raster_sums(
         self,
         geometry: dict[str, Any],
