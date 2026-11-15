@@ -56,6 +56,9 @@ class FakeEe:
     descriptions: dict[str, str] = field(default_factory=dict)
     started: list[str] = field(default_factory=list)
     batches: list[Batch] = field(default_factory=list)
+    empty_atoms: set[str] = field(default_factory=set)
+    coverage: float = 1.0
+    atom_params: Any = None
 
     # --- tasks
     def asset_exists(self, relative: str) -> bool:
@@ -131,6 +134,23 @@ class FakeEe:
                 }
             )
         return self._start(batch.description, batch.output, rows)
+
+    # --- crosswalk atoms
+    def start_atom_count(self, chunk: Any, params: Any) -> str:
+        self.atom_params = params
+        rows = []
+        for f in chunk.features:
+            geom = shapely.geometry.shape(f["geometry"])
+            area = float(geodesic_area_km2(np.array([geom], dtype=object))[0]) * 1e6
+            empty = f["properties"]["atom_id"] in self.empty_atoms
+            rows.append(
+                {
+                    "atom_id": f["properties"]["atom_id"],
+                    "building_count": None if empty else 2.5,
+                    "valid_area_m2": None if empty else area * self.coverage,
+                }
+            )
+        return self._start(chunk.description, chunk.output, rows)
 
     def read_table(self, relative: str) -> list[dict[str, object]]:
         return [dict(r) for r in self.assets[relative]]

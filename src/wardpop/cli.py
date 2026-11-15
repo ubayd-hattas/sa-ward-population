@@ -35,9 +35,10 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-IMPLEMENTED: frozenset[str] = frozenset({"ingest", "ee"})
+IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee"})
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
+crosswalk_app = typer.Typer(help=STAGES["crosswalk"], no_args_is_help=True, add_completion=False)
 
 
 def _ascii(text: str) -> str:
@@ -240,6 +241,177 @@ def ee_check_buildings() -> None:
     typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
 
 
+@crosswalk_app.command("cut")
+def crosswalk_cut() -> None:
+    """Cut the 2011, 2016 and 2020 wards into atoms and find unchanged wards (laptop)."""
+    import polars as pl
+
+    from wardpop.crosswalk.stage import PAIRS, cut, unchanged_path
+
+    for year in (2011, 2016, 2020):
+        _ward_table_for(year)
+    atoms = cut(config.INTERIM_DIR)
+    need = atoms.filter(pl.col("needs_count"))
+    need_km2 = float(need["area_m2"].sum()) / 1e6
+    all_km2 = float(atoms["area_m2"].sum()) / 1e6
+    typer.echo(
+        f"{atoms.height:,} atoms; {need.height:,} need a count, "
+        f"{need_km2:,.0f} km2 of {all_km2:,.0f}"
+    )
+    for old, new in PAIRS:
+        matches = pl.read_parquet(unchanged_path(config.INTERIM_DIR, old, new))
+        typer.echo(f"{old} to {new}: {matches.height:,} unchanged wards")
+
+
+@crosswalk_app.command("count")
+def crosswalk_count(
+    pilot: Annotated[
+        str | None,
+        typer.Option(help="Count only atoms in 2020 wards with this 5-digit prefix (a pilot)."),
+    ] = None,
+) -> None:
+    """Count 2016 buildings per atom in Earth Engine, province by province under the EECU cap."""
+    import ee
+    import polars as pl
+
+    from wardpop.crosswalk.stage import ATOMS, COUNTS
+    from wardpop.ee.budget import BudgetError, check_budget
+    from wardpop.ee.buildings import eecu_projection_lines
+    from wardpop.ee.pieces import PILOT_EECU_PER_KM2, PiecesError, count_atoms
+    from wardpop.ee.tasks import EeTaskError
+
+    path = config.INTERIM_DIR / ATOMS
+    if not path.is_file():
+        typer.echo("Run `uv run wardpop crosswalk cut` first.", err=True)
+        raise typer.Exit(code=2)
+    atoms = pl.read_parquet(path).filter(pl.col("needs_count"))
+    if pilot:
+        atoms = atoms.filter(pl.col("ward_id_2020").str.starts_with(pilot))
+    log = config.EE_DIR / "eecu-log.csv"
+    client = _ee_client("crosswalk count")
+    rate = PILOT_EECU_PER_KM2
+    parts = []
+    # One province at a time (first digit of the 2020 ward code), checking the budget before each.
+    for province in sorted(atoms["ward_id_2020"].str.slice(0, 1).unique()):
+        batch = atoms.filter(pl.col("ward_id_2020").str.starts_with(province))
+        km2 = float(batch["area_m2"].sum()) / 1e6
+        try:
+            used = check_budget(log, km2 * rate / 3600)
+        except BudgetError as err:
+            typer.echo(f"count stopped before province {province}: {err}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(f"Province {province}: {km2:,.0f} km2; month so far {used:.1f} EECU-hours")
+        try:
+            counts, outcomes = count_atoms(client, batch, log, echo=typer.echo)
+        except (PiecesError, EeTaskError, ee.EEException) as err:
+            typer.echo(_ascii(client.scrub(f"count stopped: {err}")), err=True)
+            raise typer.Exit(code=1) from None
+        for line in eecu_projection_lines(outcomes, km2):
+            typer.echo(line)
+        spent = sum(o.eecu_seconds or 0.0 for o in outcomes)
+        if spent > 0:
+            rate = max(rate, spent / km2)  # project the next province at the worst rate seen
+        parts.append(counts)
+    counts = pl.concat(parts)
+    out = config.INTERIM_DIR / (
+        f"crosswalk_atom_counts_2016_pilot_{pilot}.parquet" if pilot else COUNTS
+    )
+    counts.write_parquet(out)
+    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}, {counts.height:,} atoms")
+
+
+@crosswalk_app.command("build")
+def crosswalk_build() -> None:
+    """Weights for every pair, the fixed test, and the history table if the test passes."""
+    import json
+
+    import pandera.errors
+    import polars as pl
+
+    from wardpop.crosswalk.evaluate import format_report
+    from wardpop.crosswalk.stage import (
+        COUNTS,
+        HISTORY,
+        MISLABELLED,
+        history_table,
+        weights_and_test,
+        weights_path,
+    )
+    from wardpop.crosswalk.weights import CrosswalkError
+
+    interim = config.INTERIM_DIR
+    for needed, command in ((COUNTS, "count"), (MISLABELLED, "cut")):
+        if not (interim / needed).is_file():
+            typer.echo(f"Run `uv run wardpop crosswalk {command}` first.", err=True)
+            raise typer.Exit(code=2)
+    census_on_2016 = pl.read_parquet(interim / "census2011_on_2016wards.parquet")
+    census_on_2011 = pl.read_parquet(interim / "census_1996_2011_on_2011wards.parquet")
+    try:
+        built = weights_and_test(
+            interim,
+            census_on_2016,
+            census_on_2011,
+            _ward_table_for(2016).select("ward_id", "muni_code"),
+        )
+    except (CrosswalkError, pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
+        typer.echo(_ascii(f"build stopped: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+
+    lines = [
+        f"Atoms dropped as mislabelled: {built.dropped_atoms.height:,}, "
+        f"{float(built.dropped_atoms['outside_m2'].sum()):,.0f} m2 outside their wards in total",
+        f"2016 layer coverage over counted atoms: {built.count_coverage:.4f}",
+    ]
+    for (old, new), table in built.weights.items():
+        table.write_parquet(weights_path(interim, old, new))
+        bases = dict(table.group_by("basis").len().iter_rows())
+        lines.append(
+            f"{old} to {new}: {table.height:,} pieces, by basis {bases}; "
+            f"{built.area_fallback_wards[(old, new)]} old wards split by area (no buildings)"
+        )
+    lines.append(format_report(built.test))
+    lines.append("Worst 20 changed 2016 wards (error relative to Stats SA):")
+    lines += [
+        f"  {w} {m} Stats SA {s:,.0f} carried {c:,.0f} error {e:+.1%}"
+        for w, m, s, c, e in built.test.worst.iter_rows()
+    ]
+    report = "\n".join(lines)
+    # Saved before anything else can fail: the test runs once.
+    (interim / "crosswalk-test-report.txt").write_text(report + "\n", encoding="utf-8")
+    (interim / "crosswalk-test-figures.json").write_text(
+        json.dumps({"checks": built.test.checks, "figures": built.test.figures}, indent=2),
+        encoding="utf-8",
+    )
+    typer.echo(report)
+
+    if not built.test.persons_pass:
+        typer.echo("No census-history table written (test failed).")
+        return
+    try:
+        history = history_table(
+            built,
+            pl.read_parquet(interim / "ward_population_2022.parquet"),
+            census_on_2016,
+            census_on_2011,
+        )
+    except (CrosswalkError, pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
+        typer.echo(_ascii(f"history not written: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+    config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    history.write_parquet(config.PROCESSED_DIR / HISTORY)
+    flagged = int(history["reporting_only_negative_growth"].sum())
+    typer.echo(f"Wrote processed/{HISTORY}; {flagged} wards below their 2011 population")
+
+
+def _ward_table_for(year: int) -> "pl.DataFrame":
+    from wardpop.wards import read_wards, ward_table_path
+
+    if not ward_table_path(year).is_file():
+        typer.echo(f"No {year} ward table yet. Run `uv run wardpop ingest` first.", err=True)
+        raise typer.Exit(code=2)
+    return read_wards(year)
+
+
 def _stub(stage: str) -> Callable[[], None]:
     def run() -> None:
         typer.echo(f"{stage}: not implemented")
@@ -250,5 +422,7 @@ def _stub(stage: str) -> Callable[[], None]:
 for _name, _help in STAGES.items():
     if _name == "ee":
         app.add_typer(ee_app, name="ee", help=_help)
+    elif _name == "crosswalk":
+        app.add_typer(crosswalk_app, name="crosswalk", help=_help)
     elif _name not in IMPLEMENTED:
         app.command(name=_name, help=_help)(_stub(_name))

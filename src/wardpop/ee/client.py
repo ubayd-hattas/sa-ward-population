@@ -20,6 +20,7 @@ from wardpop.config import (
 )
 from wardpop.ee.buildings import Batch, BuildingParams
 from wardpop.ee.check import BoundingBox
+from wardpop.ee.pieces import row_point
 from wardpop.ee.tasks import ACTIVE_STATES, TaskStatus
 from wardpop.ee.upload import WardAssetSummary
 
@@ -234,6 +235,45 @@ class RealEeClient:
     def read_table(self, relative: str) -> list[dict[str, object]]:
         features = ee.FeatureCollection(self._abs(relative)).getInfo()["features"]
         return [dict(f["properties"]) for f in features]
+
+    def start_atom_count(self, chunk: Any, params: BuildingParams) -> str:
+        atoms = ee.FeatureCollection(
+            [
+                ee.Feature(
+                    ee.Geometry(f["geometry"], "EPSG:4326", False),
+                    {**f["properties"], "point": row_point(f["geometry"])},
+                )
+                for f in chunk.features
+            ]
+        )
+        stats = (
+            building_image(params, chunk.crs)
+            .select(["building_count", "valid_area_m2"])
+            .reduceRegions(
+                collection=atoms,
+                reducer=ee.Reducer.sum(),
+                scale=params.scale_m,
+                crs=chunk.crs,
+                tileScale=4,
+            )
+        )
+        rows = stats.map(
+            # A point computed on the laptop: Earth Engine cannot take the centroid of a
+            # zero-area atom.
+            lambda f: ee.Feature(
+                ee.Geometry.Point(f.get("point")),
+                {
+                    "atom_id": f.get("atom_id"),
+                    "building_count": f.get("building_count"),
+                    "valid_area_m2": f.get("valid_area_m2"),
+                },
+            )
+        )
+        task = ee.batch.Export.table.toAsset(
+            collection=rows, description=chunk.description, assetId=self._abs(chunk.output)
+        )
+        task.start()
+        return str(task.id)
 
     def raster_sums(
         self,

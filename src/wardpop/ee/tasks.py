@@ -113,3 +113,61 @@ def run_export(
     eecu = "unknown" if status.eecu_seconds is None else f"{status.eecu_seconds:,.1f} s"
     echo(f"  done   {description}: {eecu} EECU")
     return outcome
+
+
+@dataclass(frozen=True)
+class ExportSpec:
+    description: str
+    output: str
+    start: Callable[[], str]
+
+
+def run_exports(
+    client: TaskClient,
+    specs: list[ExportSpec],
+    log_path: Path,
+    poll_seconds: float = 30.0,
+    sleep: Callable[[float], None] = time.sleep,
+    echo: Callable[[str], None] = print,
+) -> list[ExportOutcome]:
+    """Like `run_export` for many outputs, but starts every missing task before waiting.
+
+    Earth Engine runs several tasks at once, so a long list finishes far sooner than one task
+    after another. Every task is waited for and logged; the first failure is raised after all
+    tasks have ended, so nothing is left running unlogged.
+    """
+    waiting: dict[str, ExportSpec] = {}
+    outcomes: dict[str, ExportOutcome] = {}
+    for spec in specs:
+        if client.asset_exists(spec.output):
+            outcomes[spec.description] = ExportOutcome(
+                spec.description, spec.output, "SKIPPED", None
+            )
+            append_log(log_path, outcomes[spec.description])
+            continue
+        active = client.find_active_task(spec.description)
+        task_id = active.task_id if active is not None else spec.start()
+        waiting[task_id] = spec
+    started = len(waiting)
+    if specs:
+        echo(f"  {len(specs) - started} skipped, {started} running or queued")
+    failures: list[str] = []
+    while waiting:
+        for task_id in list(waiting):
+            status = client.task_status(task_id)
+            if status.state in ACTIVE_STATES:
+                continue
+            spec = waiting.pop(task_id)
+            outcome = ExportOutcome(
+                spec.description, spec.output, status.state, status.eecu_seconds
+            )
+            outcomes[spec.description] = outcome
+            append_log(log_path, outcome)
+            if status.state != "COMPLETED":
+                failures.append(f"{spec.description} ended {status.state}: {status.error}")
+            echo(f"  {status.state.lower():<9} {spec.description} ({len(waiting)} left)")
+        if waiting:
+            sleep(poll_seconds)
+    if failures:
+        raise EeTaskError("; ".join(failures))
+    return [outcomes[s.description] for s in specs]
