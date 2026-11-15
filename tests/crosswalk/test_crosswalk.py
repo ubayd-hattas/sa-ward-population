@@ -162,3 +162,68 @@ def test_test_fails_on_ward_errors_even_with_totals_right() -> None:
 def test_negative_growth_flag_is_named_reporting_only() -> None:
     # The flag is computed from the 2022 target; the prefix lets the features stage drop it.
     assert NEGATIVE_GROWTH_FLAG.startswith("reporting_only_")
+
+
+def test_mislabelled_atom_is_found() -> None:
+    from wardpop.crosswalk.pieces import mislabelled_atoms
+
+    atoms = build_atoms(V2011, V2016, V2020)
+    vintages = {2011: V2011, 2016: V2016, 2020: V2020}
+    assert mislabelled_atoms(atoms, vintages).height == 0
+    # Relabel one atom with a 2016 ward it does not touch, as the faulty intersection did.
+    target = atoms.filter(pl.col("ward_id_2016") == "19100001")["atom_id"][0]
+    wrong = atoms.with_columns(
+        pl.when(pl.col("atom_id") == target)
+        .then(pl.lit("19100002"))
+        .otherwise(pl.col("ward_id_2016"))
+        .alias("ward_id_2016")
+    )
+    assert mislabelled_atoms(wrong, vintages)["atom_id"].to_list() == [target]
+
+
+def test_stage_cut_build_and_history(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    import wardpop.crosswalk.stage as stage
+
+    interim = Path(str(tmp_path))
+    monkeypatch.setattr(
+        stage, "load_vintage", lambda year: {2011: V2011, 2016: V2016, 2020: V2020}[year]
+    )
+    atoms = stage.cut(interim)
+    assert (interim / stage.MISLABELLED).is_file()
+    counts = counts_for(
+        atoms.drop("geometry"), {"19100001": 50.0, "19100002": 30.0, "19100003": 10.0}
+    ).join(atoms.select("atom_id", "area_m2"), on="atom_id")
+    counts.with_columns(pl.col("area_m2").alias("valid_area_m2")).select(
+        "atom_id", "building_count", "valid_area_m2", "area_m2"
+    ).write_parquet(interim / stage.COUNTS)
+
+    on_2011 = pl.DataFrame(
+        {
+            "ward_id": ["10101001", "10101002"],
+            "persons_1996": [80.0, 30.0],
+            "persons_2001": [90.0, 35.0],
+            "persons_2011": [100.0, 40.0],
+            "dwellings_1996": [20.0, 8.0],
+            "dwellings_2001": [25.0, 10.0],
+            "dwellings_2011": [30.0, 12.0],
+        }
+    )
+    on_2016 = pl.DataFrame(
+        {
+            "ward_id": ["19100001", "19100002", "19100003"],
+            "persons_2011": [100.0, 30.0, 10.0],
+            "household_heads_2011": [30.0, 9.0, 3.0],
+        }
+    )
+    munis = pl.DataFrame({"ward_id": on_2016["ward_id"], "muni_code": ["CPT"] * 3})
+    built = stage.weights_and_test(interim, on_2016, on_2011, munis)
+    assert built.test.persons_pass and built.test.households_pass
+    population = pl.DataFrame({"ward_id": ["19100001", "19100004"], "population": [10.0, 500.0]})
+    history = stage.history_table(built, population, on_2016, on_2011)
+    assert history["ward_id"].to_list() == ["19100001", "19100004"]
+    assert history["persons_2011"].sum() == pytest.approx(140.0)
+    assert history["dwellings_2011"].sum() == pytest.approx(42.0)
+    # 19100001 had about 50 people in 2011 (half of the old ward) and 10 in 2022.
+    assert history.filter(pl.col("ward_id") == "19100001")[NEGATIVE_GROWTH_FLAG].item()

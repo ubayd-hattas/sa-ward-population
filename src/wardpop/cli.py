@@ -323,41 +323,84 @@ def crosswalk_count(
 @crosswalk_app.command("build")
 def crosswalk_build() -> None:
     """Weights for every pair, the fixed test, and the history table if the test passes."""
+    import json
+
+    import pandera.errors
     import polars as pl
 
     from wardpop.crosswalk.evaluate import format_report
-    from wardpop.crosswalk.stage import COUNTS, HISTORY, build, weights_path
+    from wardpop.crosswalk.stage import (
+        COUNTS,
+        HISTORY,
+        MISLABELLED,
+        history_table,
+        weights_and_test,
+        weights_path,
+    )
     from wardpop.crosswalk.weights import CrosswalkError
 
-    if not (config.INTERIM_DIR / COUNTS).is_file():
-        typer.echo("Run `uv run wardpop crosswalk count` first.", err=True)
-        raise typer.Exit(code=2)
     interim = config.INTERIM_DIR
+    for needed, command in ((COUNTS, "count"), (MISLABELLED, "cut")):
+        if not (interim / needed).is_file():
+            typer.echo(f"Run `uv run wardpop crosswalk {command}` first.", err=True)
+            raise typer.Exit(code=2)
+    census_on_2016 = pl.read_parquet(interim / "census2011_on_2016wards.parquet")
+    census_on_2011 = pl.read_parquet(interim / "census_1996_2011_on_2011wards.parquet")
     try:
-        result = build(
+        built = weights_and_test(
             interim,
-            pl.read_parquet(interim / "ward_population_2022.parquet"),
-            pl.read_parquet(interim / "census2011_on_2016wards.parquet"),
-            pl.read_parquet(interim / "census_1996_2011_on_2011wards.parquet"),
+            census_on_2016,
+            census_on_2011,
             _ward_table_for(2016).select("ward_id", "muni_code"),
         )
-    except CrosswalkError as err:
+    except (CrosswalkError, pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
         typer.echo(_ascii(f"build stopped: {err}"), err=True)
         raise typer.Exit(code=1) from None
-    for (old, new), table in result.weights.items():
+
+    lines = [
+        f"Atoms dropped as mislabelled: {built.dropped_atoms.height:,}, "
+        f"{float(built.dropped_atoms['outside_m2'].sum()):,.0f} m2 outside their wards in total",
+        f"2016 layer coverage over counted atoms: {built.count_coverage:.4f}",
+    ]
+    for (old, new), table in built.weights.items():
         table.write_parquet(weights_path(interim, old, new))
         bases = dict(table.group_by("basis").len().iter_rows())
-        typer.echo(f"{old} to {new}: {table.height:,} pieces, by basis {bases}")
-    typer.echo(format_report(result.test))
-    typer.echo("Worst 20 changed 2016 wards:")
-    typer.echo(str(result.test.worst))
-    if result.history is not None:
-        config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-        result.history.write_parquet(config.PROCESSED_DIR / HISTORY)
-        flagged = int(result.history["reporting_only_negative_growth"].sum())
-        typer.echo(f"Wrote processed/{HISTORY}; {flagged} wards below their 2011 population")
-    else:
+        lines.append(
+            f"{old} to {new}: {table.height:,} pieces, by basis {bases}; "
+            f"{built.area_fallback_wards[(old, new)]} old wards split by area (no buildings)"
+        )
+    lines.append(format_report(built.test))
+    lines.append("Worst 20 changed 2016 wards (error relative to Stats SA):")
+    lines += [
+        f"  {w} {m} Stats SA {s:,.0f} carried {c:,.0f} error {e:+.1%}"
+        for w, m, s, c, e in built.test.worst.iter_rows()
+    ]
+    report = "\n".join(lines)
+    # Saved before anything else can fail: the test runs once.
+    (interim / "crosswalk-test-report.txt").write_text(report + "\n", encoding="utf-8")
+    (interim / "crosswalk-test-figures.json").write_text(
+        json.dumps({"checks": built.test.checks, "figures": built.test.figures}, indent=2),
+        encoding="utf-8",
+    )
+    typer.echo(report)
+
+    if not built.test.persons_pass:
         typer.echo("No census-history table written (test failed).")
+        return
+    try:
+        history = history_table(
+            built,
+            pl.read_parquet(interim / "ward_population_2022.parquet"),
+            census_on_2016,
+            census_on_2011,
+        )
+    except (CrosswalkError, pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
+        typer.echo(_ascii(f"history not written: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+    config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    history.write_parquet(config.PROCESSED_DIR / HISTORY)
+    flagged = int(history["reporting_only_negative_growth"].sum())
+    typer.echo(f"Wrote processed/{HISTORY}; {flagged} wards below their 2011 population")
 
 
 def _ward_table_for(year: int) -> "pl.DataFrame":

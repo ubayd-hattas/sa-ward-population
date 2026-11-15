@@ -112,7 +112,11 @@ def run_test(
         (
             pl.col("household_heads_2011") / pl.col("household_heads_2011").sum().over("muni_code")
         ).alias("share_stats_sa"),
-    ).filter(~pl.col("ward_id").is_in(list(unchanged_2016)) & (pl.col("share_stats_sa") > 0))
+    ).filter(~pl.col("ward_id").is_in(list(unchanged_2016)))
+    result.figures["households_changed_wards_with_zero_stats_sa"] = shares.filter(
+        ~(pl.col("share_stats_sa") > 0)
+    ).height
+    shares = shares.filter(pl.col("share_stats_sa") > 0)
     hh_errors = (shares["share_moved"] - shares["share_stats_sa"]) / shares["share_stats_sa"]
     _error_checks(hh_errors, "households_", result)
 
@@ -140,7 +144,9 @@ def format_report(result: TestResult) -> str:
         f"{f['median_abs_error']:.2%} (pass under 5%) -> {mark[result.checks['median']]}; "
         f"within 15%: {f['share_within_15']:.1%} (pass at 90%) -> "
         f"{mark[result.checks['within_15']]}",
-        f"4. Household shares, changed wards: median absolute error "
+        f"   ({f['wards_without_stats_sa_row']} 2016 wards had no Stats SA row.)",
+        f"4. Household shares, changed wards ({f['households_changed_wards_with_zero_stats_sa']} "
+        f"with a Stats SA share of 0 left out): median absolute error "
         f"{f['households_median_abs_error']:.2%} -> {mark[result.checks['households_median']]}; "
         f"within 15%: {f['households_share_within_15']:.1%} -> "
         f"{mark[result.checks['households_within_15']]}",

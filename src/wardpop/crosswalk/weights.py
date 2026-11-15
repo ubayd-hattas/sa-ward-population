@@ -65,7 +65,7 @@ def pair_weights(
         )
     )
     changed_atoms = atoms.filter(~pl.col(o).is_in(list(unchanged))).join(
-        counts.select("atom_id", "building_count"), on="atom_id", how="left"
+        counts.select("atom_id", "building_count"), on="atom_id", how="left", validate="1:1"
     )
     uncounted = changed_atoms.filter(pl.col("building_count").is_null())
     if uncounted.height:

@@ -150,3 +150,28 @@ def atoms_to_count(atoms: pl.DataFrame, matches: dict[tuple[int, int], pl.DataFr
         unchanged = m[f"ward_id_{old}"].to_list()
         need = need | ~pl.col(f"ward_id_{old}").is_in(unchanged)
     return atoms.select(need.alias("count")).to_series()
+
+
+MAX_OUTSIDE_SHARE = 0.01  # amendment in docs/notes/crosswalk-test.md: drop atoms beyond this
+
+
+def mislabelled_atoms(atoms: pl.DataFrame, vintages: dict[int, Vintage]) -> pl.DataFrame:
+    """Atoms with more than 1% of their area outside one of their three labelled wards.
+
+    The geometry library can return a faulty intersection that lies outside its inputs; such an
+    atom double-counts area and points weights at a piece that does not exist.
+    Columns: atom_id, outside_m2 (worst over the three vintages), outside_share.
+    """
+    geoms = shapely.from_wkb(atoms["geometry"].to_numpy())
+    worst = np.zeros(len(geoms))
+    for year, vintage in vintages.items():
+        index = {w: i for i, w in enumerate(vintage.ward_ids)}
+        wards = vintage.geoms[[index[w] for w in atoms[f"ward_id_{year}"]]]
+        worst = np.maximum(worst, area_m2(shapely.difference(geoms, wards)))
+    area = atoms["area_m2"].to_numpy()
+    share = np.divide(worst, area, out=np.zeros_like(worst), where=area > 0)
+    return (
+        pl.DataFrame({"atom_id": atoms["atom_id"], "outside_m2": worst, "outside_share": share})
+        .filter(pl.col("outside_share") > MAX_OUTSIDE_SHARE)
+        .sort("atom_id")
+    )
