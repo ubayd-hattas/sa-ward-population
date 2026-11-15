@@ -81,3 +81,56 @@ largest absolute errors.
 2001 and 2011 (from the 2011 wards, 2011 to 2020 weights). It also gets the negative-growth
 flag (2022 population below carried 2011 population). The flag is computed from the target, so
 it is named as reporting-only and a test keeps it out of every feature list.
+
+## Result (run once, 15 November 2026)
+
+**The crosswalk fails the test.** Items 2 and 3 miss their pass marks, so under `method.md`
+section 3b no census history is carried to the 2020 wards and the census-informed model is
+dropped. The buildings-only model is the whole project. Item 4 also fails, so dwellings would
+not have been carried either.
+
+Run with `uv run wardpop crosswalk build` at commit `998b6c8`, after the two amendments above.
+The full report and figures are in `data/interim/crosswalk-test-report.txt` and
+`crosswalk-test-figures.json` (git-ignored).
+
+| Item | Result | Pass mark | Outcome |
+|---|---|---|---|
+| 1. National total | carried total equals Stats SA's, gap 0.0000% | within 0.1% | PASS |
+| 2. Municipal totals | 50 of 213 municipalities over 0.1%; worst 5.1% (EC123), median gap 0.007%, 90th percentile 0.28% | every municipality within 0.1% | FAIL |
+| 3a. Changed 2016 wards: median absolute error | 4.37% over 3,246 wards | under 5% | PASS |
+| 3b. Changed 2016 wards: share within 15% | 86.7% | at least 90% | FAIL |
+| 4a. Household shares: median absolute error | 5.46% | under 5% | FAIL |
+| 4b. Household shares: share within 15% | 82.0% | at least 90% | FAIL |
+
+Inputs and housekeeping: 55,415 atoms counted (2016 layer coverage 1.0001 over them); 12,170
+atoms dropped by the containment rule, 583,614 m² outside their wards in total, almost all of
+it the one faulty atom; no old ward fell back to area weights; every 2016 ward had a Stats SA
+figure above 0. All 50 municipalities over 0.1% contain at least one changed ward.
+
+The 20 changed 2016 wards with the largest absolute errors (carried against Stats SA's own
+figure; 19 of the 20 are overestimates):
+
+| Ward | Municipality | Error | | Ward | Municipality | Error |
+|---|---|---|---|---|---|---|
+| 34503007 | NC453 | +188.5% | | 21001007 | EC101 | +82.1% |
+| 74202009 | GT422 | +178.7% | | 93608005 | LIM368 | +78.0% |
+| 30904006 | NC094 | +135.1% | | 10405001 | WC045 | +76.6% |
+| 21008012 | EC108 | +134.1% | | 10408009 | WC048 | +74.3% |
+| 41801002 | FS181 | +110.2% | | 10103007 | WC013 | +66.4% |
+| 10204009 | WC024 | +102.6% | | 79700001 | EKU | +63.3% |
+| 64005028 | NW405 | +97.5% | | 10502002 | WC052 | +62.5% |
+| 10501002 | WC051 | +92.2% | | 10404026 | WC044 | +62.3% |
+| 83102012 | MP312 | +88.5% | | 64005034 | NW405 | +61.2% |
+| 30708004 | NC078 | +86.5% | | 42001020 | FS201 | -60.0% |
+
+What this does and does not say. The method moves most people to the right place (median
+error 4.4%, national total exact), but its tail is too long for the marks fixed in advance,
+and municipal totals drift because the building split puts people on the wrong side of
+municipal boundaries in some changed wards. Possible reasons, none tested here: the weights use
+2016 buildings for 2011 people, so growth between 2011 and 2016 pulls people towards new
+building; buildings are not people where an area has many non-residential or empty structures;
+and Stats SA's own realignment was built from enumeration-area data, finer than any building
+split. The pass marks are not revisited here; whether they were the right marks is a question
+for R1, and any rerun would be post hoc and labelled so.
+
+Kept for reference, not for modelling: the weights tables `interim/crosswalk_<old>_to_<new>.parquet`.
