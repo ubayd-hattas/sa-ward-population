@@ -22,7 +22,7 @@ def test_fake_raw_passes_every_check(fake_raw: FakeRaw) -> None:
     assert failed == []
 
 
-def test_four_tables_are_written_with_text_ids(fake_raw: FakeRaw, tmp_path: Path) -> None:
+def test_all_tables_are_written_with_text_ids(fake_raw: FakeRaw, tmp_path: Path) -> None:
     result = run_ingest(fake_raw.raw_dir, fake_raw.manifest)
     paths = write_tables(result, tmp_path / "interim")
     assert sorted(p.name for p in paths) == [
@@ -30,6 +30,9 @@ def test_four_tables_are_written_with_text_ids(fake_raw: FakeRaw, tmp_path: Path
         "census_1996_2011_on_2011wards.parquet",
         "municipal_population_2022.parquet",
         "ward_population_2022.parquet",
+        "wards_2011.parquet",
+        "wards_2016.parquet",
+        "wards_2020.parquet",
     ]
     wards = pl.read_parquet(tmp_path / "interim" / "ward_population_2022.parquet")
     assert wards.schema["ward_id"] == pl.String
@@ -96,6 +99,22 @@ WARD_TO_MUNI = "2022 wards add up to their municipal totals (total, male, female
             },
         ),
         ("national_2011", {"Census 2011 national persons agree on 2016 and 2011 wards"}),
+        (
+            "boundary_missing_ward",
+            {
+                "wards 2020: codes match the population table of the same vintage",
+                "Total ward area agrees across the 2020, 2016 and 2011 boundary files",
+            },
+        ),
+        ("wrong_ward_no", {"wards 2016: ward number equals digits 6 to 8 of the code"}),
+        (
+            "wrong_parent",
+            {
+                "wards 2020: municipality codes and 5-digit ward prefixes match one to one",
+                "wards 2020: municipality, district and province agree with the 2022 municipal "
+                "sheet",
+            },
+        ),
     ],
 )
 def test_each_inconsistency_fails_its_own_check(
@@ -110,9 +129,9 @@ def test_each_inconsistency_fails_its_own_check(
 
 
 def test_every_check_runs_on_a_complete_manifest(fake_raw: FakeRaw) -> None:
-    # 6 SuperWEB files (row count, totals, Total row, Total column where present),
-    # 11 spreadsheet checks, 4 municipal checks and the national cross-vintage check.
-    assert len(run_ingest(fake_raw.raw_dir, fake_raw.manifest).checks) == 40
+    # 40 table checks; 10 per boundary file (9 for 2011); 3 code-set checks, the 2020
+    # parents, the 2011 attribute vintage and the total-area agreement.
+    assert len(run_ingest(fake_raw.raw_dir, fake_raw.manifest).checks) == 75
 
 
 @pytest.mark.parametrize(

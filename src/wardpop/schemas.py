@@ -108,3 +108,38 @@ CENSUS_1996_2011_ON_2011WARDS = pa.DataFrameSchema(
     ordered=True,
     name="census_1996_2011_on_2011wards",
 )
+
+PROVINCES: tuple[str, ...] = ("WC", "EC", "NC", "FS", "KZN", "NW", "GT", "MP", "LIM")
+
+
+def _parent_code(present: bool) -> pa.Column:
+    """A municipality or district code, or an all-empty column when the file has none."""
+    if present:
+        return pa.Column(pl.String, pa.Check.str_matches(r"^[A-Z]+\d*$"))
+    return pa.Column(pl.String, pa.Check.isin([]), nullable=True)
+
+
+# Whether a ward table carries its own municipality and district codes. The 2011 boundary
+# file labels its wards with 2016 municipality codes, so the 2011 table leaves both empty.
+WARD_PARENT_CODES: dict[int, bool] = {2020: True, 2016: True, 2011: False}
+
+
+def wards_schema(year: int) -> pa.DataFrameSchema:
+    """A ward boundary table as stored: attributes plus geometry as WKB in EPSG:4326."""
+    parent_codes = WARD_PARENT_CODES[year]
+    return pa.DataFrameSchema(
+        {
+            "ward_id": _ward_id(),
+            "boundary_year": _boundary_year(year),
+            "ward_no": pa.Column(pl.Int16, pa.Check.in_range(1, 999)),
+            "muni_code": _parent_code(parent_codes),
+            "district_code": _parent_code(parent_codes),
+            "province_code": pa.Column(pl.String, pa.Check.str_matches(r"^[1-9]$")),
+            "province": pa.Column(pl.String, pa.Check.isin(list(PROVINCES))),
+            "area_km2": pa.Column(pl.Float64, pa.Check.gt(0)),
+            "geometry": pa.Column(pl.Binary),
+        },
+        strict=True,
+        ordered=True,
+        name=f"wards_{year}",
+    )

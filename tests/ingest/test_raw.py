@@ -42,7 +42,7 @@ def test_missing_manifest_is_reported(tmp_path: Path) -> None:
 
 def test_real_manifest_lists_every_file_the_ingest_stage_reads() -> None:
     from wardpop import config
-    from wardpop.ingest.tables import SPREADSHEETS, SUPERWEB_SPECS
+    from wardpop.ingest.tables import SPREADSHEETS, SUPERWEB_SPECS, WARD_FILES
 
     manifest = load_manifest(config.RAW_MANIFEST)
     for name in (SPREADSHEETS, *(s.logical_name for s in SUPERWEB_SPECS)):
@@ -51,6 +51,10 @@ def test_real_manifest_lists_every_file_the_ingest_stage_reads() -> None:
         assert "rows" in manifest[name].fields
         assert "boundary_year" in manifest[name].fields
         assert {"total", "totals"} & set(manifest[name].fields)
+    for spec in WARD_FILES:
+        fields = manifest[spec.logical_name].fields
+        assert fields["boundary_year"] == spec.boundary_year
+        assert fields["records"] >= fields["unique_ward_ids"] > 4000
     assert set(manifest[SPREADSHEETS].fields["municipal_rows"]) == {
         "province",
         "district",

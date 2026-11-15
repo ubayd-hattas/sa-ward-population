@@ -19,6 +19,15 @@ INTERIM_DIR: Path = DATA_DIR / "interim"  # canonical tables, crosswalks, Earth 
 PROCESSED_DIR: Path = DATA_DIR / "processed"  # feature table, folds, predictions
 RELEASE_DIR: Path = DATA_DIR / "release" / f"v{VERSION}"
 
+# Ward geometry is stored in longitude and latitude (WGS 84). Areas are measured in an
+# Albers equal-area projection centred on South Africa: Albers keeps area exact everywhere,
+# the standard parallels only decide where shapes are least distorted.
+STORED_CRS = "EPSG:4326"
+EQUAL_AREA_CRS = (
+    "+proj=aea +lat_0=0 +lon_0=25 +lat_1=-24 +lat_2=-33 +x_0=0 +y_0=0 +datum=WGS84 +units=m"
+    " +no_defs"
+)
+
 DOTENV: Path = REPO_ROOT / ".env"  # git-ignored; variable names are listed in .env.example
 EE_PROJECT_VAR = "EE_PROJECT"
 

@@ -1,4 +1,7 @@
-"""Build the four canonical interim tables from the raw Stats SA files, and check them.
+"""Build the canonical interim tables from the raw files, and check them.
+
+Four population tables come from the Stats SA files; three ward geometry tables come from the
+MDB boundary files (see `geometry.py`).
 
 Every raw file is found through the manifest and its SHA-256 is checked before anything is
 parsed. Tables are validated against their pandera schemas, then a list of checks is run:
@@ -6,14 +9,15 @@ parsed. Tables are validated against their pandera schemas, then a list of check
 - each file reproduces the row count and totals recorded in the manifest,
 - each file's own Total row and Total column agree with the ward rows,
 - the spreadsheets and the SuperWEB exports agree ward by ward,
-- the 2022 wards add up to the 2022 municipal totals, municipality by municipality.
+- the 2022 wards add up to the 2022 municipal totals, municipality by municipality,
+- each boundary file has the same ward codes as the population table of its vintage.
 
 Nothing is written unless every check passes. Tables of different ward vintages (2020, 2016,
 2011) are never joined by ward code; only files of the same vintage are combined here.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandera.errors
@@ -21,7 +25,11 @@ import pandera.polars as pa
 import polars as pl
 
 from wardpop import schemas
+from wardpop.ingest import geometry
 from wardpop.ingest.raw import IngestError, ManifestEntry, RawFile, load_manifest, read_raw
+from wardpop.ingest.report import IngestResult
+from wardpop.ingest.report import gap as _gap
+from wardpop.ingest.report import people as _people
 from wardpop.ingest.spreadsheets import (
     MunicipalSheet,
     open_member,
@@ -29,6 +37,8 @@ from wardpop.ingest.spreadsheets import (
     read_ward_sheet,
 )
 from wardpop.ingest.superweb import SINGLE_VALUE_COLUMN, SuperwebTable, read_superweb
+
+WARD_FILES = geometry.WARD_FILES
 
 TOLERANCE = 0.001  # people: the largest gap any internal consistency check accepts
 MANIFEST_TOLERANCE = 0.005  # the manifest records totals to 2 decimals
@@ -117,35 +127,6 @@ SUPERWEB_SPECS: tuple[SuperwebSpec, ...] = (
         {"1996": "dwellings_1996", "2001": "dwellings_2001", "2011": "dwellings_2011"},
     ),
 )
-
-
-@dataclass(frozen=True)
-class Check:
-    name: str
-    ok: bool
-    detail: str
-
-
-@dataclass
-class IngestResult:
-    files: list[RawFile] = field(default_factory=list)
-    tables: dict[str, pl.DataFrame] = field(default_factory=dict)
-    checks: list[Check] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return bool(self.checks) and all(c.ok for c in self.checks)
-
-    def check(self, name: str, ok: bool, detail: str) -> None:
-        self.checks.append(Check(name, ok, detail))
-
-
-def _people(x: float) -> str:
-    return f"{x:,.2f}"
-
-
-def _gap(x: float) -> str:
-    return f"{x:.1e}"
 
 
 def _max_gap(a: pl.Series, b: pl.Series) -> float:
@@ -452,7 +433,11 @@ def run_ingest(raw_dir: Path, manifest_path: Path) -> IngestResult:
     archive = read_raw(manifest, raw_dir, SPREADSHEETS)
     _require(archive.entry, ("rows", "total", "municipal_rows", "boundary_year"), 2020)
     exports = {s.logical_name: read_raw(manifest, raw_dir, s.logical_name) for s in SUPERWEB_SPECS}
-    result.files = [archive, *exports.values()]
+    boundaries = {s.boundary_year: read_raw(manifest, raw_dir, s.logical_name) for s in WARD_FILES}
+    for spec in WARD_FILES:
+        entry = boundaries[spec.boundary_year].entry
+        _require(entry, ("records", "unique_ward_ids", "boundary_year"), spec.boundary_year)
+    result.files = [archive, *exports.values(), *boundaries.values()]
 
     frames = {
         spec.logical_name: _read_superweb(exports[spec.logical_name], spec, result)[1]
@@ -492,6 +477,24 @@ def run_ingest(raw_dir: Path, manifest_path: Path) -> IngestResult:
         abs(on16 - on11) <= MANIFEST_TOLERANCE,
         f"{_people(on16)} and {_people(on11)}",
     )
+
+    read: dict[int, geometry.WardBoundaries] = {}
+    for spec in WARD_FILES:
+        read[spec.boundary_year] = geometry.read_ward_boundaries(
+            boundaries[spec.boundary_year], spec, result
+        )
+        geometry.validate_wards(read[spec.boundary_year].table, spec)
+        result.geo_tables[spec.table] = read[spec.boundary_year].table
+    geometry.cross_checks(
+        read,
+        {
+            2020: result.tables[WARD_POPULATION_2022],
+            2016: result.tables[CENSUS2011_ON_2016WARDS],
+            2011: result.tables[CENSUS_1996_2011_ON_2011WARDS],
+        },
+        result.tables[MUNICIPAL_POPULATION_2022],
+        result,
+    )
     return result
 
 
@@ -503,6 +506,10 @@ def write_tables(result: IngestResult, out_dir: Path) -> list[Path]:
     for name, frame in result.tables.items():
         path = out_dir / f"{name}.parquet"
         frame.write_parquet(path)
+        paths.append(path)
+    for name, gdf in result.geo_tables.items():
+        path = out_dir / f"{name}.parquet"
+        gdf.to_parquet(path, index=False)  # GeoParquet: geometry as WKB, CRS in the metadata
         paths.append(path)
     return paths
 
@@ -517,13 +524,19 @@ def format_report(result: IngestResult, written: list[Path], root: Path | None =
     lines += [f"  ok    {f.entry.logical_name}  ({f.entry.file})" for f in result.files]
     lines.append("Checks")
     lines += [f"  {'ok  ' if c.ok else 'FAIL'}  {c.name}: {c.detail}" for c in result.checks]
+    if result.notes:
+        lines.append("Notes")
+        lines += [f"  {note}" for note in result.notes]
     passed = sum(c.ok for c in result.checks)
     lines.append(f"{passed} of {len(result.checks)} checks passed")
     if written:
         lines.append("Tables written")
         for path in written:
-            frame = result.tables[path.stem]
-            lines.append(f"  {show(path)}  {frame.height:,} rows x {frame.width} columns")
+            if path.stem in result.tables:
+                rows, cols = result.tables[path.stem].shape
+            else:
+                rows, cols = result.geo_tables[path.stem].shape
+            lines.append(f"  {show(path)}  {rows:,} rows x {cols} columns")
     else:
         lines.append("No tables written")
     return "\n".join(lines)
