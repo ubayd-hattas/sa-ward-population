@@ -19,7 +19,7 @@ Done means all four checks pass and you paste the real output.
 
 ## Layout
 
-`src/wardpop/` pipeline package (ingest, ee, features, validation, models, evaluate, export). `tests/` mirrors it. `api/` FastAPI. `web/` Next.js map. `docs/` specs and results. `notebooks/` Ubayd's own work, never imported. `data/` is git-ignored except manifests. Full spec: `docs/architecture.md`.
+`src/wardpop/` pipeline package (ingest, crosswalk, ee, features, validation, models, evaluate, export). `tests/` mirrors it. `api/` FastAPI. `web/` Next.js map. `docs/` specs and results. `notebooks/` Ubayd's own work, never imported. `data/` is git-ignored except manifests. Full spec: `docs/architecture.md`.
 
 ## Hard rules
 

@@ -96,7 +96,7 @@ If it fails, the census-informed model is dropped and the buildings-only model i
 
 1. The headline estimate never sees census history, so it is clean by construction.
 2. The census-informed model is reported with this caveat next to every number.
-3. Once 2011 population is on the 2020 wards, wards whose population fell between 2011 and 2022 are flagged. The technical note says the 287 unresolved wards showed negative growth, and the 119 are among them. Metrics are reported with and without the flagged wards. The flag is a proxy: it will also catch wards that really did shrink.
+3. Once 2011 population is on the 2020 wards, wards whose population fell between 2011 and 2022 are flagged. The technical note says the 287 unresolved wards showed negative growth in the Census 2022 counts, and the 119 raked wards are among those 287. Metrics are reported with and without the flagged wards. The flag is a rough proxy, and we expect it to work, we have not shown it. It will catch wards that really did shrink. It may miss raked wards, because their published value is the raked one and need not sit below 2011. Check at R1: the flagged count should land near 287. If it is far off, the split does not isolate the raked wards and is reported as "wards with lower population than in 2011" and nothing more.
 4. The flag is used for reporting only. It is computed from the target, so it can never be a feature.
 
 In the other 4,349 wards, 2011 population is ordinary prior information, not leakage. Using it still changes what the estimate is: a census update, not an independent reading of the buildings. That is why it has its own column.
