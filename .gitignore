@@ -1,0 +1,41 @@
+# Data: nothing under data/ is committed except the manifest.
+# data/raw/ holds Stats SA files downloaded by hand. They must never be committed.
+data/*
+!data/raw-manifest.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Experiment tracking
+mlruns/
+mlflow.db
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+.next/
+out/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Claude settings
+.claude/settings.local.json

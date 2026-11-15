@@ -1,0 +1,104 @@
+{
+  "note": "Files in data/raw/ are downloaded by hand and never committed. Names are kept exactly as downloaded. Checked 2026-11-15.",
+  "downloaded": "2026-11-15",
+  "downloaded_by": "Ubayd Hattas",
+  "files": [
+    {
+      "file": "Ward-Product_Locked-spreadsheets.zip",
+      "logical_name": "statssa_ward_product_spreadsheets",
+      "source": "Stats SA website, Ward-level Small Area Population Estimates 2022 (statssa.gov.za/?p=18967)",
+      "boundary_year": 2020,
+      "sha256": "d8eae4732557228d08fdf1d2ff2f5077ee55454185d489931213b1896a0a617a",
+      "bytes": 1865768
+    },
+    {
+      "file": "Ward-statistical-product-technical-note.pdf",
+      "logical_name": "statssa_ward_product_technical_note",
+      "source": "Stats SA website, same product page",
+      "sha256": "1af54aa87826af9ffb6348547559777d1d60eb441c0a68eacf2d0b8acaaf527f",
+      "bytes": 519560
+    },
+    {
+      "file": "table_2026-11-15_11-09-47.csv",
+      "logical_name": "statssa_ward_estimates_2022_population_sex",
+      "source": "SuperWEB: Ward Estimates 2022 > Ward by Sex",
+      "boundary_year": 2020,
+      "rows": 4468,
+      "total": 62027502.62,
+      "sha256": "52276b2d0e376adef250f67beaf698612527a94d3705f458e88cc3d21a77b90f",
+      "bytes": 232626
+    },
+    {
+      "file": "table_2026-11-15_11-11-28.csv",
+      "logical_name": "statssa_ward_estimates_2022_population_agegroup",
+      "source": "SuperWEB: Ward Estimates 2022 > Ward by Age Group (18 bands)",
+      "boundary_year": 2020,
+      "rows": 4468,
+      "total": 62027502.62,
+      "sha256": "3567063f7950e24b21cb6085b4aff11c6a7bfea0ace47a04106711c24acb05bc",
+      "bytes": 1081772
+    },
+    {
+      "file": "table_2026-11-15_11-02-42.csv",
+      "logical_name": "statssa_census2011_on_2016wards_population",
+      "source": "SuperWEB: Census Boundary Alignment Profiles > Municipal Boundaries 2016 > Census 2011 > Descriptive, Person adjusted",
+      "boundary_year": 2016,
+      "rows": 4392,
+      "total": 51770560.22,
+      "sha256": "969648dda77dcddac87dbd70a2146158892ff3915e256e51affb0e2270fc8e39",
+      "bytes": 149001
+    },
+    {
+      "file": "table_2026-11-15_11-06-25.csv",
+      "logical_name": "statssa_census2011_on_2016wards_households",
+      "source": "SuperWEB: same profile > Household Head, household adjusted",
+      "boundary_year": 2016,
+      "rows": 4392,
+      "total": 15065018.48,
+      "caveat": "4.3% above the published 14,450,161 households. Cross-check use only, as shares.",
+      "sha256": "4d14244ae82882aba0dfced3a24ea0a2b2f3665d0cdaefa980bbe9019caeb9fd",
+      "bytes": 147554
+    },
+    {
+      "file": "table_2026-11-15_11-13-03.csv",
+      "logical_name": "statssa_census_timeseries_1996_2011_on_2011wards_population",
+      "source": "SuperWEB: Census Time Series Profiles > Census 1996-2011 > Descriptive",
+      "boundary_year": 2011,
+      "rows": 4277,
+      "totals": {"1996": 40583572.87, "2001": 44819777.72, "2011": 51770560.22},
+      "sha256": "44500598fa9e493c16b4b4bc460bf3aaa203de6175c4997558e1ceb8f9af59e7",
+      "bytes": 291762
+    },
+    {
+      "file": "table_2026-11-15_11-14-22.csv",
+      "logical_name": "statssa_census_timeseries_1996_2011_on_2011wards_households",
+      "source": "SuperWEB: Census Time Series Profiles > Census 1996-2011 > Dwellings",
+      "boundary_year": 2011,
+      "rows": 4277,
+      "totals": {"1996": 9059571.16, "2001": 11205704.96, "2011": 14450161.49},
+      "sha256": "a5b649cdfb80bce1fcc561d69cbf4fdf5a1fccf8b189ecde611e6fd14155df88",
+      "bytes": 282532
+    },
+    {
+      "file": "Districts-Maps_ward_products.zip",
+      "logical_name": "statssa_ward_product_district_maps",
+      "source": "Stats SA website, same product page. JPG images, not used by the pipeline.",
+      "sha256": "a534ebb454ca01514eba696cab5a906c866ce60a963e63c1455f39101123cbf3",
+      "bytes": 29043804
+    },
+    {
+      "file": "Provincial-Maps_31102025.zip",
+      "logical_name": "statssa_ward_product_provincial_maps",
+      "source": "Stats SA website, same product page. JPG images, not used by the pipeline.",
+      "sha256": "c3c85cce624389070b1b6340f1b011ef1ee222337683984c2fba26a26d23887e",
+      "bytes": 65870233
+    },
+    {
+      "file": "printedoutput.pdf",
+      "logical_name": "unidentified",
+      "source": "Unknown. 122 pages, images only. Ubayd to identify or delete.",
+      "sha256": "304fa606bb5a306458783b297e87253c75a90b182d89dabe0f02bed07c6a5227",
+      "bytes": 5831095
+    }
+  ]
+}
