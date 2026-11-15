@@ -270,13 +270,14 @@ def crosswalk_count(
         typer.Option(help="Count only atoms in 2020 wards with this 5-digit prefix (a pilot)."),
     ] = None,
 ) -> None:
-    """Count 2016 buildings per atom in Earth Engine."""
+    """Count 2016 buildings per atom in Earth Engine, province by province under the EECU cap."""
     import ee
     import polars as pl
 
     from wardpop.crosswalk.stage import ATOMS, COUNTS
+    from wardpop.ee.budget import BudgetError, check_budget
     from wardpop.ee.buildings import eecu_projection_lines
-    from wardpop.ee.pieces import PiecesError, count_atoms
+    from wardpop.ee.pieces import PILOT_EECU_PER_KM2, PiecesError, count_atoms
     from wardpop.ee.tasks import EeTaskError
 
     path = config.INTERIM_DIR / ATOMS
@@ -286,21 +287,37 @@ def crosswalk_count(
     atoms = pl.read_parquet(path).filter(pl.col("needs_count"))
     if pilot:
         atoms = atoms.filter(pl.col("ward_id_2020").str.starts_with(pilot))
+    log = config.EE_DIR / "eecu-log.csv"
     client = _ee_client("crosswalk count")
-    try:
-        counts, outcomes = count_atoms(
-            client, atoms, config.EE_DIR / "eecu-log.csv", echo=typer.echo
-        )
-    except (PiecesError, EeTaskError, ee.EEException) as err:
-        typer.echo(_ascii(client.scrub(f"count stopped: {err}")), err=True)
-        raise typer.Exit(code=1) from None
-    for line in eecu_projection_lines(outcomes, float(atoms["area_m2"].sum()) / 1e6):
-        typer.echo(line)
+    rate = PILOT_EECU_PER_KM2
+    parts = []
+    # One province at a time (first digit of the 2020 ward code), checking the budget before each.
+    for province in sorted(atoms["ward_id_2020"].str.slice(0, 1).unique()):
+        batch = atoms.filter(pl.col("ward_id_2020").str.starts_with(province))
+        km2 = float(batch["area_m2"].sum()) / 1e6
+        try:
+            used = check_budget(log, km2 * rate / 3600)
+        except BudgetError as err:
+            typer.echo(f"count stopped before province {province}: {err}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(f"Province {province}: {km2:,.0f} km2; month so far {used:.1f} EECU-hours")
+        try:
+            counts, outcomes = count_atoms(client, batch, log, echo=typer.echo)
+        except (PiecesError, EeTaskError, ee.EEException) as err:
+            typer.echo(_ascii(client.scrub(f"count stopped: {err}")), err=True)
+            raise typer.Exit(code=1) from None
+        for line in eecu_projection_lines(outcomes, km2):
+            typer.echo(line)
+        spent = sum(o.eecu_seconds or 0.0 for o in outcomes)
+        if spent > 0:
+            rate = max(rate, spent / km2)  # project the next province at the worst rate seen
+        parts.append(counts)
+    counts = pl.concat(parts)
     out = config.INTERIM_DIR / (
         f"crosswalk_atom_counts_2016_pilot_{pilot}.parquet" if pilot else COUNTS
     )
     counts.write_parquet(out)
-    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
+    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}, {counts.height:,} atoms")
 
 
 @crosswalk_app.command("build")

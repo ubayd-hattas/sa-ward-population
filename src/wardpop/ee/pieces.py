@@ -6,7 +6,7 @@ chunk is one export task; all missing tasks are started together. Each exported 
 atom's centroid point (table exports to an asset need a geometry), never the polygon.
 
 Count definition (fixed in docs/notes/crosswalk-test.md): the 2016 temporal layer's
-`building_fractional_count`, read from the stored coarser levels at 8 m in the chunk's UTM zone,
+`building_fractional_count`, read from the stored coarser levels at 16 m in the chunk's UTM zone,
 the same image as the building extract (`wardpop.ee.client.building_image`).
 """
 
@@ -25,7 +25,10 @@ from wardpop import config
 from wardpop.ee.buildings import METHOD_VERSION, BuildingParams, utm_crs
 from wardpop.ee.tasks import ExportOutcome, ExportSpec, TaskClient, run_exports, short_hash
 
-COUNT_PARAMS = BuildingParams(year=2016, scale_m=8.0)
+# 16 m since the pilot amendment in docs/notes/crosswalk-test.md (8 m cost four times more).
+COUNT_PARAMS = BuildingParams(year=2016, scale_m=16.0)
+# Projection for the budget guard before the first batch: the 16 m Cape Town pilot rate.
+PILOT_EECU_PER_KM2 = 0.094
 CHUNK_BYTES = 3_000_000
 CHUNK_FEATURES = 2_000
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/crosswalk"
