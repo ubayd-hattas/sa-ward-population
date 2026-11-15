@@ -1,0 +1,262 @@
+"""Building-level features per ward from the Open Buildings 2.5D Temporal layer.
+
+One export task per district (or metro) of a province, each a single `reduceRegions` pass, then
+one CSV per province in `data/interim/ee/`. No polygons or rasters leave Earth Engine: the
+exported table has no geometry.
+
+How the numbers are made (the image itself is built in `wardpop.ee.client`):
+
+- The tiles of the year are mosaicked and treated as 0.5 m pixels in one UTM projection, the
+  zone of the batch's centre. Tiles in neighbouring zones are resampled into it.
+- At native 0.5 m: fractional count per m2, built (presence at or above the threshold),
+  height where built, and data coverage. Thresholding happens here, before any averaging.
+- Those are averaged up to `scale_m` (4 m, the layer's effective resolution) with
+  `reduceResolution`, multiplied by pixel area, and summed per ward. On the Cape Town test box
+  this agreed with a pure 0.5 m reduction to within 0.2%; averaging first and thresholding
+  after lost 1 to 7% of built area and volume.
+
+Every reduction states `crs` and `scale`. The presence threshold is provisional: T1.3 decides it.
+"""
+
+import json
+import math
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Protocol
+
+import pandera.errors
+import polars as pl
+import shapely
+
+from wardpop import config, schemas
+from wardpop.ee.tasks import ExportOutcome, TaskClient, run_export, short_hash
+from wardpop.ee.upload import WardChunk
+
+COVERAGE_TOLERANCE = 0.02  # valid-pixel area may differ from ward area by 2% (edge pixels)
+OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
+SUM_COLUMNS = ("building_count", "built_area_m2", "built_volume_m3", "valid_area_m2")
+
+
+class ExtractError(Exception):
+    """An extract result is incomplete or inconsistent."""
+
+
+@dataclass(frozen=True)
+class BuildingParams:
+    year: int = 2022
+    presence_threshold: float = 0.5  # provisional until T1.3
+    scale_m: float = 4.0
+
+    def key(self) -> str:
+        return f"{self.year}_t{self.presence_threshold:g}_s{self.scale_m:g}"
+
+
+@dataclass(frozen=True)
+class Batch:
+    province: str
+    district: str
+    ward_ids: tuple[str, ...]
+    crs: str
+    params: BuildingParams
+    source_assets: tuple[str, ...]
+
+    @property
+    def digest(self) -> str:
+        return short_hash(self.params.key(), self.crs, *self.ward_ids, *self.source_assets)
+
+    @property
+    def output(self) -> str:
+        return f"{OUTPUT_FOLDER}/{self.params.year}_{self.province}_{self.district}_{self.digest}"
+
+    @property
+    def description(self) -> str:
+        return f"wardpop_buildings_{self.params.year}_{self.province}_{self.district}_{self.digest}"
+
+
+class BuildingsClient(TaskClient, Protocol):
+    def ensure_folder(self, relative: str) -> None: ...
+
+    def start_building_export(self, batch: Batch) -> str:
+        """Start the reduction export for one batch. Returns the task ID."""
+
+    def read_table(self, relative: str) -> list[dict[str, object]]:
+        """Every feature's properties of a geometry-free table asset."""
+
+
+def utm_crs(lon: float, lat: float) -> str:
+    """The WGS 84 UTM zone holding a point, as an EPSG code."""
+    zone = math.floor((lon + 180) / 6) + 1
+    return f"EPSG:{32700 + zone if lat < 0 else 32600 + zone}"
+
+
+def plan_batches(
+    wards: pl.DataFrame, province: str, chunks: list[WardChunk], params: BuildingParams
+) -> list[Batch]:
+    """One batch per district (metros are their own district) of the province."""
+    subset = wards.filter(pl.col("province") == province)
+    sources = tuple(c.asset for c in chunks)
+    batches = []
+    for district in sorted(subset["district_code"].unique()):
+        rows = subset.filter(pl.col("district_code") == district).sort("ward_id")
+        geoms = shapely.from_wkb(rows["geometry"].to_numpy())
+        minx, miny, maxx, maxy = shapely.total_bounds(geoms)
+        crs = utm_crs((minx + maxx) / 2, (miny + maxy) / 2)
+        batches.append(Batch(province, district, tuple(rows["ward_id"]), crs, params, sources))
+    return batches
+
+
+def assemble(
+    rows: list[dict[str, object]], wards: pl.DataFrame, province: str, params: BuildingParams
+) -> pl.DataFrame:
+    """Turn exported rows into the province table and check it before anything is written."""
+    if not rows:
+        raise ExtractError(f"{province}: no rows came back")
+    frame = pl.DataFrame(rows).select(
+        pl.col("ward_id").cast(pl.String),
+        *(pl.col(c).cast(pl.Float64) for c in SUM_COLUMNS),
+        pl.col("height_p90_m").cast(pl.Float64),
+    )
+    expected = wards.filter(pl.col("province") == province).select("ward_id", "area_km2")
+    missing = set(expected["ward_id"]) - set(frame["ward_id"])
+    extra = set(frame["ward_id"]) - set(expected["ward_id"])
+    if missing or extra or frame["ward_id"].n_unique() != frame.height:
+        raise ExtractError(
+            f"{province}: ward codes differ from the ward table "
+            f"(missing {sorted(missing)[:5]}, unexpected {sorted(extra)[:5]}, or duplicated)"
+        )
+    nulls = [c for c in SUM_COLUMNS if frame[c].null_count()]
+    if nulls:
+        raise ExtractError(f"{province}: empty values in {nulls}; no data must not become zero")
+
+    joined = frame.join(expected, on="ward_id", how="inner", validate="1:1").with_columns(
+        (pl.col("valid_area_m2") / (pl.col("area_km2") * 1e6)).alias("coverage")
+    )
+    off = joined.filter((pl.col("coverage") - 1).abs() > COVERAGE_TOLERANCE)
+    if off.height:
+        raise ExtractError(
+            f"{province}: {off.height} wards where the layer covers less or more than their "
+            f"area, for example {off['ward_id'].to_list()[:5]}"
+        )
+
+    table = joined.sort("ward_id").select(
+        "ward_id",
+        pl.lit(2020, dtype=pl.Int16).alias("boundary_year"),
+        pl.lit(params.year, dtype=pl.Int16).alias("imagery_year"),
+        *SUM_COLUMNS,
+        pl.when(pl.col("built_area_m2") > 0)
+        .then(pl.col("built_volume_m3") / pl.col("built_area_m2"))
+        .otherwise(None)
+        .alias("height_mean_m"),
+        pl.when(pl.col("built_area_m2") > 0)
+        .then(pl.col("height_p90_m"))
+        .otherwise(None)
+        .alias("height_p90_m"),
+        "coverage",
+    )
+    try:
+        validated: pl.DataFrame = schemas.BUILDINGS.validate(table)
+    except (pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
+        raise ExtractError(f"{province}: buildings table failed its schema: {err}") from err
+    return validated
+
+
+def eecu_projection(
+    batches: list[Batch], outcomes: list[ExportOutcome], wards: pl.DataFrame
+) -> list[str]:
+    """EECU of the batches that ran now, per km2, and scaled to every ward in the table.
+
+    Cost follows the area read rather than the number of buildings, so the projection scales
+    by ward area. It is a rough guide for the monthly budget, not a quote.
+    """
+    ran = [(b, o) for b, o in zip(batches, outcomes, strict=True) if o.eecu_seconds is not None]
+    if not ran:
+        return ["EECU: nothing ran in this call (all outputs already existed)."]
+    ids = [w for b, _ in ran for w in b.ward_ids]
+    area = float(wards.filter(pl.col("ward_id").is_in(ids))["area_km2"].sum())
+    seconds = sum(o.eecu_seconds or 0.0 for _, o in ran)
+    national = seconds / area * float(wards["area_km2"].sum())
+    return [
+        f"EECU: {seconds:,.0f} s ({seconds / 3600:.2f} h) for {area:,.0f} km2 "
+        f"({seconds / area:.2f} s per km2)",
+        f"Projected for all {wards.height:,} wards at this rate: {national / 3600:.1f} EECU-hours "
+        "for this feature group",
+    ]
+
+
+def output_paths(province: str, params: BuildingParams, out_dir: Path) -> tuple[Path, Path]:
+    stem = f"buildings_{params.year}_{province}"
+    return out_dir / f"{stem}.csv", out_dir / f"{stem}.meta.json"
+
+
+def extract_province(
+    client: BuildingsClient,
+    wards: pl.DataFrame,
+    province: str,
+    chunks: list[WardChunk],
+    params: BuildingParams,
+    out_dir: Path,
+    log_path: Path,
+    districts: list[str] | None = None,
+    echo: Callable[[str], None] = print,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Path | None:
+    """Run (or skip) every batch, then write the CSV when the whole province is done."""
+    batches = plan_batches(wards, province, chunks, params)
+    if districts:
+        unknown = set(districts) - {b.district for b in batches}
+        if unknown:
+            raise ExtractError(f"{province}: no districts {sorted(unknown)}")
+        batches = [b for b in batches if b.district in districts]
+    client.ensure_folder(config.EE_ASSET_FOLDER)
+    client.ensure_folder(OUTPUT_FOLDER)
+    outcomes: list[ExportOutcome] = []
+    for batch in batches:
+        echo(
+            f"{batch.district}: {len(batch.ward_ids)} wards, {batch.crs}, "
+            f"scale {params.scale_m:g} m"
+        )
+        outcomes.append(
+            run_export(
+                client,
+                batch.description,
+                batch.output,
+                partial(client.start_building_export, batch),
+                log_path,
+                sleep=sleep,
+                echo=echo,
+            )
+        )
+    for line in eecu_projection(batches, outcomes, wards):
+        echo(line)
+    if districts:
+        echo("Partial run (selected districts): no province CSV written.")
+        return None
+
+    rows = [row for batch in batches for row in client.read_table(batch.output)]
+    table = assemble(rows, wards, province, params)
+    csv_path, meta_path = output_paths(province, params, out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    table.write_csv(csv_path)
+    meta = {
+        "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "source": config.BUILDINGS_TEMPORAL_ID,
+        "params": asdict(params),
+        "presence_threshold_status": "provisional, decided in T1.3",
+        "batches": [
+            {
+                "district": b.district,
+                "wards": len(b.ward_ids),
+                "crs": b.crs,
+                "output_asset": b.output,
+                "state": o.state,
+                "eecu_seconds": o.eecu_seconds,
+            }
+            for b, o in zip(batches, outcomes, strict=True)
+        ],
+    }
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return csv_path
