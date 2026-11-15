@@ -43,7 +43,7 @@ from wardpop.ingest.spreadsheets import PROVINCE_DIGIT
 SOURCE_EPSG = 3857
 AREA_TOLERANCE = 0.001  # relative gap allowed between equal-area and geodesic area
 REPAIR_TOLERANCE = 1e-6  # relative area change a geometry repair may cause
-CROSS_VINTAGE_AREA_TOLERANCE = 0.001  # the three vintages cover the same country
+CROSS_VINTAGE_AREA_TOLERANCE = 1e-6  # same country outline; the real spread is about 1e-8
 SA_BOUNDS = (16.0, -35.5, 33.5, -22.0)  # lon/lat box with a margin around the ward data
 WARD_ID = re.compile(r"^[1-9]\d{7}$")
 GEOD = Geod(ellps="WGS84")
@@ -231,7 +231,9 @@ def _repair(
     change = 0.0
     if invalid.any():
         before = shapely.area(geometries[invalid])
-        fixed = np.array([polygonal(shapely.make_valid(g)) for g in geometries[invalid]])
+        fixed = np.array(
+            [polygonal(shapely.make_valid(g)) for g in geometries[invalid]], dtype=object
+        )
         # A zero-area source polygon (a bow tie) has no meaningful relative change: fail it.
         relative = np.divide(
             np.abs(shapely.area(fixed) - before),
@@ -258,8 +260,13 @@ def _repair(
 
 
 def geodesic_area_km2(geometries: Geometries) -> npt.NDArray[np.float64]:
-    """Area on the WGS 84 ellipsoid from lon/lat coordinates, with no projection involved."""
-    return np.array([abs(GEOD.geometry_area_perimeter(g)[0]) / 1e6 for g in geometries])
+    """Area on the WGS 84 ellipsoid from lon/lat coordinates, with no projection involved.
+
+    pyproj returns a signed area that depends on ring direction, so rings are first oriented
+    the same way (shells counter-clockwise, holes clockwise).
+    """
+    oriented = shapely.orient_polygons(geometries)
+    return np.array([GEOD.geometry_area_perimeter(g)[0] / 1e6 for g in oriented])
 
 
 def equal_area_km2(geometries: Geometries, crs: str) -> npt.NDArray[np.float64]:
@@ -411,9 +418,11 @@ def cross_checks(
         written = boundaries[spec.boundary_year].attribute_munis
         known = set(wards[spec.parent_codes_year]["muni_code"])
         result.check(
-            f"{spec.label}: municipality attribute holds {spec.parent_codes_year} codes only",
-            written <= known,
-            f"{len(written)} codes; not {spec.parent_codes_year} codes {sample(written - known)}",
+            f"{spec.label}: municipality attribute holds exactly the "
+            f"{spec.parent_codes_year} municipality codes",
+            written == known,
+            f"{len(written)} codes; not {spec.parent_codes_year} codes {sample(written - known)}, "
+            f"{spec.parent_codes_year} codes missing {sample(known - written)}",
         )
     for year, gdf in wards.items():
         boundary, table = set(gdf["ward_id"]), set(population[year]["ward_id"])

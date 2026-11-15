@@ -6,6 +6,7 @@ this reader returns the plain WKB bytes so every stage sees the same, schema-che
 Turn WKB into shapes with `shapely.from_wkb` where a stage needs them.
 """
 
+import json
 from pathlib import Path
 
 import polars as pl
@@ -18,8 +19,14 @@ def ward_table_path(year: int, interim_dir: Path | None = None) -> Path:
 
 
 def read_wards(year: int, interim_dir: Path | None = None) -> pl.DataFrame:
-    frame = pl.read_parquet(ward_table_path(year, interim_dir))
-    if frame.schema["geometry"].is_extension():
-        frame = frame.with_columns(frame["geometry"].ext.storage().alias("geometry"))
+    path = ward_table_path(year, interim_dir)
+    frame = pl.read_parquet(path)
+    dtype = frame.schema["geometry"]
+    if not isinstance(dtype, pl.Extension) or dtype.ext_name() != "geoarrow.wkb":
+        raise ValueError(f"{path}: geometry is {dtype}, expected GeoParquet WKB")
+    crs = json.loads(dtype.ext_metadata() or "{}").get("crs", {}).get("id", {})
+    if crs != {"authority": "EPSG", "code": 4326}:
+        raise ValueError(f"{path}: geometry CRS is {crs or 'missing'}, expected EPSG:4326")
+    frame = frame.with_columns(frame["geometry"].ext.storage().alias("geometry"))
     validated: pl.DataFrame = schemas.wards_schema(year).validate(frame)
     return validated
