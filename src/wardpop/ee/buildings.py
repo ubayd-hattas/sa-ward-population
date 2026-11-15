@@ -1,19 +1,18 @@
 """Building-level features per ward from the Open Buildings 2.5D Temporal layer.
 
 One export task per district (or metro) of a province, each a single `reduceRegions` pass, then
-one CSV per province in `data/interim/ee/`. No polygons or rasters leave Earth Engine: the
-exported table has no geometry.
+one CSV per province in `data/interim/ee/`. No polygons or rasters leave Earth Engine: each
+exported row carries only its ward's centroid point, because table exports to an asset refuse
+features with no geometry, and the local CSV keeps no geometry at all.
 
 How the numbers are made (the image itself is built in `wardpop.ee.client`):
 
-- The tiles of the year are mosaicked and treated as 0.5 m pixels in one UTM projection, the
-  zone of the batch's centre. Tiles in neighbouring zones are resampled into it.
-- At native 0.5 m: fractional count per m2, built (presence at or above the threshold),
-  height where built, and data coverage. Thresholding happens here, before any averaging.
-- Those are averaged up to `scale_m` (4 m, the layer's effective resolution) with
-  `reduceResolution`, multiplied by pixel area, and summed per ward. On the Cape Town test box
-  this agreed with a pure 0.5 m reduction to within 0.2%; averaging first and thresholding
-  after lost 1 to 7% of built area and volume.
+- The tiles of the year are mosaicked in one UTM projection, the zone of the batch's centre.
+- The image is evaluated at `scale_m`, so Earth Engine reads the layer's stored coarser levels
+  (averages of the 0.5 m pixels). Count and volume are averages times pixel area and do not
+  depend on the scale; built area thresholds the averaged presence. See `building_image`.
+- Reading every 0.5 m pixel instead cost 13.6 EECU-hours for Cape Town alone (measured on the
+  first run), about 720 EECU-hours for the Western Cape: far beyond the monthly budget.
 
 Every reduction states `crs` and `scale`. The presence threshold is provisional: T1.3 decides it.
 """
@@ -40,8 +39,8 @@ COVERAGE_TOLERANCE = 0.02  # valid-pixel area may differ from ward area by 2% (e
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
 # Bump whenever `building_image`, the reducer or the exported properties change, so a
 # rerun cannot pick up a result made by older code.
-METHOD_VERSION = "1"
-SUM_COLUMNS = ("building_count", "built_area_m2", "built_volume_m3", "valid_area_m2")
+METHOD_VERSION = "2"  # 2: coarser stored levels, threshold-free volume
+SUM_COLUMNS = ("building_count", "built_area_m2", "building_volume_m3", "valid_area_m2")
 ROW_COLUMNS = ("ward_id", *SUM_COLUMNS, "height_p90_m")
 
 
@@ -53,7 +52,7 @@ class ExtractError(Exception):
 class BuildingParams:
     year: int = 2022
     presence_threshold: float = 0.5  # provisional until T1.3
-    scale_m: float = 4.0
+    scale_m: float = 8.0  # 0.31 EECU-s per km2 measured; 4 m cost 0.90 (see docs/ee-setup.md)
 
     def key(self) -> str:
         return f"{self.year}_t{self.presence_threshold:g}_s{self.scale_m:g}"
@@ -173,7 +172,7 @@ def assemble(
         pl.lit(params.year, dtype=pl.Int16).alias("imagery_year"),
         *SUM_COLUMNS,
         pl.when(pl.col("built_area_m2") > 0)
-        .then(pl.col("built_volume_m3") / pl.col("built_area_m2"))
+        .then(pl.col("building_volume_m3") / pl.col("built_area_m2"))
         .otherwise(None)
         .alias("height_mean_m"),
         pl.when(pl.col("built_area_m2") > 0)

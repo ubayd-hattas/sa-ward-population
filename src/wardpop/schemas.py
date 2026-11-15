@@ -159,7 +159,7 @@ BUILDINGS = pa.DataFrameSchema(
         "imagery_year": pa.Column(pl.Int16, pa.Check.in_range(2016, 2023)),
         "building_count": _measure(),
         "built_area_m2": _measure(),
-        "built_volume_m3": _measure(),
+        "building_volume_m3": _measure(),
         "valid_area_m2": pa.Column(pl.Float64, pa.Check.gt(0)),
         "height_mean_m": _measure(nullable=True),
         "height_p90_m": _measure(nullable=True),

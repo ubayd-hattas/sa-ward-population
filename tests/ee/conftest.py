@@ -125,7 +125,7 @@ class FakeEe:
                     "ward_id": ward_id,
                     "building_count": 0.0 if empty else 1500.25,
                     "built_area_m2": 0.0 if empty else 200_000.0,
-                    "built_volume_m3": 0.0 if empty else 1_200_000.0,
+                    "building_volume_m3": 0.0 if empty else 1_200_000.0,
                     "valid_area_m2": areas[ward_id] * 1e6,
                     "height_p90_m": None if empty else 9.5,
                 }

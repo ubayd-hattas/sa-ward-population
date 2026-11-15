@@ -84,7 +84,7 @@ def test_extract_writes_one_checked_row_per_province_ward(
     full = table.filter(pl.col("ward_id") == "19100001")
     assert full["height_mean_m"].item() == pytest.approx(6.0)  # volume / built area
     meta = json.loads((tmp_path / "ee" / "buildings_2022_WC.meta.json").read_text("utf-8"))
-    assert meta["params"] == {"year": 2022, "presence_threshold": 0.5, "scale_m": 4.0}
+    assert meta["params"] == {"year": 2022, "presence_threshold": 0.5, "scale_m": 8.0}
     assert [b["crs"] for b in meta["batches"]] == ["EPSG:32734", "EPSG:32734"]
 
 
@@ -95,7 +95,7 @@ def test_every_export_states_crs_and_scale(
     assert fake.batches
     for batch in fake.batches:
         assert batch.crs.startswith("EPSG:327")
-        assert batch.params.scale_m == 4.0
+        assert batch.params.scale_m == 8.0
 
 
 def test_rerun_skips_finished_exports(fake: FakeEe, wards: pl.DataFrame, tmp_path: Path) -> None:
@@ -125,7 +125,7 @@ def good_rows(wards: pl.DataFrame) -> list[dict[str, object]]:
             "ward_id": w,
             "building_count": 10.0,
             "built_area_m2": 100.0,
-            "built_volume_m3": 500.0,
+            "building_volume_m3": 500.0,
             "valid_area_m2": areas[w] * 1e6,
             "height_p90_m": 7.0,
         }
@@ -158,7 +158,7 @@ def test_ward_without_layer_coverage_fails(wards: pl.DataFrame) -> None:
 
 def test_negative_value_fails_the_schema(wards: pl.DataFrame) -> None:
     rows = good_rows(wards)
-    rows[0]["built_volume_m3"] = -1.0
+    rows[0]["building_volume_m3"] = -1.0
     with pytest.raises(ExtractError, match="failed its schema"):
         assemble(rows, wards, "WC", PARAMS)
 
@@ -191,7 +191,7 @@ def test_output_name_changes_with_method_version(
 
     chunks = chunk_province(wards, "WC")
     before = plan_batches(wards, "WC", chunks, PARAMS)[0].output
-    monkeypatch.setattr(buildings, "METHOD_VERSION", "2")
+    monkeypatch.setattr(buildings, "METHOD_VERSION", "test-only")
     assert plan_batches(wards, "WC", chunks, PARAMS)[0].output != before
 
 

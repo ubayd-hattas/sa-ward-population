@@ -5,7 +5,6 @@ logic that decides what to run lives in `check`, `tasks`, `upload` and `building
 are tested against fake clients.
 """
 
-import math
 from typing import Any
 
 import ee
@@ -59,11 +58,20 @@ def _year_filter(year: int) -> tuple[str, str]:
 
 
 def building_image(params: BuildingParams, crs: str) -> ee.Image:
-    """Per-pixel sums at `params.scale_m` in `crs`, built from 0.5 m pixels.
+    """Per-pixel values times pixel area at `params.scale_m` in `crs`, ready to sum per ward.
 
-    Bands: building_count, built_area_m2, built_volume_m3, valid_area_m2 (all sums of
-    per-pixel values times pixel area) and height_built (mean height of mostly built pixels,
-    for the percentile).
+    The image is evaluated at the output scale, so Earth Engine reads the layer's stored
+    coarser levels (averages of the 0.5 m pixels) instead of every 0.5 m pixel. Reading native
+    pixels cost about 20 EECU-seconds per km2 (13.6 EECU-hours for Cape Town alone), which the
+    monthly budget cannot carry. Count and volume are averages times area, so they come out the
+    same at any of these scales (Cape Town test box, 2 to 8 m: count within 0.1%, volume within
+    0.04% of the native sum). Built area thresholds the averaged presence, which reads about
+    1.5% lower than thresholding native pixels, consistently at every scale tested.
+
+    Bands: building_count, built_area_m2 (presence at or above the threshold),
+    building_volume_m3 (modelled building height times area, no threshold), valid_area_m2
+    (pixels where all three bands have data), and height_built (height of built pixels, for
+    the percentile).
     """
     start, end = _year_filter(params.year)
     native = ee.Projection(crs).atScale(BUILDINGS_NATIVE_SCALE_M)
@@ -74,30 +82,16 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
     height = mosaic.select(BUILDINGS_HEIGHT_BAND)
     presence = mosaic.select(BUILDINGS_PRESENCE_BAND)
     built = presence.gte(params.presence_threshold)
-    per_m2 = (
-        ee.Image.cat(
-            count.divide(BUILDINGS_NATIVE_SCALE_M**2).rename("building_count"),
-            built.rename("built_area_m2"),
-            height.multiply(built).rename("built_volume_m3"),
-            # Valid only where all three bands have data, so a gap in count or height
-            # shows up as missing coverage instead of passing as zero buildings.
-            count.mask().min(height.mask()).min(presence.mask()).gt(0).rename("valid_area_m2"),
-        )
-        .unmask(0)
-        .setDefaultProjection(native)
-    )
-    ratio = math.ceil(params.scale_m / BUILDINGS_NATIVE_SCALE_M)
-    averaged = per_m2.reduceResolution(
-        reducer=ee.Reducer.mean(), maxPixels=max(64, 4 * ratio * ratio)
-    ).reproject(ee.Projection(crs).atScale(params.scale_m))
-    sums = averaged.multiply(ee.Image.pixelArea())
-    built_share = averaged.select("built_area_m2")
-    height_built = (
-        averaged.select("built_volume_m3")
-        .divide(built_share)
-        .updateMask(built_share.gte(0.5))
-        .rename("height_built")
-    )
+    per_m2 = ee.Image.cat(
+        count.divide(BUILDINGS_NATIVE_SCALE_M**2).rename("building_count"),
+        built.rename("built_area_m2"),
+        height.rename("building_volume_m3"),
+        # Valid only where all three bands have data, so a gap in count or height shows up as
+        # missing coverage instead of passing as zero buildings.
+        count.mask().min(height.mask()).min(presence.mask()).gt(0).rename("valid_area_m2"),
+    ).unmask(0)
+    sums = per_m2.multiply(ee.Image.pixelArea())
+    height_built = height.updateMask(built).rename("height_built")
     image: ee.Image = sums.addBands(height_built)
     return image
 
@@ -106,14 +100,14 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
 REDUCER_OUTPUTS: dict[str, str] = {
     "building_count": "building_count_sum",
     "built_area_m2": "built_area_m2_sum",
-    "built_volume_m3": "built_volume_m3_sum",
+    "building_volume_m3": "building_volume_m3_sum",
     "valid_area_m2": "valid_area_m2_sum",
     "height_p90_m": "height_built_p90",
 }
 
 
 def reduce_wards(wards: ee.FeatureCollection, params: BuildingParams, crs: str) -> Any:
-    """One geometry-free row per ward: sums, and the 90th percentile of built height."""
+    """One row per ward: sums, the 90th percentile of built height, and a centroid point."""
     stats = building_image(params, crs).reduceRegions(
         collection=wards,
         reducer=ee.Reducer.sum().combine(ee.Reducer.percentile([90]), sharedInputs=True),
@@ -121,9 +115,11 @@ def reduce_wards(wards: ee.FeatureCollection, params: BuildingParams, crs: str) 
         crs=crs,
         tileScale=4,
     )
+    # Table exports to an asset refuse features without geometry, so each row carries its
+    # ward's centroid: a single point, never the polygon.
     return stats.map(
         lambda f: ee.Feature(
-            None,
+            f.geometry().centroid(maxError=1),
             {"ward_id": f.get("ward_id")}
             | {name: f.get(source) for name, source in REDUCER_OUTPUTS.items()},
         )

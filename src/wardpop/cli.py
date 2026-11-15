@@ -151,7 +151,7 @@ def ee_extract(
     threshold: Annotated[
         float, typer.Option(help="Provisional building presence threshold (T1.3 decides).")
     ] = 0.5,
-    scale: Annotated[float, typer.Option(help="Reduction scale in metres.")] = 4.0,
+    scale: Annotated[float, typer.Option(help="Reduction scale in metres.")] = 8.0,
 ) -> None:
     """Building count, built area, height and volume per ward, as one CSV per province."""
     import ee

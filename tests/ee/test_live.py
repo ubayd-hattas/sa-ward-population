@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_reduction_returns_every_exported_property_with_full_coverage() -> None:
+def test_reduction_returns_every_exported_property_and_a_point() -> None:
     import ee
     import numpy as np
     import shapely
@@ -35,6 +35,10 @@ def test_reduction_returns_every_exported_property_with_full_coverage() -> None:
         ]
     )
     rows = reduce_wards(wards, BuildingParams(), "EPSG:32734").getInfo()["features"]
+    # Table exports to an asset refuse features with no geometry; each row must carry a point,
+    # never the ward polygon. (The first Western Cape run failed on exactly this.)
+    assert rows[0]["geometry"] is not None
+    assert rows[0]["geometry"]["type"] == "Point"
     props = rows[0]["properties"]
     assert set(REDUCER_OUTPUTS) <= set(props)
     area_m2 = float(geodesic_area_km2(np.array([box], dtype=object))[0]) * 1e6
