@@ -66,6 +66,14 @@ Raw files stay exactly as downloaded in `data/raw/`, which is git-ignored. `data
 | `MDBWard2011.zip` | `mdb_wards_2011_shapefile` | MDB ward polygons, every record stored twice | 2011 | 8,554 records, 4,277 unique | codes match the 1996 to 2011 tables exactly |
 | `printedoutput.pdf` | unidentified | Image-only PDF. Ubayd will deal with it. | | | |
 
+**How `wardpop ingest` reads these files (T1.1a).** Code: `src/wardpop/ingest/`.
+
+- Files are found by logical name in the manifest. Each file is read once, its SHA-256 is checked against the manifest, and the same bytes are parsed. A changed file stops the run before anything is written.
+- SuperWEB exports: banner and header block, then a column header line (blank when there is one value column), a row-variable line, one line per ward, a `Total` line, and a copyright footer. Separator `;`, every line ends in `;`, decimal comma, no thousands separator. A cell that is not a plain number stops the run. Ward labels are `19100001` (2022 files), `19100001 : Ward 1` (2016 files) or `10101001: Ward 1` (1996 to 2011 files); the ward number must equal digits 6 to 8. The `Total` row is used only for checks. A `Total` column is checked against the sum of the other columns and dropped (in the time-series files it adds the three census years, which means nothing).
+- Spreadsheets are read from inside the zip. The 2022 ward table comes from them (full double precision, same workbook as the municipal totals). The SuperWEB 2022 exports are a per-ward cross-check; the two agree to within 0.000001 people.
+- The municipal table comes from the sex workbook's `Munic_Total_Sex` sheet, the only fractional municipal sheet. Its rows mix provinces, districts, metros and local municipalities; only the 213 metros and locals are kept. Each gets the 5-digit ward prefix of its wards: for a local, province digit + district digits + `0` + local digit (`WC011` is `10101`, `LIM476` is `94706`); for the 8 metros, a fixed list (`CPT` 19100, `BUF` 29200, `NMA` 29300, `MAN` 49400, `ETH` 59500, `EKU` 79700, `JHB` 79800, `TSH` 79900). The ward-to-municipality sum check confirms the list.
+- Output column names keep the source's meaning: `household_heads_2011` for the 2016-boundary household file, `dwellings_<year>` for the time-series "Dwellings" profile (its counting unit is "Household weighted").
+
 ## Boundary files
 
 Downloaded by Ubayd on 15 November 2026 with the Download button on the [MDB open data portal](https://dataportal-mdb-sa.opendata.arcgis.com/) (dataset pages: [Wards 2021](https://dataportal-mdb-sa.opendata.arcgis.com/datasets/279fbf82a48f46678ddd498627af3f0a/about), [Wards 2016](https://dataportal-mdb-sa.opendata.arcgis.com/datasets/a19b92da789f4c949f17a88d14690568/about), [Wards 2011](https://dataportal-mdb-sa.opendata.arcgis.com/datasets/97cb14748cef423a94f7b7154387b2dc/about)). Stats SA's ward page links to this portal as its source for ward shapefiles. Checked by script on the same day.
