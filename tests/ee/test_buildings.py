@@ -182,3 +182,57 @@ def test_eecu_projection_scales_by_area(fake: FakeEe, wards: pl.DataFrame, tmp_p
     assert eecu_projection([], [], wards) == [
         "EECU: nothing ran in this call (all outputs already existed)."
     ]
+
+
+def test_output_name_changes_with_method_version(
+    wards: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import wardpop.ee.buildings as buildings
+
+    chunks = chunk_province(wards, "WC")
+    before = plan_batches(wards, "WC", chunks, PARAMS)[0].output
+    monkeypatch.setattr(buildings, "METHOD_VERSION", "2")
+    assert plan_batches(wards, "WC", chunks, PARAMS)[0].output != before
+
+
+def test_pilot_rows_are_checked(fake: FakeEe, wards: pl.DataFrame, tmp_path: Path) -> None:
+    lines: list[str] = []
+    chunks = upload_province(fake, wards, "WC", tmp_path / "log.csv", echo=quiet, sleep=nosleep)
+    extract_province(
+        fake,
+        wards,
+        "WC",
+        chunks,
+        PARAMS,
+        tmp_path / "ee",
+        tmp_path / "log.csv",
+        districts=["CPT"],
+        echo=lines.append,
+        sleep=nosleep,
+    )
+    assert any("Pilot rows pass every check (2 wards)" in line for line in lines)
+    output = fake.batches[0].output
+    fake.assets[output] = fake.assets[output][:1]  # a ward went missing from the export
+    with pytest.raises(ExtractError, match="ward codes differ"):
+        extract_province(
+            fake,
+            wards,
+            "WC",
+            chunks,
+            PARAMS,
+            tmp_path / "ee",
+            tmp_path / "log.csv",
+            districts=["CPT"],
+            echo=quiet,
+            sleep=nosleep,
+        )
+
+
+def test_whole_numbers_first_do_not_truncate_later_floats(wards: pl.DataFrame) -> None:
+    rows = good_rows(wards)
+    for row in rows[:3]:
+        row["built_area_m2"] = 100  # an integer, as Earth Engine may return for whole values
+    rows[3]["built_area_m2"] = 9.7
+    rows[3].pop("height_p90_m")  # Earth Engine may drop empty properties
+    table = assemble(rows, wards, "WC", PARAMS)
+    assert table.filter(pl.col("ward_id") == "19100002")["built_area_m2"].item() == 9.7
