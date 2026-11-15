@@ -1,52 +1,79 @@
-# Earth Engine setup for uploads and exports
+# Earth Engine setup, limits and measured cost
 
 `wardpop ee upload-wards` and `wardpop ee extract` write assets into the Cloud project set in
 `EE_PROJECT` (see `.env.example`). Reading public datasets (`wardpop ee check`) works without
-this; writing assets does not.
+this; writing assets needs the project's asset folder.
 
-## Blocker found on 15 November 2026 (T1.2)
+## Asset folder (resolved 15 November 2026)
 
-The project is registered for noncommercial use (`getProjectConfig` reports
-`REGISTERED_NOT_COMMERCIALLY`), but its asset root `projects/<project>/assets` does not exist
-for the signed-in account. Earth Engine answered "does not exist or doesn't allow this
-operation" to `createFolder`, `listAssets` and `getAsset` on it. Nothing can be uploaded until
-this is fixed. I do not know which of the causes below applies.
+At first the project, though registered for noncommercial use, had no usable asset root:
+Earth Engine answered "does not exist or doesn't allow this operation" to `createFolder`,
+`listAssets` and `getAsset` on `projects/<project>/assets`. Ubayd created the `wardpop` folder
+by hand in the Code Editor, after which uploads and exports worked. If a new project shows the
+same error, the [access control guide](https://developers.google.com/earth-engine/guides/access_control)
+says creating assets needs the Earth Engine Resource Writer or Admin role and the Earth Engine
+API enabled on the project.
 
-What the Earth Engine documentation says (read 15 November 2026):
-
-- [Access control](https://developers.google.com/earth-engine/guides/access_control): creating
-  assets needs the Earth Engine Resource Writer role (`roles/earthengine.writer`) or Earth
-  Engine Admin (`roles/earthengine.admin`). Using the API needs `serviceusage.services.use` on
-  the project, and the Earth Engine API must be enabled on the project. The page does not say
-  whether a project Owner gets asset rights automatically.
-- [Managing assets](https://developers.google.com/earth-engine/guides/manage_assets): "Assets
-  are owned by a Cloud project. The project name defines the root of the asset directory." It
-  does not say how the root is first created.
-
-## What Ubayd needs to do (browser, not scriptable from here)
-
-1. Open the [Code Editor](https://code.earthengine.google.com/) with the same Google account
-   used for `uv run earthengine authenticate`. In the Assets tab, find the project and try
-   NEW, then Folder, named `wardpop`.
-2. If that fails, open the project in the Google Cloud console. Check that the Earth Engine
-   API is enabled, and that your account has Earth Engine Resource Writer or Earth Engine
-   Admin under IAM. Add the role if it is missing. None of this needs a billing account.
-3. Run `uv run wardpop ee upload-wards --province WC`. It creates `wardpop/` itself if step 1
-   did not.
-
-## Facts measured while building T1.2
+## Limits measured while building T1.2
 
 - Earth Engine refuses a request larger than 10,485,760 bytes. 4.9 MB of ward GeoJSON went
   through, 9 MB did not, so uploads go in chunks of at most 3 MB (`EE_UPLOAD_CHUNK_BYTES`).
-  Western Cape is 11.3 MB as GeoJSON; Eastern Cape and KwaZulu-Natal are about four times that.
-- A finished task's status carries `batch_eecu_usage_seconds`. That is what the EECU log
-  (`data/interim/ee/eecu-log.csv`) records.
-- On the Cape Town test box, thresholding presence at the native 0.5 m and averaging to 4 m
-  with `reduceResolution` agreed with a pure 0.5 m reduction to within 0.2% for count, built
-  area and volume. Reducing at 4 m without `reduceResolution` lost 1.4% of built area and
-  2.7% of volume (up to 7% at 10 m).
+  Western Cape is 11.3 MB as GeoJSON (4 chunks); Eastern Cape and KwaZulu-Natal are about four
+  times that.
+- A finished task's status carries `batch_eecu_usage_seconds`. The EECU log
+  (`data/interim/ee/eecu-log.csv`, one row per task) records it.
+- A table export to an asset fails with "Unable to export features with null geometry". The
+  extract therefore gives each row its ward's centroid point. The polygon never leaves, and the
+  local CSV has no geometry.
+- Uploading the 406 Western Cape wards cost almost nothing (0.004 EECU-seconds per chunk).
+
+## How the building reduction was chosen (cost)
+
+| Method | Where measured | EECU-seconds per km2 | Western Cape projection |
+|---|---|---|---|
+| Every 0.5 m pixel, presence thresholded natively, averaged to 4 m (`reduceResolution`) | Cape Town, 2,441 km2 (failed only at the final write) | 20 | about 720 h |
+| Stored coarser levels, read at 4 m | 3 Cape Town wards, 33 km2 | 0.90 | 32.5 h |
+| Stored coarser levels, read at 8 m (chosen) | 3 Cape Town wards, 33 km2 | 0.31 | 11.3 h |
+| Same, 8 m, as run | Cape Town pilot, 2,441 km2 | 0.18 | |
+| Same, 8 m, as run | the other five Western Cape districts, 124,581 km2 | 0.14 | |
+
+The Earth Engine layer stores averaged versions of the 0.5 m pixels at coarser resolutions.
+Evaluating the image at 8 m reads those instead of every 0.5 m pixel. On the Cape Town test box
+(about 1 km2), building count and threshold-free volume read from those levels at 2 to 8 m
+came within 0.1% and 0.04% of the full 0.5 m sum. Built area, which thresholds the averaged
+presence, read about 1.5% lower than thresholding 0.5 m pixels, consistently across scales.
+Between 4 m and 8 m on three wards, count and volume differed by under 0.02% and built area
+by 0.5% to 3%. T1.3 checks scale stability properly and decides the presence threshold.
+
+Volume is the modelled building height times area, summed over the ward without a presence
+threshold (the height band is not zero outside buildings: on the test box, pixels with height
+above zero covered 533,000 m2 against 300,000 m2 of built area). The mean height is volume
+divided by built area.
+
+## Western Cape run, 15 November 2026 (method version 2, threshold 0.5, 8 m)
+
+| Batch | Wards | EECU-seconds |
+|---|---|---|
+| CPT (pilot) | 116 | 447 |
+| DC1 | 47 | 4,535 |
+| DC2 | 101 | 3,006 |
+| DC3 | 40 | 1,703 |
+| DC4 | 87 | 3,014 |
+| DC5 | 15 | 5,451 |
+| Total | 406 | 18,157 (5.04 h) |
+
+Result: `data/interim/ee/buildings_2022_WC.csv`, 406 rows, coverage 1.00 for every ward, no
+empty values; 4.44 million fractional buildings and 278 km2 of built area in total.
+Projection for all 4,468 wards at the Western Cape rate: about 47 EECU-hours for this one
+feature group.
+
+EECU used this month (November 2026), from the log: 18.65 h, of which 13.6 h was the failed
+first run with the 0.5 m method.
+
+## Earlier interactive checks
+
 - Three live wards (two in Cape Town, one west of 18 degrees east) gave the same results in
-  UTM 34S and 33S to within 0.01%, and valid-pixel area equal to ward area (coverage 1.0000).
+  UTM 34S and 33S to within 0.01%, and valid-pixel area equal to ward area.
 - Earth Engine's area for those wards was 3e-4 to 5e-4 above the stored `area_km2`. Upload
   verification allows 0.2%.
 
