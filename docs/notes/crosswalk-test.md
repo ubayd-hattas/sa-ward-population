@@ -31,6 +31,16 @@ add up: summed per 2020 ward they match a direct count of the whole ward to a me
 (largest 0.17%, 116 wards), and slivers under 1 ha hold 0.02% of the buildings. Nothing else in
 this section changes, and the pass marks are untouched.
 
+**Amendment, 15 November 2026, after a pre-test code review and before the test runs: drop
+atoms that lie outside their labelled wards.** One atom (`a27988`, 580,835 m² in KwaZulu-Natal)
+came out of the geometry library labelled with a 2016 ward it does not touch (a faulty
+intersection; the same area is already covered by its correct neighbour `a27995`). A national
+scan of every atom of 100 m² or more found no other material case: the next largest area outside
+a labelled ward was 3,168 m² on a 1,066 km² atom. Rule: an atom with more than 1% of its area
+outside any of its three labelled wards is dropped before weights are built, and the dropped
+atoms are listed in the report. It affects at most 2 of the changed 2016 wards in the test and
+cannot change a national or municipal total.
+
 **Unchanged ward.** For a pair (old vintage to new vintage), an old ward is unchanged when one
 new ward differs from it by less than 10,000 m² (1 ha) of symmetric difference. Its whole value
 goes to that new ward with weight 1, and its pieces are not counted. Why 1 ha: the number of
