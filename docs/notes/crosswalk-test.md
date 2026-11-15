@@ -19,6 +19,18 @@ summed per atom, read from the stored coarser levels at 8 m (method version 2, a
 extract), in the UTM zone of each batch. Coverage (pixels where the layer has data) is reported
 per batch and must be at least 98% of the counted area.
 
+**Amendment, 15 November 2026, after the Cape Town pilot and before any national count or
+test statistic: count at 16 m, not 8 m.** The pilot (1,603 Cape Town atoms, 2,441 km²) cost
+0.402 EECU-seconds per km² at 8 m, which projects to about 128 EECU-hours for the 1.15 million
+km² to count and would take the month past its 120-hour cap. Dropping slivers barely changed
+the cost (0.389), so cost follows area. At 16 m the same atoms (slivers left out for the
+comparison) cost 0.094 EECU-seconds per km², a quarter, and their total changed by 0.02%
+(2,062,059 against 2,062,428) with a median per-atom difference of 0.07%. T1.3 had already
+shown ward building counts move under 0.12% between 2 and 16 m. The pilot also showed the atoms
+add up: summed per 2020 ward they match a direct count of the whole ward to a median 0.003%
+(largest 0.17%, 116 wards), and slivers under 1 ha hold 0.02% of the buildings. Nothing else in
+this section changes, and the pass marks are untouched.
+
 **Unchanged ward.** For a pair (old vintage to new vintage), an old ward is unchanged when one
 new ward differs from it by less than 10,000 m² (1 ha) of symmetric difference. Its whole value
 goes to that new ward with weight 1, and its pieces are not counted. Why 1 ha: the number of
