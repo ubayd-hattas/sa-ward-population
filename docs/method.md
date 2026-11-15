@@ -1,6 +1,6 @@
 # Method
 
-Written 15 November 2026. Read `data-sources.md` first. The learning links below are from memory and were not opened this session. Open each one in task T0.4 and replace any that fail.
+Written 15 November 2026. Read `data-sources.md` first. Every learning link below was checked on 15 November 2026 (task T0.4): each page or paper loaded and matches the description given. I read titles, authors and abstracts, not full texts.
 
 ## The question, stated honestly
 
@@ -18,7 +18,7 @@ It cannot support "our number is more accurate than the official one". The censu
 
 **Core: a top-down, ward-level regression.** One row per ward (about 4,468). Inputs are covariates summarised over the ward polygon. The output is the ward's population.
 
-**What WorldPop does, and how this differs.** WorldPop's main global product takes official population totals for administrative units and spreads each total across 100 m cells, using a random forest trained on covariates to decide the weights (Stevens et al. 2015). The unit totals are preserved exactly, so the product cannot disagree with its census input at the unit level. Its "bottom-up" work (Wardrop et al. 2018) instead predicts population from covariates using small survey counts, for countries with no recent census.
+**What WorldPop does, and how this differs.** WorldPop's main global product takes official population totals for administrative units and spreads each total across 100 m cells, using a random forest trained on covariates to decide the weights (Stevens et al. 2015). The unit totals are preserved exactly, so the product cannot disagree with its census input at the unit level. Its "bottom-up" work instead predicts population from covariates using small survey counts, for countries with no recent census (Wardrop et al. 2018 is a review of those approaches, not a method paper). For South Africa, WorldPop's Global2 release lists Census 2022 at the 213 municipal units as its input and models the country from that time point only, so its totals match the same municipal figures our wards sum to (`data-sources.md`).
 
 This project sits between the two. Like bottom-up work, the estimate for a ward comes only from covariates, with no total forced onto it, so it can differ from the official figure. Like top-down work, it trains on official figures for other areas. It is narrower than WorldPop: one country, one year, ward resolution, and it publishes its uncertainty and where it differs.
 
@@ -66,7 +66,7 @@ The census-informed model adds one more group, described in section 3b: 2011 pop
 
 Non-residential buildings are the biggest known weakness: Open Buildings does not label use. Night lights, GHSL non-residential share and building size are our only handles on it.
 
-Learn: [Sirko et al. 2021, Open Buildings](https://arxiv.org/abs/2107.12283), [Sirko et al. 2023, temporal buildings from Sentinel-2](https://arxiv.org/abs/2310.11622), [Earth Engine reduceRegions guide](https://developers.google.com/earth-engine/guides/reducers_reduce_regions).
+Learn: [Sirko et al. 2021, Continental-Scale Building Detection from High Resolution Satellite Imagery](https://arxiv.org/abs/2107.12283), [Sirko et al. 2023, High-Resolution Building and Road Detection from Sentinel-2](https://arxiv.org/abs/2310.11622) (the method behind the temporal layer), [Earth Engine guide: Statistics of Image Regions](https://developers.google.com/earth-engine/guides/reducers_reduce_regions) (shows `reduceRegions` with `scale`; the function also takes a `crs` argument, which our rules require).
 
 ## 3b. Census history and the ward crosswalk
 
@@ -137,7 +137,7 @@ The model has to beat these, on the same folds, to be worth publishing as a mode
 | B0 | National mean density times ward area | The floor. |
 | B1 | Building count times people-per-building | The ratio is computed from training folds only. Variants: one national ratio, and one ratio per settlement type. |
 | B2 | Linear regression of log population on log built volume | One feature. Shows how much the extra features and the tree model add. |
-| B3 | WorldPop R2025A, GHS-POP, Meta: sum of cells in each ward | Not trained by us. Described with their census inputs, as in `data-sources.md`. |
+| B3 | WorldPop R2025A and GHS-POP (Meta only if time allows): sum of cells in each ward | Not trained by us. Described with their census inputs, as in `data-sources.md`. |
 
 If LightGBM beats B1 and B2 only slightly, that is a finding worth reporting plainly: most of the signal is in building volume. If a gridded product beats our model, we say so.
 
