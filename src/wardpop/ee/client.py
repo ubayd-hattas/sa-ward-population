@@ -67,8 +67,9 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
     pixels cost about 20 EECU-seconds per km2 (13.6 EECU-hours for Cape Town alone), which the
     monthly budget cannot carry. Count and volume are averages times area, so they come out the
     same at any of these scales (Cape Town test box, 2 to 8 m: count within 0.1%, volume within
-    0.04% of the native sum). Built area thresholds the averaged presence, which reads about
-    1.5% lower than thresholding native pixels, consistently at every scale tested.
+    0.04% of the native sum). Built area thresholds the averaged presence, so it does depend
+    on scale: from 2 m to 8 m it fell 1.4% to 6% in Cape Town wards and 12% in a small town
+    (T1.3, docs/notes/buildings-check.md). The threshold 0.5 was chosen at 8 m.
 
     Bands: building_count, built_area_m2 (presence at or above the threshold),
     building_volume_m3 (modelled building height times area, no threshold), valid_area_m2

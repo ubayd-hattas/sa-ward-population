@@ -10,7 +10,7 @@ The pure logic here is tested with fakes; the Earth Engine calls live in `wardpo
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -21,6 +21,22 @@ LARGE_WARD_KM2 = 100.0  # above this, skip the 2 and 4 m reductions (interactive
 THRESHOLDS: tuple[float, ...] = (0.3, 0.4, 0.5, 0.6, 0.7, 0.8)
 V3_CONFIDENCE_CUTS: tuple[float, ...] = (0.65, 0.70, 0.75)
 SCALE_TOLERANCE = 0.01  # count and volume may move 1% between scales
+
+# Two zoom-18 Esri World Imagery tiles (about 126 m square) counted by eye for T1.3.
+HAND_COUNT_BOXES: dict[str, tuple[float, float, float, float]] = {
+    "A small-town street (ward 10407005), tile 18/157468/148053": (
+        23.319854736328125,
+        -34.04924594193162,
+        23.32122802734375,
+        -34.04810808490983,
+    ),
+    "B dense informal housing (ward 10204014), tile 18/157351/144793": (
+        18.842926025390625,
+        -33.91601311340169,
+        18.84429931640625,
+        -33.914873471479495,
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -50,17 +66,24 @@ def pick_wards(buildings: pl.DataFrame, wards: pl.DataFrame) -> list[PickedWard]
 
     def nearest_median(frame: pl.DataFrame) -> str:
         median = frame["per_km2"].median()
-        assert isinstance(median, float)
-        return str(frame.sort((pl.col("per_km2") - median).abs()).row(0, named=True)["ward_id"])
+        if not isinstance(median, float):
+            raise ValueError("no wards in a group used to pick check wards")
+        # Ties (an even-sized group has two wards equally near its median) go to the lower code.
+        ordered = frame.sort([(pl.col("per_km2") - median).abs(), pl.col("ward_id")])
+        return str(ordered["ward_id"][0])
 
     picks = [
         PickedWard(
-            str(d.sort("per_km2", descending=True)["ward_id"][0]),
+            str(d.sort(["per_km2", "ward_id"], descending=[True, False])["ward_id"][0]),
             "densest",
             "highest buildings per km2 in the Western Cape",
         ),
         PickedWard(
-            str(d.sort("height_p90_m", descending=True)["ward_id"][0]),
+            str(
+                d.drop_nulls("height_p90_m").sort(
+                    ["height_p90_m", "ward_id"], descending=[True, False]
+                )["ward_id"][0]
+            ),
             "tallest",
             "highest 90th-percentile building height",
         ),
@@ -72,7 +95,11 @@ def pick_wards(buildings: pl.DataFrame, wards: pl.DataFrame) -> list[PickedWard]
             "small town",
             "non-metro ward under 5 km2 nearest that group's median",
         ),
-        PickedWard(str(d.sort("per_km2")["ward_id"][0]), "sparsest", "lowest buildings per km2"),
+        PickedWard(
+            str(d.sort(["per_km2", "ward_id"])["ward_id"][0]),
+            "sparsest",
+            "lowest buildings per km2",
+        ),
     ]
     if len({p.ward_id for p in picks}) != len(picks):
         raise ValueError("the rules picked the same ward twice")
@@ -115,7 +142,7 @@ def run_buildings_check(
     client: CheckClient,
     buildings: pl.DataFrame,
     wards: pl.DataFrame,
-    crs_for: Any,
+    crs_for: Callable[[Any], str],
 ) -> dict[str, Any]:
     """Measure the five picked wards. `crs_for(geometry)` gives the UTM zone for a ward."""
     import shapely
@@ -138,11 +165,11 @@ def run_buildings_check(
                 "crs": crs,
                 "raster": {f"{s:g}": v for s, v in raster.items()},
                 "v3": client.v3_summary(geojson, V3_CONFIDENCE_CUTS),
-                "count_spread": relative_spread(
-                    {s: v["building_count"] for s, v in raster.items()}
+                "count_spread": _finite(
+                    relative_spread({s: v["building_count"] for s, v in raster.items()})
                 ),
-                "volume_spread": relative_spread(
-                    {s: v["building_volume_m3"] for s, v in raster.items()}
+                "volume_spread": _finite(
+                    relative_spread({s: v["building_volume_m3"] for s, v in raster.items()})
                 ),
             }
         )
@@ -152,8 +179,23 @@ def run_buildings_check(
         for t in THRESHOLDS
     }
     fit = threshold_fit(built, footprint)
+    boxes = {}
+    for name, bounds in HAND_COUNT_BOXES.items():
+        box = shapely.box(*bounds)
+        geojson = shapely.geometry.mapping(box)
+        crs = crs_for(box)
+        boxes[name] = {
+            "raster": {f"{s:g}": client.raster_sums(geojson, crs, s, (0.5,)) for s in (0.5, 8.0)},
+            "v3": client.v3_summary(geojson, V3_CONFIDENCE_CUTS),
+        }
     return {
         "wards": results,
-        "threshold_fit_8m": {f"{t:g}": v for t, v in fit.items()},
+        "threshold_fit_8m": {f"{t:g}": _finite(v) for t, v in fit.items()},
         "best_threshold_8m": best_threshold(fit),
+        "hand_count_boxes": boxes,
     }
+
+
+def _finite(x: float) -> float | None:
+    """JSON has no infinity; an unmeasurable value is written as null."""
+    return x if math.isfinite(x) else None

@@ -222,7 +222,13 @@ def ee_check_buildings() -> None:
         point = shapely.point_on_surface(geom)
         return utm_crs(shapely.get_x(point), shapely.get_y(point))
 
-    result = run_buildings_check(client, buildings, wards, crs_for)
+    import ee
+
+    try:
+        result = run_buildings_check(client, buildings, wards, crs_for)
+    except ee.EEException as err:
+        typer.echo(_ascii(client.scrub(f"check stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
     out = config.EE_DIR / "buildings-check.json"
     out.write_text(json.dumps(result, indent=2), encoding="utf-8")
     for ward in result["wards"]:
