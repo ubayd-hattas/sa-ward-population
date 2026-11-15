@@ -45,12 +45,16 @@ class RealEeClient:
         start, end = _year_filter(year)
         tiles = ee.ImageCollection(BUILDINGS_TEMPORAL_ID).filterDate(start, end)
         band = tiles.select(BUILDINGS_COUNT_BAND)
-        # Reduce at the layer's own projection, set explicitly, so the sum does not depend
-        # on a default projection that a mosaic would not have.
-        projection = band.first().projection()
         region = ee.Geometry.Rectangle(
             [box.west, box.south, box.east, box.north], proj="EPSG:4326", geodesic=False
         )
+        # Reduce at the layer's own projection, set explicitly, so the sum does not depend
+        # on a default projection that a mosaic would not have. The collection covers several
+        # continents and many UTM zones, so the projection must come from a tile under the box:
+        # `band.first()` is in Brazil. Tiles in other zones overlap the box edge, so the tile
+        # holding the box centre is used.
+        centre = ee.Geometry.Point([(box.west + box.east) / 2, (box.south + box.north) / 2])
+        projection = band.filterBounds(centre).first().projection()
         result = band.mosaic().reduceRegion(
             reducer=ee.Reducer.sum(),
             geometry=region,
