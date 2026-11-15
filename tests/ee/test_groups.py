@@ -86,6 +86,20 @@ def test_pilot_checks_but_writes_nothing(wards: pl.DataFrame, tmp_path: Path) ->
     assert not (tmp_path / "out").exists()
 
 
+def test_eecu_rate_counts_only_batches_that_ran(wards: pl.DataFrame, tmp_path: Path) -> None:
+    fake = GroupFake(wards)
+    chunks = chunk_province(wards, "WC")
+    args = (fake, GROUPS["lights_2022"], wards, "WC", chunks, tmp_path, tmp_path / "log.csv")
+    extract_group(*args, districts=["CPT"], echo=quiet, sleep=lambda _: None)
+    lines: list[str] = []
+    extract_group(*args, echo=lines.append, sleep=lambda _: None)  # CPT is skipped now
+    dc1_km2 = wards.filter(pl.col("district_code") == "DC1")["area_km2"].sum()
+    rate = [line for line in lines if "s per km2" in line]
+    assert rate == [
+        f"lights_2022: EECU: 12 s (0.00 h) for {dc1_km2:,.0f} km2 ({12.5 / dc1_km2:.4f} s per km2)"
+    ]
+
+
 def test_points_lie_inside_their_wards(wards: pl.DataFrame) -> None:
     import shapely
 

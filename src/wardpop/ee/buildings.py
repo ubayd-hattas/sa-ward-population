@@ -20,7 +20,7 @@ Every reduction states `crs` and `scale`. The presence threshold is provisional:
 import json
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -191,8 +191,13 @@ def assemble(
     return validated
 
 
+class HasWards(Protocol):
+    @property
+    def ward_ids(self) -> tuple[str, ...]: ...
+
+
 def eecu_projection(
-    batches: list[Batch], outcomes: list[ExportOutcome], wards: pl.DataFrame
+    batches: Sequence[HasWards], outcomes: list[ExportOutcome], wards: pl.DataFrame
 ) -> list[str]:
     """EECU of the batches that ran now, per km2, and scaled to every ward in the table.
 
@@ -208,7 +213,7 @@ def eecu_projection(
     national = seconds / area * float(wards["area_km2"].sum())
     return [
         f"EECU: {seconds:,.0f} s ({seconds / 3600:.2f} h) for {area:,.0f} km2 "
-        f"({seconds / area:.2f} s per km2)",
+        f"({seconds / area:.4f} s per km2)",
         f"Projected for all {wards.height:,} wards at this rate: {national / 3600:.1f} EECU-hours "
         "for this feature group",
     ]

@@ -27,7 +27,7 @@ import shapely
 
 from wardpop import config, schemas
 from wardpop.ee.budget import check_budget
-from wardpop.ee.buildings import utm_crs
+from wardpop.ee.buildings import eecu_projection, utm_crs
 from wardpop.ee.tasks import ExportSpec, TaskClient, run_exports, short_hash
 from wardpop.ee.upload import WardChunk
 
@@ -214,8 +214,8 @@ def extract_group(
         ExportSpec(b.description, b.output, partial(client.start_group_export, b)) for b in batches
     ]
     outcomes = run_exports(client, specs, log_path, sleep=sleep, echo=echo)
-    spent = sum(o.eecu_seconds or 0.0 for o in outcomes)
-    echo(f"{group.key}: {spent:,.0f} EECU-s for {km2:,.0f} km2 ({spent / km2:.4f} s per km2)")
+    for line in eecu_projection(batches, outcomes, wards):
+        echo(f"{group.key}: {line}")
     rows = [r for b in batches for r in client.read_table(b.output)]
     table = assemble_group(group, rows, wards, province, ward_ids=ids if districts else None)
     if districts:
