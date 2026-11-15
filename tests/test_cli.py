@@ -51,3 +51,19 @@ def test_ee_check_without_a_project_explains_what_to_do(
     result = runner.invoke(app, ["ee", "check"])
     assert result.exit_code == 2
     assert config.EE_PROJECT_VAR in result.output
+
+
+def test_ee_group_lists_upload_and_extract() -> None:
+    result = runner.invoke(app, ["ee", "--help"])
+    assert "upload-wards" in result.output
+    assert "extract" in result.output
+
+
+@pytest.mark.parametrize("args", [["ee", "upload-wards"], ["ee", "extract", "--province", "WC"]])
+def test_ee_commands_need_the_ward_table_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, args: list[str]
+) -> None:
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "interim")
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert "wardpop ingest" in result.output

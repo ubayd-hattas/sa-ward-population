@@ -4,10 +4,16 @@ Stages that are not built yet are stubs. Each later task replaces one stub with 
 """
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from wardpop import config
+
+if TYPE_CHECKING:
+    import polars as pl
+
+    from wardpop.ee.client import RealEeClient
 
 app = typer.Typer(
     name="wardpop",
@@ -63,11 +69,9 @@ def ingest() -> None:
         raise typer.Exit(code=1)
 
 
-@ee_app.command("check")
-def ee_check() -> None:
-    """Confirm Earth Engine access, every asset the pipeline uses, and one small reduction."""
+def _ee_client(command: str) -> "RealEeClient":
+    """Sign in to Earth Engine, or exit with what the user must do."""
     # Imported here so that `wardpop --help` does not load the Earth Engine library.
-    from wardpop.ee.check import format_report, run_checks
     from wardpop.ee.client import AUTHENTICATE_COMMAND, EeAuthError, initialise
 
     project = config.ee_project()
@@ -79,19 +83,120 @@ def ee_check() -> None:
         )
         raise typer.Exit(code=2)
     try:
-        client = initialise(project)
+        return initialise(project)
     except EeAuthError:
         typer.echo(
             "Not signed in to Earth Engine. This opens a browser, so run it yourself:\n"
             f"    {AUTHENTICATE_COMMAND}\n"
-            "then run `uv run wardpop ee check` again.",
+            f"then run `uv run wardpop ee {command}` again.",
             err=True,
         )
         raise typer.Exit(code=3) from None
+
+
+def _ward_table() -> "pl.DataFrame":
+    from wardpop.wards import read_wards, ward_table_path
+
+    if not ward_table_path(2020).is_file():
+        typer.echo("No 2020 ward table yet. Run `uv run wardpop ingest` first.", err=True)
+        raise typer.Exit(code=2)
+    return read_wards(2020)
+
+
+@ee_app.command("check")
+def ee_check() -> None:
+    """Confirm Earth Engine access, every asset the pipeline uses, and one small reduction."""
+    from wardpop.ee.check import format_report, run_checks
+
+    client = _ee_client("check")
     results = run_checks(client)
     typer.echo(format_report(results))
     if not all(r.ok for r in results):
         raise typer.Exit(code=1)
+
+
+@ee_app.command("upload-wards")
+def ee_upload_wards(
+    province: Annotated[
+        list[str] | None,
+        typer.Option(help="Province code such as WC. Repeat for several. Default: all."),
+    ] = None,
+) -> None:
+    """Upload the 2020 ward polygons as private table assets, in chunks, and verify them."""
+    import ee
+
+    from wardpop.ee.client import EeSetupError
+    from wardpop.ee.tasks import EeTaskError
+    from wardpop.ee.upload import UploadError, upload_province
+
+    wards = _ward_table()
+    provinces = province or sorted(wards["province"].unique())
+    client = _ee_client("upload-wards")
+    try:
+        for code in provinces:
+            upload_province(client, wards, code, config.EE_DIR / "eecu-log.csv", echo=typer.echo)
+    except (UploadError, EeSetupError, EeTaskError, ee.EEException) as err:
+        typer.echo(_ascii(client.scrub(f"upload stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
+
+
+@ee_app.command("extract")
+def ee_extract(
+    province: Annotated[str, typer.Option(help="Province code, for example WC.")],
+    district: Annotated[
+        list[str] | None,
+        typer.Option(help="Run only these districts (a pilot). No province CSV is written."),
+    ] = None,
+    year: Annotated[int, typer.Option(help="Year of the building layer.")] = 2022,
+    threshold: Annotated[
+        float, typer.Option(help="Provisional building presence threshold (T1.3 decides).")
+    ] = 0.5,
+    scale: Annotated[float, typer.Option(help="Reduction scale in metres.")] = 8.0,
+) -> None:
+    """Building count, built area, height and volume per ward, as one CSV per province."""
+    import ee
+
+    from wardpop.ee.buildings import BuildingParams, ExtractError, extract_province
+    from wardpop.ee.client import EeSetupError
+    from wardpop.ee.tasks import EeTaskError
+    from wardpop.ee.upload import UploadError, chunk_province
+
+    if not 2016 <= year <= 2023 or not 0 < threshold < 1 or scale < 0.5:
+        typer.echo("--year must be 2016 to 2023, --threshold between 0 and 1, --scale >= 0.5.")
+        raise typer.Exit(code=2)
+    wards = _ward_table()
+    try:
+        chunks = chunk_province(wards, province)
+    except UploadError as err:
+        typer.echo(_ascii(str(err)), err=True)
+        raise typer.Exit(code=2) from None
+    client = _ee_client("extract")
+    missing = [c.asset for c in chunks if not client.asset_exists(c.asset)]
+    if missing:
+        typer.echo(
+            f"Ward assets for {province} are not uploaded yet ({len(missing)} missing). "
+            f"Run `uv run wardpop ee upload-wards --province {province}` first.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    params = BuildingParams(year=year, presence_threshold=threshold, scale_m=scale)
+    try:
+        csv_path = extract_province(
+            client,
+            wards,
+            province,
+            chunks,
+            params,
+            config.EE_DIR,
+            config.EE_DIR / "eecu-log.csv",
+            districts=district,
+            echo=typer.echo,
+        )
+    except (ExtractError, EeTaskError, EeSetupError, ee.EEException) as err:
+        typer.echo(_ascii(client.scrub(f"extract stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
+    if csv_path is not None:
+        typer.echo(f"Wrote {csv_path.relative_to(config.REPO_ROOT).as_posix()}")
 
 
 def _stub(stage: str) -> Callable[[], None]:

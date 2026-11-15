@@ -1,15 +1,45 @@
-"""The real Earth Engine client. Needs the network and a signed-in user."""
+"""The real Earth Engine client. Needs the network and a signed-in user.
+
+Everything here talks to Earth Engine and is exercised by live runs, not unit tests. The
+logic that decides what to run lives in `check`, `tasks`, `upload` and `buildings`, which
+are tested against fake clients.
+"""
+
+from typing import Any
 
 import ee
 
-from wardpop.config import BUILDINGS_COUNT_BAND, BUILDINGS_TEMPORAL_ID
+from wardpop.config import (
+    BUILDINGS_COUNT_BAND,
+    BUILDINGS_HEIGHT_BAND,
+    BUILDINGS_NATIVE_SCALE_M,
+    BUILDINGS_PRESENCE_BAND,
+    BUILDINGS_TEMPORAL_ID,
+)
+from wardpop.ee.buildings import Batch, BuildingParams
 from wardpop.ee.check import BoundingBox
+from wardpop.ee.tasks import ACTIVE_STATES, TaskStatus
+from wardpop.ee.upload import WardAssetSummary
 
 AUTHENTICATE_COMMAND = "uv run earthengine authenticate"
 
 
 class EeAuthError(Exception):
     """Earth Engine could not start because this machine is not signed in."""
+
+
+class EeSetupError(Exception):
+    """The Earth Engine project cannot hold assets yet. Needs the owner, in a browser."""
+
+
+# IAM members that would make an asset readable outside the project.
+PUBLIC_MEMBERS = frozenset({"allUsers", "allAuthenticatedUsers"})
+
+ASSET_ROOT_HELP = (
+    "The Earth Engine project has no usable asset folder (projects/<project>/assets), so "
+    "nothing can be uploaded. The project owner needs to fix this in a browser; "
+    "see docs/ee-setup.md."
+)
 
 
 def initialise(project: str) -> "RealEeClient":
@@ -20,14 +50,188 @@ def initialise(project: str) -> "RealEeClient":
         if "authenticate" in message.lower() or "credentials" in message.lower():
             raise EeAuthError(message) from err
         raise
-    return RealEeClient()
+    return RealEeClient(project)
 
 
 def _year_filter(year: int) -> tuple[str, str]:
     return f"{year}-01-01", f"{year + 1}-01-01"
 
 
+def building_image(params: BuildingParams, crs: str) -> ee.Image:
+    """Per-pixel values times pixel area at `params.scale_m` in `crs`, ready to sum per ward.
+
+    The image is evaluated at the output scale, so Earth Engine reads the layer's stored
+    coarser levels (averages of the 0.5 m pixels) instead of every 0.5 m pixel. Reading native
+    pixels cost about 20 EECU-seconds per km2 (13.6 EECU-hours for Cape Town alone), which the
+    monthly budget cannot carry. Count and volume are averages times area, so they come out the
+    same at any of these scales (Cape Town test box, 2 to 8 m: count within 0.1%, volume within
+    0.04% of the native sum). Built area thresholds the averaged presence, which reads about
+    1.5% lower than thresholding native pixels, consistently at every scale tested.
+
+    Bands: building_count, built_area_m2 (presence at or above the threshold),
+    building_volume_m3 (modelled building height times area, no threshold), valid_area_m2
+    (pixels where all three bands have data), and height_built (height of built pixels, for
+    the percentile).
+    """
+    start, end = _year_filter(params.year)
+    native = ee.Projection(crs).atScale(BUILDINGS_NATIVE_SCALE_M)
+    mosaic = (
+        ee.ImageCollection(BUILDINGS_TEMPORAL_ID).filterDate(start, end).mosaic()
+    ).setDefaultProjection(native)
+    count = mosaic.select(BUILDINGS_COUNT_BAND)
+    height = mosaic.select(BUILDINGS_HEIGHT_BAND)
+    presence = mosaic.select(BUILDINGS_PRESENCE_BAND)
+    built = presence.gte(params.presence_threshold)
+    per_m2 = ee.Image.cat(
+        count.divide(BUILDINGS_NATIVE_SCALE_M**2).rename("building_count"),
+        built.rename("built_area_m2"),
+        height.rename("building_volume_m3"),
+        # Valid only where all three bands have data, so a gap in count or height shows up as
+        # missing coverage instead of passing as zero buildings.
+        count.mask().min(height.mask()).min(presence.mask()).gt(0).rename("valid_area_m2"),
+    ).unmask(0)
+    sums = per_m2.multiply(ee.Image.pixelArea())
+    height_built = height.updateMask(built).rename("height_built")
+    image: ee.Image = sums.addBands(height_built)
+    return image
+
+
+# Exported property name -> property written by the combined sum and percentile reducer.
+REDUCER_OUTPUTS: dict[str, str] = {
+    "building_count": "building_count_sum",
+    "built_area_m2": "built_area_m2_sum",
+    "building_volume_m3": "building_volume_m3_sum",
+    "valid_area_m2": "valid_area_m2_sum",
+    "height_p90_m": "height_built_p90",
+}
+
+
+def reduce_wards(wards: ee.FeatureCollection, params: BuildingParams, crs: str) -> Any:
+    """One row per ward: sums, the 90th percentile of built height, and a centroid point."""
+    stats = building_image(params, crs).reduceRegions(
+        collection=wards,
+        reducer=ee.Reducer.sum().combine(ee.Reducer.percentile([90]), sharedInputs=True),
+        scale=params.scale_m,
+        crs=crs,
+        tileScale=4,
+    )
+    # Table exports to an asset refuse features without geometry, so each row carries its
+    # ward's centroid: a single point, never the polygon.
+    return stats.map(
+        lambda f: ee.Feature(
+            f.geometry().centroid(maxError=1),
+            {"ward_id": f.get("ward_id")}
+            | {name: f.get(source) for name, source in REDUCER_OUTPUTS.items()},
+        )
+    )
+
+
+def _task_status(raw: dict[str, Any]) -> TaskStatus:
+    eecu = raw.get("batch_eecu_usage_seconds")
+    return TaskStatus(
+        task_id=str(raw["id"]),
+        state=str(raw["state"]),
+        eecu_seconds=None if eecu is None else float(eecu),
+        error=raw.get("error_message"),
+    )
+
+
 class RealEeClient:
+    def __init__(self, project: str) -> None:
+        self._root = f"projects/{project}/assets"
+
+    def _abs(self, relative: str) -> str:
+        return f"{self._root}/{relative}"
+
+    def asset_exists(self, relative: str) -> bool:
+        return self.asset_type(self._abs(relative)) is not None
+
+    def ensure_folder(self, relative: str) -> None:
+        if self.asset_exists(relative):
+            return
+        try:
+            ee.data.createFolder(self._abs(relative))
+        except ee.EEException as err:
+            if "does not exist" in str(err) or "not found" in str(err).lower():
+                raise EeSetupError(ASSET_ROOT_HELP) from err
+            raise
+
+    def find_active_task(self, description: str) -> TaskStatus | None:
+        for task in ee.batch.Task.list():
+            config = task.config or {}
+            active = task.state in ACTIVE_STATES and task.id is not None
+            if active and config.get("description") == description:
+                return self.task_status(str(task.id))
+        return None
+
+    def task_status(self, task_id: str) -> TaskStatus:
+        status = _task_status(ee.data.getTaskStatus(task_id)[0])
+        if status.error is None:
+            return status
+        return TaskStatus(
+            status.task_id, status.state, status.eecu_seconds, self.scrub(status.error)
+        )
+
+    def scrub(self, text: str) -> str:
+        """Error text with the project ID replaced, safe to print or log."""
+        return text.replace(self._root, "projects/<project>/assets")
+
+    def start_ward_upload(
+        self, features: list[dict[str, Any]], relative: str, description: str
+    ) -> str:
+        collection = ee.FeatureCollection(
+            [
+                ee.Feature(ee.Geometry(f["geometry"], "EPSG:4326", False), f["properties"])
+                for f in features
+            ]
+        )
+        task = ee.batch.Export.table.toAsset(
+            collection=collection, description=description, assetId=self._abs(relative)
+        )
+        task.start()
+        return str(task.id)
+
+    def ward_asset_summary(self, relative: str) -> WardAssetSummary:
+        areas = (
+            ee.FeatureCollection(self._abs(relative))
+            .map(
+                lambda f: ee.Feature(
+                    None,
+                    {
+                        "ward_id": f.get("ward_id"),
+                        "area_km2": f.geometry().area(maxError=1).divide(1e6),
+                    },
+                )
+            )
+            .getInfo()["features"]
+        )
+        policy = ee.data.getIamPolicy(self._abs(relative))
+        members = {m for b in policy.get("bindings", []) for m in b.get("members", [])}
+        return WardAssetSummary(
+            count=len(areas),
+            area_km2={
+                str(a["properties"]["ward_id"]): float(a["properties"]["area_km2"]) for a in areas
+            },
+            public=bool(members & PUBLIC_MEMBERS),
+        )
+
+    def start_building_export(self, batch: Batch) -> str:
+        wards = (
+            ee.FeatureCollection([ee.FeatureCollection(self._abs(a)) for a in batch.source_assets])
+            .flatten()
+            .filter(ee.Filter.inList("ward_id", list(batch.ward_ids)))
+        )
+        table = reduce_wards(wards, batch.params, batch.crs)
+        task = ee.batch.Export.table.toAsset(
+            collection=table, description=batch.description, assetId=self._abs(batch.output)
+        )
+        task.start()
+        return str(task.id)
+
+    def read_table(self, relative: str) -> list[dict[str, object]]:
+        features = ee.FeatureCollection(self._abs(relative)).getInfo()["features"]
+        return [dict(f["properties"]) for f in features]
+
     def asset_type(self, asset_id: str) -> str | None:
         try:
             info = ee.data.getAsset(asset_id)

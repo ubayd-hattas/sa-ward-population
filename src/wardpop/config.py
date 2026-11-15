@@ -93,3 +93,13 @@ EE_ASSETS: tuple[EeAsset, ...] = (
 
 BUILDINGS_TEMPORAL_ID: str = EE_ASSETS[0].candidates[0]
 BUILDINGS_COUNT_BAND = "building_fractional_count"
+BUILDINGS_HEIGHT_BAND = "building_height"
+BUILDINGS_PRESENCE_BAND = "building_presence"
+BUILDINGS_NATIVE_SCALE_M = 0.5  # raster pixel size; the catalog gives 4 m effective resolution
+
+# Earth Engine outputs. Asset paths are relative to the project's asset root, so the project
+# ID never appears in logs, reports or committed files.
+EE_DIR: Path = INTERIM_DIR / "ee"
+EE_ASSET_FOLDER = "wardpop"
+EE_REQUEST_LIMIT_BYTES = 10_485_760  # Earth Engine refused larger requests (measured)
+EE_UPLOAD_CHUNK_BYTES = 3_000_000  # GeoJSON per upload task; 4.9 MB passed, 9 MB did not
