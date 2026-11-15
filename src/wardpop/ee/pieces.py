@@ -178,3 +178,17 @@ def count_atoms(
     if low:
         raise PiecesError(f"2016 layer covers under {COVERAGE_MIN:.0%} of chunks {low[:5]}")
     return counts, outcomes
+
+
+def row_point(geometry: dict[str, Any]) -> list[float]:
+    """A lon/lat point inside (or on) an atom, for the exported row's geometry.
+
+    Earth Engine fails with an internal error when asked for the centroid of a zero-area atom,
+    so the point is computed here instead. Falls back to the first vertex for degenerate shapes.
+    """
+    shape = shapely.geometry.shape(geometry)
+    point = shapely.point_on_surface(shape)
+    if point.is_empty:
+        first = shapely.get_coordinates(shape)[0]
+        return [float(first[0]), float(first[1])]
+    return [float(point.x), float(point.y)]

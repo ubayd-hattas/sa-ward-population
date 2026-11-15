@@ -20,6 +20,7 @@ from wardpop.config import (
 )
 from wardpop.ee.buildings import Batch, BuildingParams
 from wardpop.ee.check import BoundingBox
+from wardpop.ee.pieces import row_point
 from wardpop.ee.tasks import ACTIVE_STATES, TaskStatus
 from wardpop.ee.upload import WardAssetSummary
 
@@ -238,7 +239,10 @@ class RealEeClient:
     def start_atom_count(self, chunk: Any, params: BuildingParams) -> str:
         atoms = ee.FeatureCollection(
             [
-                ee.Feature(ee.Geometry(f["geometry"], "EPSG:4326", False), f["properties"])
+                ee.Feature(
+                    ee.Geometry(f["geometry"], "EPSG:4326", False),
+                    {**f["properties"], "point": row_point(f["geometry"])},
+                )
                 for f in chunk.features
             ]
         )
@@ -254,8 +258,10 @@ class RealEeClient:
             )
         )
         rows = stats.map(
+            # A point computed on the laptop: Earth Engine cannot take the centroid of a
+            # zero-area atom.
             lambda f: ee.Feature(
-                f.geometry().centroid(maxError=1),
+                ee.Geometry.Point(f.get("point")),
                 {
                     "atom_id": f.get("atom_id"),
                     "building_count": f.get("building_count"),

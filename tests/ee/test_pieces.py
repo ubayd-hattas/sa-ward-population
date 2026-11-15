@@ -102,3 +102,14 @@ def test_run_exports_raises_after_all_tasks_end(fake: FakeEe, tmp_path: Path) ->
 
     with pytest.raises(EeTaskError, match=r"x ended FAILED.*y ended FAILED"):
         run_exports(fake, specs, tmp_path / "log.csv", sleep=nosleep, echo=quiet)
+
+
+def test_row_point_handles_zero_area_atoms() -> None:
+    from wardpop.ee.pieces import row_point
+
+    normal = shapely.geometry.mapping(shapely.box(18.4, -33.95, 18.41, -33.94))
+    x, y = row_point(normal)
+    assert shapely.box(18.4, -33.95, 18.41, -33.94).contains(shapely.Point(x, y))
+    flat = {"type": "Polygon", "coordinates": [[[18.4, -33.9], [18.5, -33.9], [18.4, -33.9]]]}
+    x, y = row_point(flat)  # zero area: the case that broke Earth Engine's centroid
+    assert (x, y) == pytest.approx((18.4, -33.9), abs=0.11)
