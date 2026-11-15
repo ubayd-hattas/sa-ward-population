@@ -1,0 +1,44 @@
+[project]
+name = "sa-ward-population"
+version = "0.1.0"
+description = "Independent ML estimates of 2022 population for South African wards, from open building data. Not affiliated with Stats SA."
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Ubayd Hattas" }]
+dependencies = [
+    "typer>=0.12",
+]
+
+[project.scripts]
+wardpop = "wardpop.cli:app"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.10",
+    "pytest>=8",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "wardpop"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
