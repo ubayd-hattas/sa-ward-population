@@ -93,6 +93,7 @@ EE_ASSETS: tuple[EeAsset, ...] = (
 
 BUILDINGS_TEMPORAL_ID: str = EE_ASSETS[0].candidates[0]
 BUILDINGS_COUNT_BAND = "building_fractional_count"
+BUILDINGS_V3_ID: str = EE_ASSETS[1].candidates[0]
 BUILDINGS_HEIGHT_BAND = "building_height"
 BUILDINGS_PRESENCE_BAND = "building_presence"
 BUILDINGS_NATIVE_SCALE_M = 0.5  # raster pixel size; the catalog gives 4 m effective resolution
