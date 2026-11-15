@@ -94,9 +94,49 @@
       "bytes": 65870233
     },
     {
+      "file": "MDB_Wards_2020_-5148050534900295426.zip",
+      "logical_name": "mdb_wards_2020_shapefile",
+      "source": "MDB open data portal, dataset 'Wards 2021' (2020 delimitation): https://dataportal-mdb-sa.opendata.arcgis.com/datasets/279fbf82a48f46678ddd498627af3f0a/about",
+      "downloaded": "2026-11-15",
+      "boundary_year": 2020,
+      "records": 4468,
+      "unique_ward_ids": 4468,
+      "licence": "No License Provided. Request permission to use. Internal use only until MDB permits publishing (docs/mdb-permission-email.md).",
+      "projection": "Web Mercator as written in the .prj. Reproject to an equal-area CRS before measuring area.",
+      "sha256": "edcf7a0e0c980ef6397d590ac5e77980761e29169c1d4b5db26a07ae66cca5dc",
+      "bytes": 39114605
+    },
+    {
+      "file": "MDBWard2016.zip",
+      "logical_name": "mdb_wards_2016_shapefile",
+      "source": "MDB open data portal, dataset 'Wards 2016': https://dataportal-mdb-sa.opendata.arcgis.com/datasets/a19b92da789f4c949f17a88d14690568/about",
+      "downloaded": "2026-11-15",
+      "boundary_year": 2016,
+      "records": 4392,
+      "unique_ward_ids": 4392,
+      "licence": "No License Provided. Request permission to use. Internal use only until MDB permits publishing.",
+      "projection": "Web Mercator as written in the .prj. Reproject before measuring area. Shape__Are is not a ground area.",
+      "sha256": "681362b48729c13592131624bfe461b86bea1fcbf9db146061ae97900ce328c8",
+      "bytes": 38715957
+    },
+    {
+      "file": "MDBWard2011.zip",
+      "logical_name": "mdb_wards_2011_shapefile",
+      "source": "MDB open data portal, dataset 'Wards 2011': https://dataportal-mdb-sa.opendata.arcgis.com/datasets/97cb14748cef423a94f7b7154387b2dc/about",
+      "downloaded": "2026-11-15",
+      "boundary_year": 2011,
+      "records": 8554,
+      "unique_ward_ids": 4277,
+      "caveat": "Every ward is stored twice with identical geometry and attributes. Drop duplicates on WardID, keep the first, and assert 4,277 rows.",
+      "licence": "No License Provided. Request permission to use. Internal use only until MDB permits publishing.",
+      "projection": "Web Mercator as written in the .prj. Reproject before measuring area. Shape__Are is not a ground area.",
+      "sha256": "7df44437dcec574563c8f9b6c69900c33a0dcd74f4fcf4815dc7372f20078f55",
+      "bytes": 72928461
+    },
+    {
       "file": "printedoutput.pdf",
       "logical_name": "unidentified",
-      "source": "Unknown. 122 pages, images only. Ubayd to identify or delete.",
+      "source": "Unknown. 122 pages, images only. Ubayd will deal with it.",
       "sha256": "304fa606bb5a306458783b297e87253c75a90b182d89dabe0f02bed07c6a5227",
       "bytes": 5831095
     }
