@@ -54,3 +54,25 @@ Prompt: <the exact prompt to paste into Claude Code to start it>
 ```
 
 If the next row is a Fable review (R1 to R4), say so and list what to bring.
+
+## Autonomy rules
+
+Ubayd has asked for autonomous work through the plan. Follow these until he withdraws them.
+
+### Loop
+
+1. Work each task on its own branch, with small logical conventional commits that each leave the repo working.
+2. Run `ruff check`, `ruff format --check`, `mypy src` and `pytest` before every push.
+3. Open a PR and wait for CI. If CI is green and the PR only touches docs, tests, config or code covered by passing tests, merge it yourself with a merge commit, sync `main`, and move to the next task in `docs/implementation-plan.md`.
+4. If CI fails, fix it on the same branch. Two failed fix attempts on the same problem means stop and report.
+5. After each task, append a one-line entry to `docs/progress-log.md` (date, task, PR link, result), then continue.
+
+### Stop only when
+
+- The next task is tagged Opus, Fable or Ubayd (model switch or manual work). Stop and give the NEXT block.
+- A decision would change the method, the data licence position or the framing rules in `docs/responsible-ai.md`.
+- A review point marked in the implementation plan is reached. Write `docs/review-notes/<milestone>.md` summarising what was built, what was verified and open questions, ready for Fable.
+- Anything would touch `data/raw` contents, real secrets (keys, tokens, credentials), branch protection or another repo.
+- Earth Engine authentication needs Ubayd's browser sign-in.
+
+Do not ask about anything else. Make the reasonable call, note it in the PR description, and keep going. When stopping, give a short summary: tasks completed, PRs merged, anything Ubayd must do, and the NEXT block.
