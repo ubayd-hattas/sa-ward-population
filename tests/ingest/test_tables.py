@@ -115,6 +115,20 @@ WARD_TO_MUNI = "2022 wards add up to their municipal totals (total, male, female
                 "sheet",
             },
         ),
+        ("small_hole", {"Total ward area agrees across the 2020, 2016 and 2011 boundary files"}),
+        (
+            "bow_tie",
+            {
+                "wards 2020: every geometry is a valid polygon in EPSG:3857",
+                "Total ward area agrees across the 2020, 2016 and 2011 boundary files",
+            },
+        ),
+        ("outside_box", {"wards 2016: all wards lie inside South Africa's bounding box"}),
+        ("wrong_province", {"wards 2016: province attribute matches the first digit of the code"}),
+        (
+            "foreign_2011_code",
+            {"wards 2011: municipality attribute holds exactly the 2016 municipality codes"},
+        ),
     ],
 )
 def test_each_inconsistency_fails_its_own_check(

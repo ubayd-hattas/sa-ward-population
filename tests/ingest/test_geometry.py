@@ -121,8 +121,9 @@ def test_written_tables_read_back_with_polars_only(fake_raw: FakeRaw, tmp_path: 
     assert old["district_code"].is_null().all()
 
 
-def test_duplicates_that_differ_stop_the_run(tmp_path: Path) -> None:
-    fake = build_fake_raw(tmp_path, corrupt="duplicate_differs")
+@pytest.mark.parametrize("corrupt", ["duplicate_differs", "duplicate_geometry_differs"])
+def test_duplicates_that_differ_stop_the_run(tmp_path: Path, corrupt: str) -> None:
+    fake = build_fake_raw(tmp_path, corrupt=corrupt)
     with pytest.raises(IngestError, match=r"repeated with different content \[10101001\]"):
         run_ingest(fake.raw_dir, fake.manifest)
 
@@ -141,3 +142,57 @@ def test_shape_area_field_is_never_read(fake_raw: FakeRaw) -> None:
     assert "Shape__Are" not in geo["wards_2016"].columns
     strip = geodesic_area_km2(np.array([box(18.0, -34.0, 18.25, -33.0)], dtype=object))[0]
     assert geo["wards_2016"]["area_km2"].to_list() == pytest.approx([strip] * 4, rel=1e-4)
+
+
+def test_geodesic_area_ignores_ring_direction() -> None:
+    clockwise = Polygon(list(box(20.0, -30.0, 21.0, -29.0).exterior.coords)[::-1])
+    counter = box(22.0, -30.0, 23.0, -29.0)
+    both = np.array([MultiPolygon([clockwise, counter])], dtype=object)
+    parts = geodesic_area_km2(np.array([clockwise, counter], dtype=object))
+    assert geodesic_area_km2(both)[0] == pytest.approx(parts.sum())
+    assert (parts > 0).all()
+    holed = Polygon(
+        box(20.0, -30.0, 21.0, -29.0).exterior.coords,
+        [box(20.4, -29.6, 20.6, -29.4).exterior.coords],
+    )
+    expected = (
+        parts[0] - geodesic_area_km2(np.array([box(20.4, -29.6, 20.6, -29.4)], dtype=object))[0]
+    )
+    assert geodesic_area_km2(np.array([holed], dtype=object))[0] == pytest.approx(expected)
+
+
+def test_measuring_area_in_web_mercator_fails_the_area_check(
+    fake_raw: FakeRaw, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "EQUAL_AREA_CRS", "EPSG:3857")
+    result = run_ingest(fake_raw.raw_dir, fake_raw.manifest)
+    failed = {c.name for c in result.checks if not c.ok}
+    assert failed == {f"wards {y}: equal-area and geodesic areas agree" for y in (2020, 2016, 2011)}
+
+
+@pytest.mark.parametrize(
+    ("key", "check"),
+    [("records", "record count"), ("unique_ward_ids", "unique ward codes")],
+)
+def test_manifest_counts_for_boundary_files_are_checked(
+    fake_raw: FakeRaw, key: str, check: str
+) -> None:
+    import json
+
+    manifest = json.loads(fake_raw.manifest.read_text(encoding="utf-8"))
+    for record in manifest["files"]:
+        if record["logical_name"] == "mdb_wards_2016_shapefile":
+            record[key] += 1
+    fake_raw.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    result = run_ingest(fake_raw.raw_dir, fake_raw.manifest)
+    assert {c.name for c in result.checks if not c.ok} == {f"wards 2016: {check}"}
+
+
+def test_read_wards_refuses_a_file_in_another_crs(fake_raw: FakeRaw, tmp_path: Path) -> None:
+    result = run_ingest(fake_raw.raw_dir, fake_raw.manifest)
+    write_tables(result, tmp_path)
+    result.geo_tables["wards_2016"].to_crs("EPSG:3857").to_parquet(
+        tmp_path / "wards_2016.parquet", index=False
+    )
+    with pytest.raises(ValueError, match="expected EPSG:4326"):
+        read_wards(2016, tmp_path)

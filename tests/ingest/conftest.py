@@ -16,6 +16,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
+import shapely.affinity
 from openpyxl import Workbook
 from shapely.geometry import Polygon, box
 
@@ -95,7 +96,16 @@ def boundary_files(
                 "WardLabel": f"{muni}_{int(w[5:])}",
             }
         )
-    geom20 = strips(len(WARDS_2020))[: len(wards20)]
+    geom20: list[Polygon] = strips(len(WARDS_2020))[: len(wards20)]
+    if corrupt == "small_hole":  # about 1 km2 out of 10,600: a lost part or a filled hole
+        x, y = geom20[0].centroid.coords[0]
+        geom20[0] = Polygon(
+            geom20[0].exterior.coords,
+            [box(x - 0.005, y - 0.005, x + 0.005, y + 0.005).exterior.coords],
+        )
+    if corrupt == "bow_tie":  # self-crossing ring with zero signed area: cannot be repaired
+        minx, miny, maxx, maxy = geom20[-1].bounds
+        geom20[-1] = Polygon([(minx, miny), (maxx, maxy), (maxx, miny), (minx, maxy)])
 
     def old(wards: tuple[str, ...], year: int) -> list[dict[str, object]]:
         out: list[dict[str, object]] = []
@@ -104,11 +114,14 @@ def boundary_files(
             if corrupt == "wrong_ward_no" and year == 2016 and w == "10101003":
                 number = "4"
             # 2011 records carry 2016 municipality codes, as in the real file.
-            muni, district = parent[w[:5]] if year == 2016 else ("WC011", "DC1")
+            muni, district = parent[w[:5]]
+            province = "EC" if corrupt == "wrong_province" and year == 2016 and i == 3 else "WC"
+            if corrupt == "foreign_2011_code" and year == 2011 and i == 0:
+                muni = "WC099"
             out.append(
                 {
                     "OBJECTID": i + 1,
-                    "ProvinceCo": "WC",
+                    "ProvinceCo": province,
                     "ProvinceNa": "Western Cape",
                     "LocalMunic": muni,
                     "WardNumber": number,
@@ -124,13 +137,18 @@ def boundary_files(
         return out
 
     rec16, geom16 = old(WARDS_2016, 2016), strips(len(WARDS_2016))
+    if corrupt == "outside_box":  # the same strips 20 degrees east: same area, wrong place
+        geom16 = [shapely.affinity.translate(g, xoff=20.0) for g in geom16]
     rec11, geom11 = old(WARDS_2011, 2011), strips(len(WARDS_2011))
     geom11[1] = with_spike(geom11[1])
     # Every 2011 record is stored twice, exact copies apart from OBJECTID.
     twice = [{**r, "OBJECTID": r["OBJECTID"] + len(rec11)} for r in rec11]
     if corrupt == "duplicate_differs":
         twice[0]["DistrictMu"] = "DC2"
-    rec11, geom11 = rec11 + twice, geom11 + geom11
+    copies = list(geom11)
+    if corrupt == "duplicate_geometry_differs":
+        copies[0] = shapely.affinity.translate(copies[0], xoff=1e-6)
+    rec11, geom11 = rec11 + twice, geom11 + copies
 
     def entry(records: list[dict[str, object]], year: int) -> dict[str, object]:
         return {
@@ -250,7 +268,13 @@ CORRUPTIONS = (
     "boundary_missing_ward",  # a 2020 ward missing from the boundary file
     "wrong_ward_no",  # a 2016 ward number that disagrees with its code
     "wrong_parent",  # a 2020 ward labelled with another municipality
-    "duplicate_differs",  # a 2011 copy that is not an exact copy (raises)
+    "duplicate_differs",  # a 2011 copy whose attributes differ (raises)
+    "duplicate_geometry_differs",  # a 2011 copy whose geometry differs (raises)
+    "small_hole",  # a 1 km2 hole in one 2020 ward
+    "bow_tie",  # a 2020 ward whose ring crosses itself
+    "outside_box",  # the 2016 wards moved out of South Africa
+    "wrong_province",  # a 2016 ward in the wrong province
+    "foreign_2011_code",  # a 2011 ward labelled with a code that is not a 2016 municipality
     "wrong_crs",  # the 2016 file in lon/lat instead of Web Mercator (raises)
 )
 
