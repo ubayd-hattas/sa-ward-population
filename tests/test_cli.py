@@ -67,3 +67,12 @@ def test_ee_commands_need_the_ward_table_first(
     result = runner.invoke(app, args)
     assert result.exit_code == 2
     assert "wardpop ingest" in result.output
+
+
+def test_check_buildings_needs_the_extract_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(config, "EE_DIR", tmp_path / "ee")
+    result = runner.invoke(app, ["ee", "check-buildings"])
+    assert result.exit_code == 2
+    assert "ee extract --province WC" in result.output

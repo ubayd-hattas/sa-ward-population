@@ -199,6 +199,47 @@ def ee_extract(
         typer.echo(f"Wrote {csv_path.relative_to(config.REPO_ROOT).as_posix()}")
 
 
+@ee_app.command("check-buildings")
+def ee_check_buildings() -> None:
+    """Check five Western Cape wards: raster against V3 polygons, scales and thresholds (T1.3)."""
+    import json
+
+    import polars as pl
+    import shapely
+
+    from wardpop.ee.buildings import utm_crs
+    from wardpop.ee.checks import run_buildings_check
+
+    csv_path = config.EE_DIR / "buildings_2022_WC.csv"
+    if not csv_path.is_file():
+        typer.echo("Run `uv run wardpop ee extract --province WC` first.", err=True)
+        raise typer.Exit(code=2)
+    buildings = pl.read_csv(csv_path, schema_overrides={"ward_id": pl.String})
+    wards = _ward_table().filter(pl.col("province") == "WC")
+    client = _ee_client("check-buildings")
+
+    def crs_for(geom: shapely.Geometry) -> str:
+        point = shapely.point_on_surface(geom)
+        return utm_crs(shapely.get_x(point), shapely.get_y(point))
+
+    import ee
+
+    try:
+        result = run_buildings_check(client, buildings, wards, crs_for)
+    except ee.EEException as err:
+        typer.echo(_ascii(client.scrub(f"check stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
+    out = config.EE_DIR / "buildings-check.json"
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    for ward in result["wards"]:
+        typer.echo(
+            f"{ward['ward_id']} {ward['kind']:<10} count spread {ward['count_spread']:.2e}, "
+            f"volume spread {ward['volume_spread']:.2e}"
+        )
+    typer.echo(f"Best presence threshold at 8 m: {result['best_threshold_8m']}")
+    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
+
+
 def _stub(stage: str) -> Callable[[], None]:
     def run() -> None:
         typer.echo(f"{stage}: not implemented")

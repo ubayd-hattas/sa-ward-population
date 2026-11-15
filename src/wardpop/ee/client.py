@@ -5,6 +5,7 @@ logic that decides what to run lives in `check`, `tasks`, `upload` and `building
 are tested against fake clients.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 import ee
@@ -15,6 +16,7 @@ from wardpop.config import (
     BUILDINGS_NATIVE_SCALE_M,
     BUILDINGS_PRESENCE_BAND,
     BUILDINGS_TEMPORAL_ID,
+    BUILDINGS_V3_ID,
 )
 from wardpop.ee.buildings import Batch, BuildingParams
 from wardpop.ee.check import BoundingBox
@@ -65,8 +67,9 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
     pixels cost about 20 EECU-seconds per km2 (13.6 EECU-hours for Cape Town alone), which the
     monthly budget cannot carry. Count and volume are averages times area, so they come out the
     same at any of these scales (Cape Town test box, 2 to 8 m: count within 0.1%, volume within
-    0.04% of the native sum). Built area thresholds the averaged presence, which reads about
-    1.5% lower than thresholding native pixels, consistently at every scale tested.
+    0.04% of the native sum). Built area thresholds the averaged presence, so it does depend
+    on scale: from 2 m to 8 m it fell 1.4% to 6% in Cape Town wards and 12% in a small town
+    (T1.3, docs/notes/buildings-check.md). The threshold 0.5 was chosen at 8 m.
 
     Bands: building_count, built_area_m2 (presence at or above the threshold),
     building_volume_m3 (modelled building height times area, no threshold), valid_area_m2
@@ -231,6 +234,64 @@ class RealEeClient:
     def read_table(self, relative: str) -> list[dict[str, object]]:
         features = ee.FeatureCollection(self._abs(relative)).getInfo()["features"]
         return [dict(f["properties"]) for f in features]
+
+    def raster_sums(
+        self,
+        geometry: dict[str, Any],
+        crs: str,
+        scale_m: float,
+        thresholds: Sequence[float],
+        year: int = 2022,
+    ) -> dict[str, float]:
+        """Count, volume and built area at several thresholds, same definitions as the extract."""
+        params = BuildingParams(year=year, scale_m=scale_m)
+        base = building_image(params, crs).select(["building_count", "building_volume_m3"])
+        start, end = _year_filter(year)
+        presence = (
+            ee.ImageCollection(BUILDINGS_TEMPORAL_ID)
+            .filterDate(start, end)
+            .mosaic()
+            .setDefaultProjection(ee.Projection(crs).atScale(BUILDINGS_NATIVE_SCALE_M))
+            .select(BUILDINGS_PRESENCE_BAND)
+        )
+        built = [
+            presence.gte(t)
+            .unmask(0)
+            .multiply(ee.Image.pixelArea())
+            .rename(f"built_area_m2_t{round(t * 100)}")
+            for t in thresholds
+        ]
+        result = base.addBands(ee.Image.cat(built)).reduceRegion(
+            reducer=ee.Reducer.sum(),
+            geometry=ee.Geometry(geometry, "EPSG:4326", False),
+            crs=crs,
+            scale=scale_m,
+            maxPixels=10**11,
+            tileScale=4,
+        )
+        return {str(k): float(v) for k, v in result.getInfo().items()}
+
+    def v3_summary(self, geometry: dict[str, Any], cuts: Sequence[float]) -> dict[str, float]:
+        """Count and footprint area of V3 polygons whose centre point lies in the ward."""
+        region = ee.Geometry(geometry, "EPSG:4326", False)
+        centres = (
+            ee.FeatureCollection(BUILDINGS_V3_ID)
+            .filterBounds(region)
+            .map(
+                lambda f: ee.Feature(
+                    ee.Geometry(f.get("longitude_latitude")),
+                    {"confidence": f.get("confidence"), "area": f.get("area_in_meters")},
+                )
+            )
+            .filterBounds(region)
+        )
+        stats = {}
+        for cut in cuts:
+            chosen = centres.filter(ee.Filter.gte("confidence", cut))
+            stats[f"count_c{cut:g}"] = chosen.size()
+            stats[f"area_m2_c{cut:g}"] = chosen.aggregate_sum("area")
+        info: dict[str, Any] = ee.Dictionary(stats).getInfo() or {}
+        return {k: float(v) for k, v in info.items()}
 
     def asset_type(self, asset_id: str) -> str | None:
         try:
