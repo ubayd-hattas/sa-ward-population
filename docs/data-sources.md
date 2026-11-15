@@ -42,9 +42,9 @@ Other facts from the check:
 
 **Not confirmed:**
 
-- **Boundaries.** There is no shapefile in `data/raw/`. The two map zips hold JPG images (50 district maps, 18 provincial maps). So I could not check that any boundary file matches the 4,468 codes. Ward boundary files are still needed. See task T0.6.
-- The census reference date and the exact reuse wording on the Stats SA site.
-- `printedoutput.pdf` (122 pages, images, no text layer). I could not tell what it is.
+- **Boundaries.** Resolved on 15 November 2026 (task T0.6, code side). Three MDB ward shapefiles are now on disk and their codes match the tables exactly. See "Boundary files" below. Their licence is not granted, which is a risk for publishing (see "MDB licence gap").
+- **Census 2022 reference night:** midnight of 2 to 3 February 2022, per Ubayd from [Stats SA's results release](https://www.statssa.gov.za/?p=16716) and the census "How the count was done" document. I did not fetch Stats SA pages myself.
+- `printedoutput.pdf` (122 pages, images, no text layer): Ubayd will deal with it. Nothing uses it.
 
 ## Files on disk
 
@@ -61,7 +61,40 @@ Raw files stay exactly as downloaded in `data/raw/`, which is git-ignored. `data
 | `table_2026-11-15_11-13-03.csv` | `statssa_census_timeseries_1996_2011_on_2011wards_population` | SuperWEB, persons 1996, 2001, 2011 | 2011 wards, 234 municipalities | 4,277 | 40,583,572.87 / 44,819,777.72 / 51,770,560.22 (all match) |
 | `table_2026-11-15_11-14-22.csv` | `statssa_census_timeseries_1996_2011_on_2011wards_households` | SuperWEB, dwellings 1996, 2001, 2011 | 2011 wards | 4,277 | 9,059,571.16 / 11,205,704.96 / 14,450,161.49 (all match) |
 | `Districts-Maps_ward_products.zip`, `Provincial-Maps_31102025.zip` | maps | JPG images. The pipeline does not use them. | | | |
-| `printedoutput.pdf` | unidentified | Image-only PDF | | | |
+| `MDB_Wards_2020_-5148050534900295426.zip` | `mdb_wards_2020_shapefile` | MDB ward polygons, "Wards 2021" on the portal (2020 delimitation) | 2020 | 4,468 | codes match the 2022 tables exactly |
+| `MDBWard2016.zip` | `mdb_wards_2016_shapefile` | MDB ward polygons | 2016 | 4,392 | codes match the 2011-on-2016 tables exactly |
+| `MDBWard2011.zip` | `mdb_wards_2011_shapefile` | MDB ward polygons, every record stored twice | 2011 | 8,554 records, 4,277 unique | codes match the 1996 to 2011 tables exactly |
+| `printedoutput.pdf` | unidentified | Image-only PDF. Ubayd will deal with it. | | | |
+
+## Boundary files
+
+Downloaded by Ubayd on 15 November 2026 with the Download button on the [MDB open data portal](https://dataportal-mdb-sa.opendata.arcgis.com/) (dataset pages: [Wards 2021](https://dataportal-mdb-sa.opendata.arcgis.com/datasets/279fbf82a48f46678ddd498627af3f0a/about), [Wards 2016](https://dataportal-mdb-sa.opendata.arcgis.com/datasets/a19b92da789f4c949f17a88d14690568/about), [Wards 2011](https://dataportal-mdb-sa.opendata.arcgis.com/datasets/97cb14748cef423a94f7b7154387b2dc/about)). Stats SA's ward page links to this portal as its source for ward shapefiles. Checked by script on the same day.
+
+| Check | 2020 file | 2016 file | 2011 file |
+|---|---|---|---|
+| Records | 4,468 | 4,392 | 8,554 |
+| Unique `WardID` | 4,468 | 4,392 | 4,277 |
+| Codes only in file / only in table | 0 / 0 | 0 / 0 | 0 / 0 |
+| Code format | 8 digits | 8 digits | 8 digits |
+| Empty geometries | 0 | 0 | 0 |
+| Multipart polygons | 48 | 50 | 102 records (51 wards) |
+| 5-digit municipality prefixes | 213 | 213 | 234 |
+| Projection | Web Mercator (EPSG:3857 as written in the `.prj`) | same | same |
+| Useful attributes | `WardID`, `WardNo`, `Province`, `Municipali`, `CAT_B` (municipality code), `District`, `DistrictCo`, `Date` | `WardID`, `ProvinceCo`, `LocalMunic` (code), `DistrictMu` (code), `Year` | same as 2016 |
+
+- **The 2020 file and the 2022 tables share all 4,468 codes**, so the target joins to its polygons by code with no gaps. Its 213 municipality codes and 52 district and metro codes agree with the Stats SA municipal sheet.
+- **The 2011 doubling is exact duplication.** Every one of the 4,277 ward codes appears exactly twice, once in records 0 to 4,276 and again in 4,277 to 8,553. All 4,277 pairs have identical geometry (point for point) and identical attributes apart from `OBJECTID`. Cause: the file was published with its records repeated; it is not a multipart or split-polygon effect and not a second code field. **It is usable after dropping duplicates on `WardID`** (keep the first). Ingest must do this and assert 4,277 rows afterwards. The 51 wards with multipart geometry are real multipart wards.
+- **Coordinates are Web Mercator, which distorts area.** `Shape__Are` in the 2011 and 2016 files is in Web Mercator square metres and is wrong as a ground area, by a factor that grows towards the south. Ingest reprojects to an equal-area projection before measuring anything and never uses `Shape__Are`.
+- **Shared codes are not shared polygons.** Of the 4,349 codes present in both the 2016 and 2020 files, only 50.3% have an identical bounding box. For 2011 against 2020 it is 23.7% (of 3,837 shared codes), and for 2011 against 2016 it is 37.5% (of 3,836). So about half of the codes shared between 2016 and 2020 are different polygons. This is the evidence behind the "never join vintages by code" rule.
+
+## MDB licence gap
+
+All three portal pages say "No License Provided. Request permission to use". The files are free to download, but no right to republish them is granted.
+
+- **Internal use** (analysis, feature extraction, a private repo) is a reasonable reading of free download from a public portal, and the project proceeds on that footing.
+- **Publishing needs MDB permission.** The release map (`wards.pmtiles`, `wards_simplified.geojson`) republishes ward geometry, and so does any public notebook or figure that draws ward boundaries. Until permission is given, nothing built from MDB polygons is published. The raw shapefiles are never committed, and they stay in `data/raw/`.
+- **Fallbacks if MDB says no or does not answer:** publish tables only, without geometry (ward codes, estimates, intervals), and let users join to MDB's own download; or draw the map from Stats SA's published ward images only for the write-up. A public map without ward polygons is not possible.
+- Task T0.7 for Ubayd: send the email drafted in `docs/mdb-permission-email.md`. His call to send it.
 
 Parsing rules for the SuperWEB exports, all confirmed on the files:
 
@@ -90,9 +123,9 @@ Parsing rules for the SuperWEB exports, all confirmed on the files:
 | Census 2022 municipal totals | 213 municipal totals | The municipal sheets in the same spreadsheets | Same | VERIFIED | Equal to the sum of wards. PES-adjusted. |
 | Census 2011 on 2016 wards | Persons and household heads | On disk | Same | VERIFIED (persons), PARTLY (households: 4.3% discrepancy) | Stats SA's own realignment of 2011 data to 2016 boundaries. |
 | Census 1996, 2001, 2011 on 2011 wards | Persons and dwellings | On disk | Same | VERIFIED | 234 municipalities, so both ward and municipal boundaries differ from 2020. |
-| 2020 ward boundaries (4,468 wards) | Polygons for the target | Not on disk. Stats SA's product page was reported to offer ward shapefiles. MDB is the other source. | Not checked | UNVERIFIED | Manual download by Ubayd (T0.6). Must contain exactly the 4,468 codes. |
-| 2016 ward boundaries (4,392 wards) | Polygons for the 2011-on-2016 data | Not on disk. MDB or Stats SA. | Not checked | UNVERIFIED | Needed for the crosswalk. |
-| 2011 ward boundaries (4,277 wards) | Polygons for the time series | Not on disk. MDB or Stats SA. | Not checked | UNVERIFIED | Needed for the crosswalk. |
+| 2020 ward boundaries (4,468 wards) | Polygons for the target | On disk, from the MDB open data portal | "No License Provided. Request permission to use" | VERIFIED (codes match the tables exactly) | Internal use only until MDB permits publishing. Web Mercator, reproject before measuring. |
+| 2016 ward boundaries (4,392 wards) | Polygons for the 2011-on-2016 data | On disk, MDB portal | Same | VERIFIED (codes match exactly) | Needed for the crosswalk. |
+| 2011 ward boundaries (4,277 wards) | Polygons for the time series | On disk, MDB portal | Same | VERIFIED after dropping duplicates (8,554 records, 4,277 unique, exact copies) | Needed for the crosswalk. |
 | 2026 ward boundaries | 4,488 wards, handed to the IEC in December 2025 ([SA News](https://www.sanews.gov.za/node/78743)) | MDB | Not checked | VERIFIED that they exist | Out of scope. No population figures exist on them. |
 | IEC registered voters per ward, 2021 elections | Registered adults per 2020 ward | IEC results downloads | Not checked | UNVERIFIED | Candidate independent check against the adult population. Never a feature. T0.4 checks access and terms. |
 
@@ -102,7 +135,7 @@ The Post-enumeration Survey put the undercount at 31%. Demographers Tom Moultrie
 
 ### Stats SA reuse condition
 
-Wording found in Stats SA publications through search (for example the [2026/27 Work Programme](https://www.statssa.gov.za/strategy_plan/Work_Programme_2026_27.pdf)): users may apply or process the data if Stats SA is credited as the original source and the result is identified as the user's own independent processing, and neither the basic data nor any reprocessed version may be sold without prior written permission.
+Stats SA's [copyright and reuse page](https://www.statssa.gov.za/?page_id=425), as read by Ubayd on 15 November 2026: the content is copyright protected, and reuse is allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. That matches the wording found in Stats SA publications through search (for example the [2026/27 Work Programme](https://www.statssa.gov.za/strategy_plan/Work_Programme_2026_27.pdf)): users may apply or process the data if Stats SA is credited as the original source and the result is identified as the user's own independent processing, and neither the basic data nor any reprocessed version may be sold without prior written permission.
 
 My reading, which is not legal advice:
 
@@ -150,10 +183,10 @@ All three already rest on census inputs. When we compare against them we say so,
 
 ## Still open
 
-For T0.4 (Sonnet) and T0.6 (Ubayd):
+For T0.4 (Sonnet) and T0.7 (Ubayd):
 
-1. Ward boundary files for 2020, 2016 and 2011, with source, licence and a code check against the tables on disk.
-2. The census reference date and the exact reuse wording on the Stats SA site. Ubayd reads these by hand.
-3. What `printedoutput.pdf` is.
+1. MDB permission to publish ward geometry (T0.7, Ubayd sends the email).
+2. The exact reuse wording on the [Stats SA copyright page](https://www.statssa.gov.za/?page_id=425). Ubayd reports it as: copyright protected, reuse allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. The pipeline never fetches that page, so the wording in `LICENSE-DATA.md` should be checked against it by hand.
+3. `printedoutput.pdf` (Ubayd).
 4. Every row above still marked UNVERIFIED or PARTLY.
 5. Whether IEC ward-level registration figures for 2021 are downloadable, and on what terms.
