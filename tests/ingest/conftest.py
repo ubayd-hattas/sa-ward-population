@@ -1,0 +1,293 @@
+"""Builders for invented raw files in the real layouts, and a complete fake `data/raw`.
+
+All numbers are made up. The fake world is one province with one metro (CPT) and one district
+(DC1) holding two local municipalities (WC011, WC012), five 2020 wards, four 2016 wards and
+three 2011 wards.
+"""
+
+import hashlib
+import io
+import json
+import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+from wardpop.schemas import AGE_BAND_LABELS
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
+WARDS_2020 = ("19100001", "19100002", "10101001", "10101002", "10102001")
+WARDS_2016 = ("19100001", "19100002", "10101001", "10101003")
+WARDS_2011 = ("10101001", "10101002", "19100001")
+
+
+def make_xlsx(sheets: dict[str, list[list[object]]]) -> bytes:
+    wb = Workbook()
+    wb.remove(wb.active)  # type: ignore[arg-type]
+    for title, rows in sheets.items():
+        ws = wb.create_sheet(title)
+        for row in rows:
+            ws.append(row)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def make_zip(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        for name, content in members.items():
+            zf.writestr(name, content)
+    return buffer.getvalue()
+
+
+def comma(x: float) -> str:
+    return f"{x:.7f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def superweb_csv(
+    title: str,
+    table: str,
+    counting: str,
+    column_variable: str | None,
+    columns: list[str],
+    row_variable: str,
+    rows: list[tuple[str, list[float]]],
+    total_column: bool,
+) -> bytes:
+    """An export in the SuperWEB layout. With `column_variable=None` the header line is blank."""
+    width = len(columns)
+    header = (
+        ";".join(
+            f'"{c}"' for c in [column_variable, *columns, *(["Total"] if total_column else [])]
+        )
+        + ";"
+        if column_variable is not None
+        else ""
+    )
+    lines = [
+        "SuperWEB2(tm)",
+        "",
+        f'"{title}"',
+        f'"{table}"',
+        f'"Counting: {counting}"',
+        "",
+        "Filters:",
+        f'"Default Summation";"{counting}"',
+        "",
+        header,
+        f'"{row_variable}";',
+    ]
+    totals = [0.0] * width
+    for label, values in rows:
+        cells = [*values, sum(values)] if total_column else values
+        lines.append(f'"{label}";' + "".join(f"{comma(v)};" for v in cells))
+        totals = [t + v for t, v in zip(totals, values, strict=True)]
+    cells = [*totals, sum(totals)] if total_column else totals
+    lines.append('"Total";' + "".join(f"{comma(v)};" for v in cells))
+    lines += ["", "", "(c) Copyright Statistics South Africa", ""]
+    return "\r\n".join(lines).encode("utf-8")
+
+
+def ages_for(i: int) -> list[float]:
+    return [round(50 + 10 * i + 3.25 * j + 0.123457 * (i + 1) * (j + 1), 6) for j in range(18)]
+
+
+@dataclass
+class FakeRaw:
+    raw_dir: Path
+    manifest: Path
+
+
+def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
+    """Write a fake raw folder and a manifest whose hashes and totals match it.
+
+    `muni_shift` adds people to WC011 and every level above it in the municipal sheet, so the
+    sheet stays internally consistent but no longer matches the wards.
+    """
+    raw_dir = root / "raw"
+    raw_dir.mkdir(parents=True)
+
+    ages = {w: ages_for(i) for i, w in enumerate(WARDS_2020)}
+    total = {w: sum(a) for w, a in ages.items()}
+    male = {w: round(total[w] * 0.48, 6) for w in WARDS_2020}
+    female = {w: total[w] - male[w] for w in WARDS_2020}
+
+    sex_rows: list[list[object]] = [["WARD_CODE", "Male", "Female", "Total"]]
+    sex_rows += [[int(w), male[w], female[w], total[w]] for w in WARDS_2020]
+    sex_rows.append(["Total", sum(male.values()), sum(female.values()), sum(total.values())])
+    sex_rows += [[None, None, None, None]] * 3
+
+    def group(prefixes: tuple[str, ...]) -> list[float]:
+        ws = [w for w in WARDS_2020 if w[:5] in prefixes]
+        return [sum(male[w] for w in ws), sum(female[w] for w in ws), sum(total[w] for w in ws)]
+
+    def shifted(values: list[float]) -> list[float]:
+        return [values[0], values[1], values[2] + muni_shift]
+
+    muni_rows: list[list[object]] = [
+        ["Prov/District/Metro/Local municipality", "Male", "Female", "Total"],
+        ["1 Western Cape", *shifted(group(("19100", "10101", "10102")))],
+        ["CPT City of Cape Town", *group(("19100",))],
+        ["DC1 West Coast", *shifted(group(("10101", "10102")))],
+        ["WC011 Matzikama Local Municipality", *shifted(group(("10101",)))],
+        ["WC012 Cederberg Local Municipality", *group(("10102",))],
+    ]
+    muni_rows.append(["Total", *muni_rows[1][1:]])
+
+    age_rows: list[list[object]] = [["Ward_Code", *AGE_BAND_LABELS, "Total"]]
+    age_rows += [[int(w), *ages[w], total[w]] for w in WARDS_2020]
+    age_rows.append(["Total", *[sum(a[j] for a in ages.values()) for j in range(18)], 0.0])
+    age_rows[-1][-1] = sum(total.values())
+
+    folder = "Ward Product_Locked spreadsheets/"
+    archive = make_zip(
+        {
+            folder + "PP_Sex_27-10-2025.xlsx": make_xlsx(
+                {"Wards_Sex": sex_rows, "Munic_Total_Sex": muni_rows}
+            ),
+            folder + "PP_Age Group_27-10-2025.xlsx": make_xlsx({"Age_group": age_rows}),
+        }
+    )
+
+    sex_csv = superweb_csv(
+        "Ward by Sex Estimates",
+        "Ward 2022 by Sex",
+        "Population estimates",
+        "Sex",
+        ["Male", "Female"],
+        "Ward 2022",
+        [(w, [male[w], female[w]]) for w in WARDS_2020],
+        total_column=True,
+    )
+    age_csv = superweb_csv(
+        "Ward by Age Group Estimates",
+        "Ward 2022 by Age group",
+        "Population estimates",
+        "Age group",
+        [label.replace("-", " - ") for label in AGE_BAND_LABELS],
+        "Ward 2022",
+        [(w, ages[w]) for w in WARDS_2020],
+        total_column=True,
+    )
+    p16 = [(f"{w} : Ward {int(w[5:])}", [1000.5 + 100 * i]) for i, w in enumerate(WARDS_2016)]
+    h16 = [(f"{w} : Ward {int(w[5:])}", [300.25 + 10 * i]) for i, w in enumerate(WARDS_2016)]
+    # National 2011 persons must agree across vintages: same sum, different ward split.
+    persons_2011_on_2016 = sum(v[0] for _, v in p16)
+    p11 = [
+        (f"{w}: Ward {int(w[5:])}", [400.5 + i, 500.25 + i, persons_2011_on_2016 / 3])
+        for i, w in enumerate(WARDS_2011)
+    ]
+    d11 = [
+        (f"{w}: Ward {int(w[5:])}", [90.5 + i, 110.0 + i, 130.75 + i])
+        for i, w in enumerate(WARDS_2011)
+    ]
+
+    def single(title: str, counting: str, rows: list[tuple[str, list[float]]]) -> bytes:
+        return superweb_csv(
+            title, "Geography 2016", counting, None, ["value"], "Geography 2016", rows, False
+        )
+
+    def series(title: str, counting: str, rows: list[tuple[str, list[float]]]) -> bytes:
+        return superweb_csv(
+            title,
+            "South Africa by 2011 Electoral Wards by Census Year",
+            counting,
+            "Census Year",
+            ["1996", "2001", "2011"],
+            "South Africa by 2011 Electoral Wards",
+            rows,
+            total_column=True,
+        )
+
+    files: list[tuple[str, str, bytes, dict[str, object]]] = [
+        (
+            "Ward-Product_Locked-spreadsheets.zip",
+            "statssa_ward_product_spreadsheets",
+            archive,
+            {
+                "rows": 5,
+                "total": round(sum(total.values()), 2),
+                "municipal_rows": {"province": 1, "district": 1, "metro": 1, "local": 2},
+            },
+        ),
+        (
+            "sex.csv",
+            "statssa_ward_estimates_2022_population_sex",
+            sex_csv,
+            {"rows": 5, "total": round(sum(total.values()), 2)},
+        ),
+        (
+            "age.csv",
+            "statssa_ward_estimates_2022_population_agegroup",
+            age_csv,
+            {"rows": 5, "total": round(sum(total.values()), 2)},
+        ),
+        (
+            "p16.csv",
+            "statssa_census2011_on_2016wards_population",
+            single("Descriptive", "Person adjusted", p16),
+            {"rows": 4, "total": round(persons_2011_on_2016, 2)},
+        ),
+        (
+            "h16.csv",
+            "statssa_census2011_on_2016wards_households",
+            single("Household Head", "household adjusted", h16),
+            {"rows": 4, "total": round(sum(v[0] for _, v in h16), 2)},
+        ),
+        (
+            "p11.csv",
+            "statssa_census_timeseries_1996_2011_on_2011wards_population",
+            series("Descriptive - Census 1996-2011", "Person weighted", p11),
+            {
+                "rows": 3,
+                "totals": {
+                    y: round(sum(v[k] for _, v in p11), 2)
+                    for k, y in enumerate(("1996", "2001", "2011"))
+                },
+            },
+        ),
+        (
+            "d11.csv",
+            "statssa_census_timeseries_1996_2011_on_2011wards_households",
+            series("Dwellings - Census 1996-2011", "Household weighted", d11),
+            {
+                "rows": 3,
+                "totals": {
+                    y: round(sum(v[k] for _, v in d11), 2)
+                    for k, y in enumerate(("1996", "2001", "2011"))
+                },
+            },
+        ),
+    ]
+    records = []
+    for file, logical_name, content, extra in files:
+        (raw_dir / file).write_bytes(content)
+        records.append(
+            {
+                "file": file,
+                "logical_name": logical_name,
+                **extra,
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+        )
+    manifest = root / "raw-manifest.json"
+    manifest.write_text(json.dumps({"files": records}, indent=2), encoding="utf-8")
+    return FakeRaw(raw_dir, manifest)
+
+
+@pytest.fixture
+def fake_raw(tmp_path: Path) -> FakeRaw:
+    return build_fake_raw(tmp_path)
+
+
+@pytest.fixture
+def fixture_bytes() -> Callable[[str], bytes]:
+    def read(name: str) -> bytes:
+        return (FIXTURES / "superweb" / name).read_bytes()
+
+    return read

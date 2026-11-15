@@ -1,0 +1,17 @@
+SuperWEB2(tm)
+
+"Descriptive - Census 1996-2011"
+"South Africa by 2011 Electoral Wards by Census Year"
+"Counting: Person weighted"
+
+Filters:
+"Default Summation";"Person weighted"
+
+"Census Year";"1996";"2001";"2011";"Total";
+"South Africa by 2011 Electoral Wards";
+"10101001: Ward 1";100,5;200;300,25;600,75;
+"10101002: Ward 2";10;20,5;30;60,5;
+"Total";110,5;220,5;330,25;661,25;
+
+
+(c) Copyright Statistics South Africa
