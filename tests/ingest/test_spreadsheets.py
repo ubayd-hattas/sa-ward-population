@@ -112,17 +112,29 @@ def test_municipal_sheet_levels_and_prefixes() -> None:
     assert sheet.rows[3].province_code == "1"
 
 
+MUNI_HEADER: list[object] = ["Prov/District/Metro/Local municipality", "Total"]
+
+
 @pytest.mark.parametrize(
-    "label",
-    ["XYZ Somewhere", "WC9999 Too Many Digits", "Western Cape", "WC011 Matzikama"],
+    ("rows", "message"),
+    [
+        ([["1 Western Cape", 1.0], ["XYZ Somewhere", 1.0]], "cannot classify"),
+        ([["1 Western Cape", 1.0], ["WC9999 Too Many Digits", 1.0]], "cannot classify"),
+        ([["1 Western Cape", 1.0], ["WesternCape", 1.0]], "is not '<code> <name>'"),
+        ([["DC1 West Coast", 1.0]], "before any province row"),
+        ([["1 Western Cape", 1.0], ["WC011 Matzikama", 1.0]], "not under a district"),
+        (
+            [["1 Western Cape", 1.0], ["CPT City of Cape Town", 1.0], ["WC011 Matzikama", 1.0]],
+            "not under a district",
+        ),
+    ],
 )
-def test_unclassified_or_misplaced_municipal_rows_raise(label: str) -> None:
-    rows: list[list[object]] = [["Prov/District/Metro/Local municipality", "Total"]]
-    if label != "WC011 Matzikama":  # a local before any district is misplaced
-        rows.append(["1 Western Cape", 1.0])
-    rows += [[label, 1.0], ["Total", 1.0]]
-    with pytest.raises(IngestError):
-        read_municipal_sheet(workbook({"Munic": rows}), "Munic", "test")
+def test_unclassified_or_misplaced_municipal_rows_raise(
+    rows: list[list[object]], message: str
+) -> None:
+    sheet = [MUNI_HEADER, *rows, ["Total", 1.0]]
+    with pytest.raises(IngestError, match=message):
+        read_municipal_sheet(workbook({"Munic": sheet}), "Munic", "test")
 
 
 def test_local_in_the_wrong_province_raises() -> None:
