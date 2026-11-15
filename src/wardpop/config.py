@@ -1,5 +1,8 @@
 """Paths and constants. One place, so no stage hard-codes a location."""
 
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from wardpop import __version__
@@ -15,3 +18,69 @@ RAW_MANIFEST: Path = DATA_DIR / "raw-manifest.json"  # committed: names, sources
 INTERIM_DIR: Path = DATA_DIR / "interim"  # canonical tables, crosswalks, Earth Engine exports
 PROCESSED_DIR: Path = DATA_DIR / "processed"  # feature table, folds, predictions
 RELEASE_DIR: Path = DATA_DIR / "release" / f"v{VERSION}"
+
+DOTENV: Path = REPO_ROOT / ".env"  # git-ignored; variable names are listed in .env.example
+EE_PROJECT_VAR = "EE_PROJECT"
+
+
+def read_dotenv_value(name: str, path: Path) -> str | None:
+    """Return the value of one variable from a dotenv file, or None.
+
+    Only the requested variable is looked at. Nothing else in the file is kept or returned.
+    """
+    if not path.is_file():
+        return None
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        if key.strip() == name:
+            return value.strip().strip("\"'") or None
+    return None
+
+
+def ee_project(env: Mapping[str, str] | None = None, dotenv: Path | None = None) -> str | None:
+    """The Earth Engine project ID: the environment variable first, then `.env`."""
+    source = os.environ if env is None else env
+    return source.get(EE_PROJECT_VAR) or read_dotenv_value(
+        EE_PROJECT_VAR, DOTENV if dotenv is None else dotenv
+    )
+
+
+@dataclass(frozen=True)
+class EeAsset:
+    """An Earth Engine asset the pipeline relies on.
+
+    `candidates` are tried in order and the first one that exists is used, so an ID that
+    is uncertain can be listed twice. `years` are years that must contain at least one
+    image when the asset is an image collection.
+    """
+
+    name: str
+    candidates: tuple[str, ...]
+    years: tuple[int, ...] = ()
+
+
+EE_ASSETS: tuple[EeAsset, ...] = (
+    EeAsset(
+        "Open Buildings 2.5D Temporal",
+        ("GOOGLE/Research/open-buildings-temporal/v1",),
+        (2016, 2022),
+    ),
+    EeAsset("Open Buildings V3 polygons", ("GOOGLE/Research/open-buildings/v3/polygons",)),
+    EeAsset("VIIRS annual night lights", ("NOAA/VIIRS/DNB/ANNUAL_V22",), (2022,)),
+    EeAsset("ESA WorldCover", ("ESA/WorldCover/v200",), (2021,)),
+    EeAsset("GHSL built-up surface", ("JRC/GHSL/P2023A/GHS_BUILT_S",), (2020,)),
+    EeAsset("GHSL built-up volume", ("JRC/GHSL/P2023A/GHS_BUILT_V",), (2020,)),
+    EeAsset("GHS-POP (comparison only)", ("JRC/GHSL/P2023A/GHS_POP",), (2020,)),
+    EeAsset(
+        "WorldPop Global2 (comparison only)",
+        ("WorldPop/GP/100m/R2025A/v1/pop", "WorldPop/GP/100m/R2025A_v1/pop"),
+        (2022,),
+    ),
+    EeAsset("SRTM terrain", ("USGS/SRTMGL1_003",)),
+)
+
+BUILDINGS_TEMPORAL_ID: str = EE_ASSETS[0].candidates[0]
+BUILDINGS_COUNT_BAND = "building_fractional_count"
