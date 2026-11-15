@@ -41,7 +41,7 @@ One more conflict to know about: `~/dev/hq/direction/flagship.md` (10 November) 
 
 Why this is safe: a broken pipeline run cannot reach the site, because nothing is fetched at build or run time. A wrong number can only go live if it passes the pipeline's tests, gets published as a release, is imported by hand and passes review.
 
-**Stage 2 (same week): links and one section.** Each municipality page gets a short, clearly separate "Independent model estimate" block and a link to that municipality on the map. The map site links back to the municipality page.
+**Stage 2 (later, not this break: superseded by the "Decided" section above, which allows a link only).** Each municipality page gets a short, clearly separate "Independent model estimate" block and a link to that municipality on the map. The map site links back to the municipality page.
 
 **Stage 3 (only if needed): API.** If SA Data Hub later wants live ward lookup, it calls the public API from the browser with a fallback message. Not planned.
 
@@ -117,7 +117,7 @@ The same pattern serves the fuel price tracker or any later model-based project:
 | Base path | The map app reads its base path from config. |
 | Design tokens | Copied with a recorded commit hash from day one of the frontend. |
 
-## Open questions for Ubayd
+## Open questions for Ubayd (both answered on 15 November 2026, see "Decided" above)
 
 1. Does the Labs idea fit SA Data Hub's "no new categories" rule for the break, or should the municipality-page block wait until term starts and only the cross-link ship in week 11?
 2. Who controls DNS for `sadatahub.tech`, and is adding a subdomain free with the current registrar?

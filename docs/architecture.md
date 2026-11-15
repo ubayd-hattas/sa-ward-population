@@ -66,10 +66,10 @@ One repo holds the pipeline, the API and the map. They are small, they version t
 |---|---|---|---|---|
 | ingest | `wardpop ingest` | Manual downloads in `data/raw/`, located through `data/raw-manifest.json` and checked against its SHA-256 values | `interim/ward_population_2022.parquet` (total, sex, 18 age bands), `interim/municipal_population_2022.parquet`, `interim/census2011_on_2016wards.parquet`, `interim/census_1996_2011_on_2011wards.parquet`, and once boundary files exist `interim/wards_<year>.parquet` for 2020, 2016 and 2011 (ID, parent codes, area, geometry) | Laptop |
 | crosswalk | `wardpop crosswalk` | The three ward geometry tables, building counts per overlap piece from Earth Engine | `interim/crosswalk_2016_to_2020.parquet`, `interim/crosswalk_2011_to_2020.parquet`, `interim/crosswalk_2011_to_2016.parquet` (test only), `processed/census_history_on_2020wards.parquet`, a test report | Laptop and EE |
-| ee-upload | `wardpop ee upload-wards` | `wards.parquet` | Ward polygons as an Earth Engine table asset | Laptop to EE |
+| ee-upload | `wardpop ee upload-wards` | `interim/wards_2020.parquet` | Ward polygons as an Earth Engine table asset | Laptop to EE |
 | ee-extract | `wardpop ee extract --province WC` | EE asset, public EE datasets | One CSV per province per feature group in `interim/ee/`, plus a log of EECU used | EE batch tasks |
 | features | `wardpop features` | EE exports | `processed/features.parquet`, `docs/data-dictionary.md` | Laptop |
-| folds | `wardpop folds` | `wards.parquet` | `processed/folds.parquet` (fixed seed, committed) | Laptop |
+| folds | `wardpop folds` | `interim/wards_2020.parquet` | `processed/folds.parquet` (rebuilt from a fixed seed, not committed, hash recorded in each run) | Laptop |
 | train | `wardpop train` | features, folds, population | Out-of-fold predictions, models, MLflow run | Laptop |
 | evaluate | `wardpop evaluate` | Predictions | Metrics tables, figures, `docs/results.md` | Laptop |
 | export | `wardpop export` | Predictions, wards | `release/v<version>/` | Laptop |
