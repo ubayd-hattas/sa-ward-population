@@ -8,6 +8,9 @@
       "logical_name": "statssa_ward_product_spreadsheets",
       "source": "Stats SA website, Ward-level Small Area Population Estimates 2022 (statssa.gov.za/?p=18967)",
       "boundary_year": 2020,
+      "rows": 4468,
+      "total": 62027502.62,
+      "municipal_rows": {"province": 9, "district": 44, "metro": 8, "local": 205},
       "sha256": "d8eae4732557228d08fdf1d2ff2f5077ee55454185d489931213b1896a0a617a",
       "bytes": 1865768
     },
