@@ -149,8 +149,9 @@ def _measure(nullable: bool = False) -> pa.Column:
     return pa.Column(pl.Float64, pa.Check.ge(0), nullable=nullable)
 
 
-# Building-level features per 2020 ward from the Open Buildings temporal layer. Heights are
-# empty only where a ward has no built area.
+# Building-level features per 2020 ward from the Open Buildings temporal layer. The mean
+# height is empty where a ward has no built area; the 90th percentile is also empty when
+# no 4 m pixel of the ward is at least half built.
 BUILDINGS = pa.DataFrameSchema(
     {
         "ward_id": _ward_id(),

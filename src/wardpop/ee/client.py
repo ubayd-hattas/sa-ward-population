@@ -33,6 +33,9 @@ class EeSetupError(Exception):
     """The Earth Engine project cannot hold assets yet. Needs the owner, in a browser."""
 
 
+# IAM members that would make an asset readable outside the project.
+PUBLIC_MEMBERS = frozenset({"allUsers", "allAuthenticatedUsers"})
+
 ASSET_ROOT_HELP = (
     "The Earth Engine project has no usable asset folder (projects/<project>/assets), so "
     "nothing can be uploaded. The project owner needs to fix this in a browser; "
@@ -76,7 +79,9 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
             count.divide(BUILDINGS_NATIVE_SCALE_M**2).rename("building_count"),
             built.rename("built_area_m2"),
             height.multiply(built).rename("built_volume_m3"),
-            presence.mask().gt(0).rename("valid_area_m2"),
+            # Valid only where all three bands have data, so a gap in count or height
+            # shows up as missing coverage instead of passing as zero buildings.
+            count.mask().min(height.mask()).min(presence.mask()).gt(0).rename("valid_area_m2"),
         )
         .unmask(0)
         .setDefaultProjection(native)
@@ -95,6 +100,34 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
     )
     image: ee.Image = sums.addBands(height_built)
     return image
+
+
+# Exported property name -> property written by the combined sum and percentile reducer.
+REDUCER_OUTPUTS: dict[str, str] = {
+    "building_count": "building_count_sum",
+    "built_area_m2": "built_area_m2_sum",
+    "built_volume_m3": "built_volume_m3_sum",
+    "valid_area_m2": "valid_area_m2_sum",
+    "height_p90_m": "height_built_p90",
+}
+
+
+def reduce_wards(wards: ee.FeatureCollection, params: BuildingParams, crs: str) -> Any:
+    """One geometry-free row per ward: sums, and the 90th percentile of built height."""
+    stats = building_image(params, crs).reduceRegions(
+        collection=wards,
+        reducer=ee.Reducer.sum().combine(ee.Reducer.percentile([90]), sharedInputs=True),
+        scale=params.scale_m,
+        crs=crs,
+        tileScale=4,
+    )
+    return stats.map(
+        lambda f: ee.Feature(
+            None,
+            {"ward_id": f.get("ward_id")}
+            | {name: f.get(source) for name, source in REDUCER_OUTPUTS.items()},
+        )
+    )
 
 
 def _task_status(raw: dict[str, Any]) -> TaskStatus:
@@ -136,7 +169,16 @@ class RealEeClient:
         return None
 
     def task_status(self, task_id: str) -> TaskStatus:
-        return _task_status(ee.data.getTaskStatus(task_id)[0])
+        status = _task_status(ee.data.getTaskStatus(task_id)[0])
+        if status.error is None:
+            return status
+        return TaskStatus(
+            status.task_id, status.state, status.eecu_seconds, self.scrub(status.error)
+        )
+
+    def scrub(self, text: str) -> str:
+        """Error text with the project ID replaced, safe to print or log."""
+        return text.replace(self._root, "projects/<project>/assets")
 
     def start_ward_upload(
         self, features: list[dict[str, Any]], relative: str, description: str
@@ -167,13 +209,14 @@ class RealEeClient:
             )
             .getInfo()["features"]
         )
-        acl = ee.data.getAssetAcl(self._abs(relative))
+        policy = ee.data.getIamPolicy(self._abs(relative))
+        members = {m for b in policy.get("bindings", []) for m in b.get("members", [])}
         return WardAssetSummary(
             count=len(areas),
             area_km2={
                 str(a["properties"]["ward_id"]): float(a["properties"]["area_km2"]) for a in areas
             },
-            public=bool(acl.get("all_users_can_read", False)),
+            public=bool(members & PUBLIC_MEMBERS),
         )
 
     def start_building_export(self, batch: Batch) -> str:
@@ -182,26 +225,7 @@ class RealEeClient:
             .flatten()
             .filter(ee.Filter.inList("ward_id", list(batch.ward_ids)))
         )
-        stats = building_image(batch.params, batch.crs).reduceRegions(
-            collection=wards,
-            reducer=ee.Reducer.sum().combine(ee.Reducer.percentile([90]), sharedInputs=True),
-            scale=batch.params.scale_m,
-            crs=batch.crs,
-            tileScale=4,
-        )
-        table = stats.map(
-            lambda f: ee.Feature(
-                None,
-                {
-                    "ward_id": f.get("ward_id"),
-                    "building_count": f.get("building_count_sum"),
-                    "built_area_m2": f.get("built_area_m2_sum"),
-                    "built_volume_m3": f.get("built_volume_m3_sum"),
-                    "valid_area_m2": f.get("valid_area_m2_sum"),
-                    "height_p90_m": f.get("height_built_p90"),
-                },
-            )
-        )
+        table = reduce_wards(wards, batch.params, batch.crs)
         task = ee.batch.Export.table.toAsset(
             collection=table, description=batch.description, assetId=self._abs(batch.output)
         )

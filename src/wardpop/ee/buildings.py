@@ -38,7 +38,11 @@ from wardpop.ee.upload import WardChunk
 
 COVERAGE_TOLERANCE = 0.02  # valid-pixel area may differ from ward area by 2% (edge pixels)
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
+# Bump whenever `building_image`, the reducer or the exported properties change, so a
+# rerun cannot pick up a result made by older code.
+METHOD_VERSION = "1"
 SUM_COLUMNS = ("building_count", "built_area_m2", "built_volume_m3", "valid_area_m2")
+ROW_COLUMNS = ("ward_id", *SUM_COLUMNS, "height_p90_m")
 
 
 class ExtractError(Exception):
@@ -66,7 +70,14 @@ class Batch:
 
     @property
     def digest(self) -> str:
-        return short_hash(self.params.key(), self.crs, *self.ward_ids, *self.source_assets)
+        return short_hash(
+            METHOD_VERSION,
+            config.BUILDINGS_TEMPORAL_ID,
+            self.params.key(),
+            self.crs,
+            *self.ward_ids,
+            *self.source_assets,
+        )
 
     @property
     def output(self) -> str:
@@ -110,17 +121,31 @@ def plan_batches(
 
 
 def assemble(
-    rows: list[dict[str, object]], wards: pl.DataFrame, province: str, params: BuildingParams
+    rows: list[dict[str, object]],
+    wards: pl.DataFrame,
+    province: str,
+    params: BuildingParams,
+    ward_ids: list[str] | None = None,
 ) -> pl.DataFrame:
-    """Turn exported rows into the province table and check it before anything is written."""
+    """Turn exported rows into the province table and check it before anything is written.
+
+    `ward_ids` limits the expected wards to a pilot subset of the province.
+    """
     if not rows:
         raise ExtractError(f"{province}: no rows came back")
-    frame = pl.DataFrame(rows).select(
+    # An explicit schema: inferring from the first rows could truncate floats to integers.
+    frame = pl.DataFrame(
+        [{c: row.get(c) for c in ROW_COLUMNS} for row in rows],
+        schema={"ward_id": pl.String, **{c: pl.Float64 for c in ROW_COLUMNS[1:]}},
+    ).select(
         pl.col("ward_id").cast(pl.String),
         *(pl.col(c).cast(pl.Float64) for c in SUM_COLUMNS),
         pl.col("height_p90_m").cast(pl.Float64),
     )
-    expected = wards.filter(pl.col("province") == province).select("ward_id", "area_km2")
+    expected = wards.filter(pl.col("province") == province)
+    if ward_ids is not None:
+        expected = expected.filter(pl.col("ward_id").is_in(list(ward_ids)))
+    expected = expected.select("ward_id", "area_km2")
     missing = set(expected["ward_id"]) - set(frame["ward_id"])
     extra = set(frame["ward_id"]) - set(expected["ward_id"])
     if missing or extra or frame["ward_id"].n_unique() != frame.height:
@@ -232,11 +257,12 @@ def extract_province(
         )
     for line in eecu_projection(batches, outcomes, wards):
         echo(line)
-    if districts:
-        echo("Partial run (selected districts): no province CSV written.")
-        return None
-
     rows = [row for batch in batches for row in client.read_table(batch.output)]
+    if districts:
+        selected = [w for b in batches for w in b.ward_ids]
+        pilot = assemble(rows, wards, province, params, ward_ids=selected)
+        echo(f"Pilot rows pass every check ({pilot.height} wards). No province CSV written.")
+        return None
     table = assemble(rows, wards, province, params)
     csv_path, meta_path = output_paths(province, params, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

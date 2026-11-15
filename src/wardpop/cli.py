@@ -123,7 +123,10 @@ def ee_upload_wards(
     ] = None,
 ) -> None:
     """Upload the 2020 ward polygons as private table assets, in chunks, and verify them."""
+    import ee
+
     from wardpop.ee.client import EeSetupError
+    from wardpop.ee.tasks import EeTaskError
     from wardpop.ee.upload import UploadError, upload_province
 
     wards = _ward_table()
@@ -132,8 +135,8 @@ def ee_upload_wards(
     try:
         for code in provinces:
             upload_province(client, wards, code, config.EE_DIR / "eecu-log.csv", echo=typer.echo)
-    except (UploadError, EeSetupError) as err:
-        typer.echo(_ascii(f"upload stopped: {err}"), err=True)
+    except (UploadError, EeSetupError, EeTaskError, ee.EEException) as err:
+        typer.echo(_ascii(client.scrub(f"upload stopped: {err}")), err=True)
         raise typer.Exit(code=1) from None
 
 
@@ -151,14 +154,23 @@ def ee_extract(
     scale: Annotated[float, typer.Option(help="Reduction scale in metres.")] = 4.0,
 ) -> None:
     """Building count, built area, height and volume per ward, as one CSV per province."""
+    import ee
+
     from wardpop.ee.buildings import BuildingParams, ExtractError, extract_province
     from wardpop.ee.client import EeSetupError
     from wardpop.ee.tasks import EeTaskError
-    from wardpop.ee.upload import chunk_province
+    from wardpop.ee.upload import UploadError, chunk_province
 
+    if not 2016 <= year <= 2023 or not 0 < threshold < 1 or scale < 0.5:
+        typer.echo("--year must be 2016 to 2023, --threshold between 0 and 1, --scale >= 0.5.")
+        raise typer.Exit(code=2)
     wards = _ward_table()
+    try:
+        chunks = chunk_province(wards, province)
+    except UploadError as err:
+        typer.echo(_ascii(str(err)), err=True)
+        raise typer.Exit(code=2) from None
     client = _ee_client("extract")
-    chunks = chunk_province(wards, province)
     missing = [c.asset for c in chunks if not client.asset_exists(c.asset)]
     if missing:
         typer.echo(
@@ -180,8 +192,8 @@ def ee_extract(
             districts=district,
             echo=typer.echo,
         )
-    except (ExtractError, EeTaskError, EeSetupError) as err:
-        typer.echo(_ascii(f"extract stopped: {err}"), err=True)
+    except (ExtractError, EeTaskError, EeSetupError, ee.EEException) as err:
+        typer.echo(_ascii(client.scrub(f"extract stopped: {err}")), err=True)
         raise typer.Exit(code=1) from None
     if csv_path is not None:
         typer.echo(f"Wrote {csv_path.relative_to(config.REPO_ROOT).as_posix()}")

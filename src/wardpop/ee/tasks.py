@@ -4,8 +4,8 @@ Earth Engine decides what is done: an export whose output asset exists is skippe
 task with the same description that is still queued or running is waited for instead of
 started twice. The local log only records what happened and what it cost.
 
-Output names carry a hash of their inputs, so changed inputs give a new name and never
-silently reuse an old result.
+Output names carry a hash of their inputs and of a method version, so changed inputs or
+a changed method give a new name instead of reusing an old result.
 """
 
 import csv
@@ -17,7 +17,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-ACTIVE_STATES = frozenset({"UNSUBMITTED", "READY", "RUNNING", "PENDING", "CANCEL_REQUESTED"})
+# Legacy task states, as returned by `Task.list()` and `getTaskStatus`.
+ACTIVE_STATES = frozenset({"READY", "RUNNING", "CANCEL_REQUESTED"})
 LOG_FIELDS = ("time_utc", "description", "output", "state", "eecu_seconds")
 
 
