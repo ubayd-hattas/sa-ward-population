@@ -275,6 +275,55 @@ class RealEeClient:
         task.start()
         return str(task.id)
 
+    def start_group_export(self, batch: Any) -> str:
+        """Reduce one feature group over one batch of wards and export the rows."""
+        from wardpop.ee.feature_groups import MODULES
+
+        group = batch.group
+        module = MODULES[group.key]
+        if group.key == "context_dense_2022":
+            points = ee.FeatureCollection(
+                [
+                    ee.Feature(ee.Geometry.Point(list(p)), {"ward_id": w})
+                    for w, p in zip(batch.ward_ids, batch.points, strict=True)
+                ]
+            )
+            rows = module.rows(points, batch.crs)
+        else:
+            wards = (
+                ee.FeatureCollection(
+                    [ee.FeatureCollection(self._abs(a)) for a in batch.source_assets]
+                )
+                .flatten()
+                .filter(ee.Filter.inList("ward_id", list(batch.ward_ids)))
+            )
+            if group.key == "v3_sizes":
+                rows = module.rows(wards)
+            else:
+                rows = module.image(group.year).reduceRegions(
+                    collection=wards,
+                    reducer=ee.Reducer.sum(),
+                    scale=group.scale_m,
+                    crs=batch.crs,
+                    tileScale=4,
+                )
+        # Each row gets a point computed on the laptop: table exports need a geometry, and the
+        # ward polygon must not leave.
+        where = ee.Dictionary(
+            {w: list(p) for w, p in zip(batch.ward_ids, batch.points, strict=True)}
+        )
+        table = rows.map(
+            lambda f: ee.Feature(
+                ee.Geometry.Point(where.get(f.get("ward_id"))),
+                f.toDictionary(["ward_id", *group.raw_columns]),
+            )
+        )
+        task = ee.batch.Export.table.toAsset(
+            collection=table, description=batch.description, assetId=self._abs(batch.output)
+        )
+        task.start()
+        return str(task.id)
+
     def raster_sums(
         self,
         geometry: dict[str, Any],

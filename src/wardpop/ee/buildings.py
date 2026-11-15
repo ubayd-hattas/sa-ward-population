@@ -32,6 +32,7 @@ import polars as pl
 import shapely
 
 from wardpop import config, schemas
+from wardpop.ee.budget import check_budget
 from wardpop.ee.tasks import ExportOutcome, TaskClient, run_export, short_hash
 from wardpop.ee.upload import WardChunk
 
@@ -39,6 +40,8 @@ COVERAGE_TOLERANCE = 0.02  # valid-pixel area may differ from ward area by 2% (e
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
 # Bump whenever `building_image`, the reducer or the exported properties change, so a
 # rerun cannot pick up a result made by older code.
+# The Western Cape run measured 0.14 to 0.18 EECU-seconds per km2 at 8 m (docs/ee-setup.md).
+EECU_PER_KM2_GUESS = 0.2
 METHOD_VERSION = "2"  # 2: coarser stored levels, threshold-free volume
 SUM_COLUMNS = ("building_count", "built_area_m2", "building_volume_m3", "valid_area_m2")
 ROW_COLUMNS = ("ward_id", *SUM_COLUMNS, "height_p90_m")
@@ -247,6 +250,10 @@ def extract_province(
         if unknown:
             raise ExtractError(f"{province}: no districts {sorted(unknown)}")
         batches = [b for b in batches if b.district in districts]
+    ids = [w for b in batches for w in b.ward_ids]
+    km2 = float(wards.filter(pl.col("ward_id").is_in(ids))["area_km2"].sum())
+    used = check_budget(log_path, km2 * EECU_PER_KM2_GUESS / 3600)
+    echo(f"{province}: {km2:,.0f} km2 to extract; month so far {used:.1f} EECU-hours")
     client.ensure_folder(config.EE_ASSET_FOLDER)
     client.ensure_folder(OUTPUT_FOLDER)
     outcomes: list[ExportOutcome] = []
@@ -281,6 +288,7 @@ def extract_province(
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "source": config.BUILDINGS_TEMPORAL_ID,
+        "method_version": METHOD_VERSION,
         "params": asdict(params),
         "presence_threshold_status": "provisional, decided in T1.3",
         "batches": [
