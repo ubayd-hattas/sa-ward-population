@@ -50,6 +50,9 @@ class SuperwebSpec:
     logical_name: str
     label: str
     title: str
+    counting: str
+    label_format: str  # each vintage's exports use their own ward label format
+    boundary_year: int
     rename: dict[str, str]  # source column -> output column, in output order
 
 
@@ -63,36 +66,54 @@ SUPERWEB_SPECS: tuple[SuperwebSpec, ...] = (
         "statssa_ward_estimates_2022_population_sex",
         "2022 by sex (SuperWEB)",
         "Ward by Sex Estimates",
+        "Counting: Population estimates",
+        "code",
+        2020,
         {"Male": "male", "Female": "female"},
     ),
     SuperwebSpec(
         "statssa_ward_estimates_2022_population_agegroup",
         "2022 by age (SuperWEB)",
         "Ward by Age Group Estimates",
+        "Counting: Population estimates",
+        "code",
+        2020,
         AGE_RENAME,
     ),
     SuperwebSpec(
         "statssa_census2011_on_2016wards_population",
         "Census 2011 persons, 2016 wards",
         "Descriptive",
+        "Counting: Person adjusted",
+        "code : Ward n",
+        2016,
         {SINGLE_VALUE_COLUMN: "persons_2011"},
     ),
     SuperwebSpec(
         "statssa_census2011_on_2016wards_households",
         "Census 2011 household heads, 2016 wards",
         "Household Head",
+        "Counting: household adjusted",
+        "code : Ward n",
+        2016,
         {SINGLE_VALUE_COLUMN: "household_heads_2011"},
     ),
     SuperwebSpec(
         "statssa_census_timeseries_1996_2011_on_2011wards_population",
         "Census 1996-2011 persons, 2011 wards",
         "Descriptive - Census 1996-2011",
+        "Counting: Person weighted",
+        "code: Ward n",
+        2011,
         {"1996": "persons_1996", "2001": "persons_2001", "2011": "persons_2011"},
     ),
     SuperwebSpec(
         "statssa_census_timeseries_1996_2011_on_2011wards_households",
         "Census 1996-2011 dwellings, 2011 wards",
         "Dwellings - Census 1996-2011",
+        "Counting: Household weighted",
+        "code: Ward n",
+        2011,
         {"1996": "dwellings_1996", "2001": "dwellings_2001", "2011": "dwellings_2011"},
     ),
 )
@@ -113,7 +134,7 @@ class IngestResult:
 
     @property
     def ok(self) -> bool:
-        return all(c.ok for c in self.checks)
+        return bool(self.checks) and all(c.ok for c in self.checks)
 
     def check(self, name: str, ok: bool, detail: str) -> None:
         self.checks.append(Check(name, ok, detail))
@@ -161,13 +182,32 @@ def _same_ids(a: pl.DataFrame, b: pl.DataFrame, what: str) -> None:
         )
 
 
+def _require(entry: ManifestEntry, keys: tuple[str, ...], year: int) -> None:
+    """The manifest must hold every expectation a check needs, so no check is quietly skipped."""
+    missing = [k for k in keys if k not in entry.fields]
+    if missing:
+        raise IngestError(f"Manifest entry {entry.logical_name!r} lacks {missing}")
+    if entry.fields["boundary_year"] != year:
+        raise IngestError(
+            f"Manifest gives {entry.logical_name!r} boundary year "
+            f"{entry.fields['boundary_year']}, but the ingest stage reads it as {year}"
+        )
+
+
 def _read_superweb(
     raw: RawFile, spec: SuperwebSpec, result: IngestResult
 ) -> tuple[SuperwebTable, pl.DataFrame]:
     """Parse, confirm it is the expected table, rename columns, and run the manifest checks."""
+    totals_key = "totals" if "totals" in raw.entry.fields else "total"
+    _require(raw.entry, ("rows", totals_key, "boundary_year"), spec.boundary_year)
     table = read_superweb(raw.data, raw.entry.file)
-    if table.title != spec.title:
-        raise IngestError(f"{raw.entry.file}: title {table.title!r}, expected {spec.title!r}")
+    found = (table.title, table.counting, table.label_format)
+    wanted_header = (spec.title, spec.counting, spec.label_format)
+    if found != wanted_header:
+        raise IngestError(
+            f"{raw.entry.file}: title, counting and label format are {found}, "
+            f"expected {wanted_header}"
+        )
     source = {_normalise(c): c for c in table.columns}
     wanted = [_normalise(c) for c in spec.rename]
     if list(source) != wanted:
@@ -201,12 +241,11 @@ def _manifest_checks(
     result: IngestResult,
 ) -> None:
     fields = entry.fields
-    if "rows" in fields:
-        result.check(
-            f"{label}: row count",
-            frame.height == fields["rows"],
-            f"{frame.height:,} (manifest {fields['rows']:,})",
-        )
+    result.check(
+        f"{label}: row count",
+        frame.height == fields["rows"],
+        f"{frame.height:,} (manifest {fields['rows']:,})",
+    )
     if "total" in fields:
         total = sum(_sum(frame[c]) for c in rename.values())
         result.check(
@@ -269,19 +308,17 @@ def _ward_population_2022(
         )
 
     entry = archive.entry.fields
-    if "rows" in entry:
-        result.check(
-            "2022 spreadsheet: row count",
-            joined.height == entry["rows"],
-            f"{joined.height:,} (manifest {entry['rows']:,})",
-        )
-    if "total" in entry:
-        total = _sum(joined["population"])
-        result.check(
-            "2022 spreadsheet: total",
-            abs(total - entry["total"]) <= MANIFEST_TOLERANCE,
-            f"{_people(total)} (manifest {_people(entry['total'])})",
-        )
+    result.check(
+        "2022 spreadsheet: row count",
+        joined.height == entry["rows"],
+        f"{joined.height:,} (manifest {entry['rows']:,})",
+    )
+    total = _sum(joined["population"])
+    result.check(
+        "2022 spreadsheet: total",
+        abs(total - entry["total"]) <= MANIFEST_TOLERANCE,
+        f"{_people(total)} (manifest {_people(entry['total'])})",
+    )
 
     # Cross-check: the SuperWEB exports carry the same estimates at lower precision.
     for other, label in ((superweb_sex, "sex"), (superweb_age, "age")):
@@ -306,17 +343,18 @@ def _ward_population_2022(
     return _validate(schemas.WARD_POPULATION_2022, table)
 
 
-def _hierarchy_checks(sheet: MunicipalSheet, result: IngestResult, expected: object) -> None:
+def _hierarchy_checks(
+    sheet: MunicipalSheet, result: IngestResult, expected: dict[str, int]
+) -> None:
     counts: dict[str, int] = defaultdict(int)
     for row in sheet.rows:
         counts[row.level] += 1
-    if isinstance(expected, dict):
-        result.check(
-            "2022 municipal sheet: rows per level",
-            all(counts[level] == n for level, n in expected.items())
-            and set(counts) <= set(expected),
-            ", ".join(f"{level} {counts[level]} (manifest {n})" for level, n in expected.items()),
-        )
+    levels = ("province", "district", "metro", "local")
+    result.check(
+        "2022 municipal sheet: rows per level",
+        all(counts[level] == expected.get(level) for level in levels),
+        ", ".join(f"{level} {counts[level]} (manifest {expected.get(level)})" for level in levels),
+    )
 
     # Locals add up to their district, districts and metros to their province, provinces to
     # the national Total row.
@@ -354,7 +392,7 @@ def _municipal_population_2022(
     )
     if sheet.columns != ("Male", "Female", "Total"):
         raise IngestError(f"{name} {SEX_MUNI_SHEET}: columns {sheet.columns}")
-    _hierarchy_checks(sheet, result, archive.entry.fields.get("municipal_rows"))
+    _hierarchy_checks(sheet, result, archive.entry.fields["municipal_rows"])
 
     munis = [r for r in sheet.rows if r.level in ("metro", "local")]
     table = pl.DataFrame(
@@ -412,6 +450,7 @@ def run_ingest(raw_dir: Path, manifest_path: Path) -> IngestResult:
     result = IngestResult()
     # Read and hash every file first, so a changed file stops the run before any parsing.
     archive = read_raw(manifest, raw_dir, SPREADSHEETS)
+    _require(archive.entry, ("rows", "total", "municipal_rows", "boundary_year"), 2020)
     exports = {s.logical_name: read_raw(manifest, raw_dir, s.logical_name) for s in SUPERWEB_SPECS}
     result.files = [archive, *exports.values()]
 

@@ -48,3 +48,12 @@ def test_real_manifest_lists_every_file_the_ingest_stage_reads() -> None:
     for name in (SPREADSHEETS, *(s.logical_name for s in SUPERWEB_SPECS)):
         assert name in manifest
         assert len(manifest[name].sha256) == 64
+        assert "rows" in manifest[name].fields
+        assert "boundary_year" in manifest[name].fields
+        assert {"total", "totals"} & set(manifest[name].fields)
+    assert set(manifest[SPREADSHEETS].fields["municipal_rows"]) == {
+        "province",
+        "district",
+        "metro",
+        "local",
+    }

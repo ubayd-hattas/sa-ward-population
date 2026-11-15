@@ -2,7 +2,14 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from conftest import WARDS_2011, WARDS_2016, WARDS_2020, FakeRaw, build_fake_raw
+from conftest import (
+    CORRUPTIONS,
+    WARDS_2011,
+    WARDS_2016,
+    WARDS_2020,
+    FakeRaw,
+    build_fake_raw,
+)
 
 from wardpop.ingest.raw import IngestError
 from wardpop.ingest.tables import format_report, run_ingest, write_tables
@@ -13,7 +20,6 @@ def test_fake_raw_passes_every_check(fake_raw: FakeRaw) -> None:
     result = run_ingest(fake_raw.raw_dir, fake_raw.manifest)
     failed = [c for c in result.checks if not c.ok]
     assert failed == []
-    assert len(result.checks) >= 30
 
 
 def test_four_tables_are_written_with_text_ids(fake_raw: FakeRaw, tmp_path: Path) -> None:
@@ -59,13 +65,96 @@ def test_municipal_table_has_metros_and_locals_only(fake_raw: FakeRaw) -> None:
     ]
 
 
-def test_municipal_total_that_disagrees_with_its_wards_fails(tmp_path: Path) -> None:
-    fake = build_fake_raw(tmp_path, muni_shift=0.01)
+WARD_TO_MUNI = "2022 wards add up to their municipal totals (total, male, female)"
+
+
+@pytest.mark.parametrize(
+    ("corrupt", "expected"),
+    [
+        ("municipal_total", {WARD_TO_MUNI}),
+        ("superweb_ward", {"2022 spreadsheet and SuperWEB sex export agree, per ward and column"}),
+        (
+            "age_band",
+            {
+                "2022 spreadsheet (age): ward rows add up to the sheet's Total row",
+                "2022 spreadsheet: the 18 age bands add up to the total, per ward",
+                "2022 spreadsheet and SuperWEB age export agree, per ward and column",
+            },
+        ),
+        (
+            "district_row",
+            {
+                "2022 municipal sheet: municipalities add up to districts, provinces and the "
+                "Total row"
+            },
+        ),
+        (
+            "extra_municipality",
+            {
+                "2022 municipal sheet: rows per level",
+                "2022 ward prefixes and municipalities match one to one",
+            },
+        ),
+        ("national_2011", {"Census 2011 national persons agree on 2016 and 2011 wards"}),
+    ],
+)
+def test_each_inconsistency_fails_its_own_check(
+    tmp_path: Path, corrupt: str, expected: set[str]
+) -> None:
+    assert corrupt in CORRUPTIONS
+    fake = build_fake_raw(tmp_path, corrupt=corrupt)
     result = run_ingest(fake.raw_dir, fake.manifest)
-    failed = [c.name for c in result.checks if not c.ok]
-    assert failed == ["2022 wards add up to their municipal totals (total, male, female)"]
+    assert {c.name for c in result.checks if not c.ok} == expected
     with pytest.raises(IngestError, match="Refusing to write"):
         write_tables(result, tmp_path / "interim")
+
+
+def test_every_check_runs_on_a_complete_manifest(fake_raw: FakeRaw) -> None:
+    # 6 SuperWEB files (row count, totals, Total row, Total column where present),
+    # 11 spreadsheet checks, 4 municipal checks and the national cross-vintage check.
+    assert len(run_ingest(fake_raw.raw_dir, fake_raw.manifest).checks) == 40
+
+
+@pytest.mark.parametrize(
+    ("logical_name", "key"),
+    [
+        ("statssa_ward_estimates_2022_population_sex", "total"),
+        ("statssa_census_timeseries_1996_2011_on_2011wards_population", "totals"),
+        ("statssa_census2011_on_2016wards_households", "rows"),
+        ("statssa_ward_product_spreadsheets", "municipal_rows"),
+        ("statssa_ward_product_spreadsheets", "boundary_year"),
+    ],
+)
+def test_missing_manifest_expectation_stops_the_run(
+    fake_raw: FakeRaw, logical_name: str, key: str
+) -> None:
+    import json
+
+    manifest = json.loads(fake_raw.manifest.read_text(encoding="utf-8"))
+    for record in manifest["files"]:
+        if record["logical_name"] == logical_name:
+            del record[key]
+    fake_raw.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(IngestError, match="lacks"):
+        run_ingest(fake_raw.raw_dir, fake_raw.manifest)
+
+
+def test_wrong_boundary_year_in_manifest_stops_the_run(fake_raw: FakeRaw) -> None:
+    import json
+
+    manifest = json.loads(fake_raw.manifest.read_text(encoding="utf-8"))
+    for record in manifest["files"]:
+        if record["logical_name"] == "statssa_census2011_on_2016wards_population":
+            record["boundary_year"] = 2020
+    fake_raw.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(IngestError, match="boundary year 2020"):
+        run_ingest(fake_raw.raw_dir, fake_raw.manifest)
+
+
+def test_empty_result_is_not_ok() -> None:
+    from wardpop.ingest.tables import IngestResult
+
+    assert not IngestResult().ok
 
 
 def test_manifest_total_mismatch_fails(fake_raw: FakeRaw) -> None:
@@ -94,7 +183,7 @@ def test_wrong_file_under_a_logical_name_is_refused(fake_raw: FakeRaw) -> None:
     sex["file"] = age["file"]
     sex["sha256"] = hashlib.sha256((fake_raw.raw_dir / age["file"]).read_bytes()).hexdigest()
     fake_raw.manifest.write_text(json.dumps(manifest), encoding="utf-8")
-    with pytest.raises(IngestError, match="expected 'Ward by Sex Estimates'"):
+    with pytest.raises(IngestError, match="Ward by Sex Estimates"):
         run_ingest(fake_raw.raw_dir, fake_raw.manifest)
 
 

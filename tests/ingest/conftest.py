@@ -103,12 +103,24 @@ class FakeRaw:
     manifest: Path
 
 
-def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
+CORRUPTIONS = (
+    "municipal_total",  # WC011 and every level above it: the sheet adds up but not to the wards
+    "superweb_ward",  # one SuperWEB male value: only the cross-check should notice
+    "age_band",  # one spreadsheet age band, not its ward total
+    "district_row",  # the DC1 row alone
+    "extra_municipality",  # a local municipality with no wards
+    "national_2011",  # 2011 persons on 2011 wards no longer match those on 2016 wards
+)
+
+
+def build_fake_raw(root: Path, corrupt: str | None = None) -> FakeRaw:
     """Write a fake raw folder and a manifest whose hashes and totals match it.
 
-    `muni_shift` adds people to WC011 and every level above it in the municipal sheet, so the
-    sheet stays internally consistent but no longer matches the wards.
+    `corrupt` names one deliberate inconsistency from CORRUPTIONS. The manifest's row counts
+    and totals are always computed from what was written, so only the targeted check fails.
     """
+    assert corrupt is None or corrupt in CORRUPTIONS
+    shift = 0.01
     raw_dir = root / "raw"
     raw_dir.mkdir(parents=True)
 
@@ -126,21 +138,28 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
         ws = [w for w in WARDS_2020 if w[:5] in prefixes]
         return [sum(male[w] for w in ws), sum(female[w] for w in ws), sum(total[w] for w in ws)]
 
-    def shifted(values: list[float]) -> list[float]:
-        return [values[0], values[1], values[2] + muni_shift]
+    def shifted(values: list[float], when: tuple[str, ...] = ("municipal_total",)) -> list[float]:
+        return [values[0], values[1], values[2] + (shift if corrupt in when else 0.0)]
 
     muni_rows: list[list[object]] = [
         ["Prov/District/Metro/Local municipality", "Male", "Female", "Total"],
         ["1 Western Cape", *shifted(group(("19100", "10101", "10102")))],
         ["CPT City of Cape Town", *group(("19100",))],
-        ["DC1 West Coast", *shifted(group(("10101", "10102")))],
+        [
+            "DC1 West Coast",
+            *shifted(group(("10101", "10102")), ("municipal_total", "district_row")),
+        ],
         ["WC011 Matzikama Local Municipality", *shifted(group(("10101",)))],
         ["WC012 Cederberg Local Municipality", *group(("10102",))],
     ]
+    if corrupt == "extra_municipality":
+        muni_rows.append(["WC013 Bergrivier Local Municipality", 0.0, 0.0, 0.0])
     muni_rows.append(["Total", *muni_rows[1][1:]])
 
     age_rows: list[list[object]] = [["Ward_Code", *AGE_BAND_LABELS, "Total"]]
     age_rows += [[int(w), *ages[w], total[w]] for w in WARDS_2020]
+    if corrupt == "age_band":
+        age_rows[1][1] = ages[WARDS_2020[0]][0] + shift
     age_rows.append(["Total", *[sum(a[j] for a in ages.values()) for j in range(18)], 0.0])
     age_rows[-1][-1] = sum(total.values())
 
@@ -154,6 +173,9 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
         }
     )
 
+    sex_superweb = [(w, [male[w], female[w]]) for w in WARDS_2020]
+    if corrupt == "superweb_ward":
+        sex_superweb[0][1][0] += shift
     sex_csv = superweb_csv(
         "Ward by Sex Estimates",
         "Ward 2022 by Sex",
@@ -161,7 +183,7 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
         "Sex",
         ["Male", "Female"],
         "Ward 2022",
-        [(w, [male[w], female[w]]) for w in WARDS_2020],
+        sex_superweb,
         total_column=True,
     )
     age_csv = superweb_csv(
@@ -179,7 +201,14 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
     # National 2011 persons must agree across vintages: same sum, different ward split.
     persons_2011_on_2016 = sum(v[0] for _, v in p16)
     p11 = [
-        (f"{w}: Ward {int(w[5:])}", [400.5 + i, 500.25 + i, persons_2011_on_2016 / 3])
+        (
+            f"{w}: Ward {int(w[5:])}",
+            [
+                400.5 + i,
+                500.25 + i,
+                persons_2011_on_2016 / 3 + (1.0 if corrupt == "national_2011" else 0.0),
+            ],
+        )
         for i, w in enumerate(WARDS_2011)
     ]
     d11 = [
@@ -204,6 +233,8 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
             total_column=True,
         )
 
+    sex_csv_total = sum(sum(v) for _, v in sex_superweb)
+
     files: list[tuple[str, str, bytes, dict[str, object]]] = [
         (
             "Ward-Product_Locked-spreadsheets.zip",
@@ -219,7 +250,7 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
             "sex.csv",
             "statssa_ward_estimates_2022_population_sex",
             sex_csv,
-            {"rows": 5, "total": round(sum(total.values()), 2)},
+            {"rows": 5, "total": round(sex_csv_total, 2)},
         ),
         (
             "age.csv",
@@ -266,11 +297,18 @@ def build_fake_raw(root: Path, muni_shift: float = 0.0) -> FakeRaw:
     ]
     records = []
     for file, logical_name, content, extra in files:
+        if "2016wards" in logical_name:
+            year = 2016
+        elif "2011wards" in logical_name:
+            year = 2011
+        else:
+            year = 2020
         (raw_dir / file).write_bytes(content)
         records.append(
             {
                 "file": file,
                 "logical_name": logical_name,
+                "boundary_year": year,
                 **extra,
                 "sha256": hashlib.sha256(content).hexdigest(),
             }
