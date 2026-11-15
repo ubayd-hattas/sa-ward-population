@@ -2,7 +2,8 @@
 
 All numbers are made up. The fake world is one province with one metro (CPT) and one district
 (DC1) holding two local municipalities (WC011, WC012), five 2020 wards, four 2016 wards and
-three 2011 wards.
+three 2011 wards. Each vintage's wards are vertical strips of the same one-degree box, so the
+three boundary files cover the same area, as the real ones do.
 """
 
 import hashlib
@@ -13,8 +14,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import geopandas as gpd
 import pytest
+import shapely.affinity
 from openpyxl import Workbook
+from shapely.geometry import Polygon, box
 
 from wardpop.schemas import AGE_BAND_LABELS
 
@@ -23,6 +27,157 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 WARDS_2020 = ("19100001", "19100002", "10101001", "10101002", "10102001")
 WARDS_2016 = ("19100001", "19100002", "10101001", "10101003")
 WARDS_2011 = ("10101001", "10101002", "19100001")
+
+
+BOX = (18.0, -34.0, 19.0, -33.0)  # lon/lat, inside the Western Cape
+
+
+def strips(n: int) -> list[Polygon]:
+    """n vertical strips that together cover BOX exactly."""
+    minx, miny, maxx, maxy = BOX
+    width = (maxx - minx) / n
+    return [box(minx + i * width, miny, minx + (i + 1) * width, maxy) for i in range(n)]
+
+
+def with_spike(strip: Polygon) -> Polygon:
+    """The strip with a zero-width spike on its right edge: invalid, but no area to lose."""
+    minx, miny, maxx, maxy = strip.bounds
+    mid = (miny + maxy) / 2
+    return Polygon(
+        [
+            (minx, miny),
+            (maxx, miny),
+            (maxx, mid),
+            (maxx + 0.1, mid),
+            (maxx, mid),
+            (maxx, maxy),
+            (minx, maxy),
+        ]
+    )
+
+
+def shapefile_zip(
+    records: list[dict[str, object]],
+    geometries: list[Polygon],
+    stem: str,
+    work: Path,
+    crs: str = "EPSG:3857",
+) -> bytes:
+    """A zipped shapefile like the MDB downloads. Geometries are given in lon/lat."""
+    gdf = gpd.GeoDataFrame(records, geometry=geometries, crs="EPSG:4326").to_crs(crs)
+    folder = work / stem
+    folder.mkdir(parents=True)
+    gdf.to_file(folder / f"{stem}.shp", driver="ESRI Shapefile", engine="pyogrio")
+    return make_zip({f.name: f.read_bytes() for f in sorted(folder.iterdir())})
+
+
+def boundary_files(
+    work: Path, corrupt: str | None
+) -> list[tuple[str, str, bytes, dict[str, object]]]:
+    parent = {"19100": ("CPT", "CPT"), "10101": ("WC011", "DC1"), "10102": ("WC012", "DC1")}
+
+    wards20 = [
+        w for w in WARDS_2020 if not (corrupt == "boundary_missing_ward" and w == "10102001")
+    ]
+    rec20: list[dict[str, object]] = []
+    for w in wards20:
+        muni, district = parent[w[:5]]
+        if corrupt == "wrong_parent" and w == "10101002":
+            muni = "WC012"
+        rec20.append(
+            {
+                "Province": "Western Cape",
+                "Municipali": f"{muni} name",
+                "CAT_B": muni,
+                "WardNo": int(w[5:]),
+                "District": f"{district} name",
+                "DistrictCo": district,
+                "WardID": w,
+                "WardLabel": f"{muni}_{int(w[5:])}",
+            }
+        )
+    geom20: list[Polygon] = strips(len(WARDS_2020))[: len(wards20)]
+    if corrupt == "small_hole":  # about 1 km2 out of 10,600: a lost part or a filled hole
+        x, y = geom20[0].centroid.coords[0]
+        geom20[0] = Polygon(
+            geom20[0].exterior.coords,
+            [box(x - 0.005, y - 0.005, x + 0.005, y + 0.005).exterior.coords],
+        )
+    if corrupt == "bow_tie":  # self-crossing ring with zero signed area: cannot be repaired
+        minx, miny, maxx, maxy = geom20[-1].bounds
+        geom20[-1] = Polygon([(minx, miny), (maxx, maxy), (maxx, miny), (minx, maxy)])
+
+    def old(wards: tuple[str, ...], year: int) -> list[dict[str, object]]:
+        out: list[dict[str, object]] = []
+        for i, w in enumerate(wards):
+            number = str(int(w[5:]))
+            if corrupt == "wrong_ward_no" and year == 2016 and w == "10101003":
+                number = "4"
+            # 2011 records carry 2016 municipality codes, as in the real file.
+            muni, district = parent[w[:5]]
+            province = "EC" if corrupt == "wrong_province" and year == 2016 and i == 3 else "WC"
+            if corrupt == "foreign_2011_code" and year == 2011 and i == 0:
+                muni = "WC099"
+            out.append(
+                {
+                    "OBJECTID": i + 1,
+                    "ProvinceCo": province,
+                    "ProvinceNa": "Western Cape",
+                    "LocalMunic": muni,
+                    "WardNumber": number,
+                    "WardID": w,
+                    "LocalMun_1": "name",
+                    "DistrictMu": district,
+                    "District_1": "name",
+                    "Year": year,
+                    "Shape__Are": 1.0e9,
+                    "Shape__Len": 1.0,
+                }
+            )
+        return out
+
+    rec16, geom16 = old(WARDS_2016, 2016), strips(len(WARDS_2016))
+    if corrupt == "outside_box":  # the same strips 20 degrees east: same area, wrong place
+        geom16 = [shapely.affinity.translate(g, xoff=20.0) for g in geom16]
+    rec11, geom11 = old(WARDS_2011, 2011), strips(len(WARDS_2011))
+    geom11[1] = with_spike(geom11[1])
+    # Every 2011 record is stored twice, exact copies apart from OBJECTID.
+    twice = [{**r, "OBJECTID": r["OBJECTID"] + len(rec11)} for r in rec11]
+    if corrupt == "duplicate_differs":
+        twice[0]["DistrictMu"] = "DC2"
+    copies = list(geom11)
+    if corrupt == "duplicate_geometry_differs":
+        copies[0] = shapely.affinity.translate(copies[0], xoff=1e-6)
+    rec11, geom11 = rec11 + twice, geom11 + copies
+
+    def entry(records: list[dict[str, object]], year: int) -> dict[str, object]:
+        return {
+            "boundary_year": year,
+            "records": len(records),
+            "unique_ward_ids": len({r["WardID"] for r in records}),
+        }
+
+    crs16 = "EPSG:4326" if corrupt == "wrong_crs" else "EPSG:3857"
+    return [
+        (
+            "MDB_Wards_2020_test.zip",
+            "mdb_wards_2020_shapefile",
+            shapefile_zip(rec20, geom20, "MDB_Wards_2020", work),
+            entry(rec20, 2020),
+        ),
+        (
+            "MDBWard2016.zip",
+            "mdb_wards_2016_shapefile",
+            shapefile_zip(rec16, geom16, "MDBWard2016", work, crs16),
+            entry(rec16, 2016),
+        ),
+        (
+            "MDBWard2011.zip",
+            "mdb_wards_2011_shapefile",
+            shapefile_zip(rec11, geom11, "MDBWard2011", work),
+            entry(rec11, 2011),
+        ),
+    ]
 
 
 def make_xlsx(sheets: dict[str, list[list[object]]]) -> bytes:
@@ -110,6 +265,17 @@ CORRUPTIONS = (
     "district_row",  # the DC1 row alone
     "extra_municipality",  # a local municipality with no wards
     "national_2011",  # 2011 persons on 2011 wards no longer match those on 2016 wards
+    "boundary_missing_ward",  # a 2020 ward missing from the boundary file
+    "wrong_ward_no",  # a 2016 ward number that disagrees with its code
+    "wrong_parent",  # a 2020 ward labelled with another municipality
+    "duplicate_differs",  # a 2011 copy whose attributes differ (raises)
+    "duplicate_geometry_differs",  # a 2011 copy whose geometry differs (raises)
+    "small_hole",  # a 1 km2 hole in one 2020 ward
+    "bow_tie",  # a 2020 ward whose ring crosses itself
+    "outside_box",  # the 2016 wards moved out of South Africa
+    "wrong_province",  # a 2016 ward in the wrong province
+    "foreign_2011_code",  # a 2011 ward labelled with a code that is not a 2016 municipality
+    "wrong_crs",  # the 2016 file in lon/lat instead of Web Mercator (raises)
 )
 
 
@@ -295,6 +461,7 @@ def build_fake_raw(root: Path, corrupt: str | None = None) -> FakeRaw:
             },
         ),
     ]
+    files += boundary_files(root / "shapefiles", corrupt)
     records = []
     for file, logical_name, content, extra in files:
         if "2016wards" in logical_name:
