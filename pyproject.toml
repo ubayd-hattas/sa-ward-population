@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Ubayd Hattas" }]
 dependencies = [
+    "earthengine-api>=1.7.52",
     "typer>=0.12",
 ]
 
@@ -33,6 +34,10 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+# tests/ee exists, which would make ruff treat the Earth Engine library as first-party.
+known-third-party = ["ee"]
 
 [tool.mypy]
 python_version = "3.12"
