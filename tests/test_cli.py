@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -86,3 +87,58 @@ def test_features_stops_with_the_next_step_when_inputs_are_missing(
     result = runner.invoke(app, ["features"])
     assert result.exit_code == 2
     assert "features stopped" in result.output
+
+
+def _write_building_run(path: Path, counts: list[float], volumes: list[float]) -> None:
+    lines = ["ward_id,building_count,building_volume_m3"]
+    lines += [
+        f"1010100{i},{c},{v}" for i, (c, v) in enumerate(zip(counts, volumes, strict=True), 1)
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+@pytest.fixture
+def ee_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    ee = tmp_path / "data" / "interim" / "ee"
+    ee.mkdir(parents=True)
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(config, "EE_DIR", ee)
+    return ee
+
+
+def test_check_scale_needs_both_runs_first(ee_dir: Path) -> None:
+    _write_building_run(ee_dir / "buildings_2016_WC.csv", [100.0], [5000.0])
+    result = runner.invoke(app, ["ee", "check-scale"])
+    assert result.exit_code == 2
+    assert "buildings_2016_WC_s16.csv" in result.output
+
+
+def test_check_scale_writes_a_passing_report(ee_dir: Path) -> None:
+    _write_building_run(ee_dir / "buildings_2016_WC.csv", [100.0, 200.0], [5000.0, 8000.0])
+    _write_building_run(ee_dir / "buildings_2016_WC_s16.csv", [100.0, 200.1], [5000.0, 8000.0])
+    result = runner.invoke(app, ["ee", "check-scale"])
+    assert result.exit_code == 0, result.output
+    report = json.loads((ee_dir / "scale-check-2016_WC_s16.json").read_text(encoding="utf-8"))
+    assert report["passes"] is True
+    assert report["wards"] == 2
+    assert "data/interim/ee/scale-check-2016_WC_s16.json" in result.output
+
+
+def test_check_scale_reports_a_failing_ward(ee_dir: Path) -> None:
+    _write_building_run(ee_dir / "buildings_2016_WC.csv", [100.0, 200.0], [5000.0, 8000.0])
+    _write_building_run(ee_dir / "buildings_2016_WC_s16.csv", [100.0, 200.0], [5000.0, 8200.0])
+    result = runner.invoke(app, ["ee", "check-scale"])
+    assert result.exit_code == 0, result.output
+    report = json.loads((ee_dir / "scale-check-2016_WC_s16.json").read_text(encoding="utf-8"))
+    assert report["passes"] is False
+    assert report["building_volume_m3"]["max_ward"] == "10101002"
+    assert report["building_count"]["passes"] is True
+
+
+def test_check_scale_stops_when_the_runs_cover_different_wards(ee_dir: Path) -> None:
+    _write_building_run(ee_dir / "buildings_2016_WC.csv", [100.0, 200.0], [5000.0, 8000.0])
+    _write_building_run(ee_dir / "buildings_2016_WC_s16.csv", [100.0], [5000.0])
+    result = runner.invoke(app, ["ee", "check-scale"])
+    assert result.exit_code == 1
+    assert "different wards" in result.output
+    assert not (ee_dir / "scale-check-2016_WC_s16.json").exists()
