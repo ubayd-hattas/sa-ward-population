@@ -480,3 +480,34 @@ def test_live_client_path_reproduces_the_csv(key: str) -> None:
     for f in GROUPS[key].features:
         a, b = got[f.name].item(), want[f.name].item()
         assert (a is None and b is None) or a == pytest.approx(b, rel=1e-6, abs=1e-9), f.name
+
+
+def test_scale_check_applies_both_f9_marks() -> None:
+    from wardpop.ee.growth import scale_check
+
+    ids = [f"1010100{i}" for i in range(5)]
+    stored = pl.DataFrame(
+        {"ward_id": ids, "building_count": [100.0] * 5, "building_volume_m3": [1000.0] * 5}
+    )
+    close = stored.with_columns(pl.col("building_count") * 1.0005)  # 0.05% everywhere
+    assert scale_check(stored, close)["passes"] is True
+    # Median fine, one ward 2% off: fails the per-ward mark.
+    one_off = stored.with_columns(
+        pl.when(pl.col("ward_id") == ids[0])
+        .then(1020.0)
+        .otherwise(1000.0)
+        .alias("building_volume_m3")
+    )
+    out = scale_check(stored, one_off)
+    assert out["passes"] is False
+    assert out["building_volume_m3"]["max_ward"] == ids[0]  # type: ignore[index]
+    # Every ward 0.2% off: within 1% but fails the median mark.
+    drift = stored.with_columns(pl.col("building_count") * 1.002)
+    assert scale_check(stored, drift)["passes"] is False
+    # A ward empty at 8 m must stay empty.
+    empty = stored.with_columns(pl.lit(0.0).alias("building_count"))
+    assert scale_check(empty, empty)["passes"] is True
+    assert (
+        scale_check(empty, empty.with_columns(pl.lit(1.0).alias("building_count")))["passes"]
+        is False
+    )

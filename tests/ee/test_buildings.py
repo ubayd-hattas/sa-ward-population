@@ -286,3 +286,15 @@ def test_budget_guard_stops_before_any_export(
             fake, wards, "WC", chunks, PARAMS, tmp_path / "ee", log, echo=quiet, sleep=nosleep
         )
     assert len(fake.started) == started  # no building export was started
+
+
+def test_a_run_at_another_scale_never_overwrites_the_stored_file(tmp_path: Path) -> None:
+    from wardpop.ee.buildings import output_paths
+
+    stored, _ = output_paths("WC", BuildingParams(year=2016), tmp_path)
+    check, check_meta = output_paths("WC", BuildingParams(year=2016, scale_m=16.0), tmp_path)
+    assert stored.name == "buildings_2016_WC.csv"
+    assert (check.name, check_meta.name) == (
+        "buildings_2016_WC_s16.csv",
+        "buildings_2016_WC_s16.meta.json",
+    )

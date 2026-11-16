@@ -328,6 +328,41 @@ def ee_group(
         typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
 
 
+@ee_app.command("check-scale")
+def ee_check_scale(
+    province: Annotated[str, typer.Option(help="Province code, for example WC.")] = "WC",
+    year: Annotated[int, typer.Option(help="Year of both runs.")] = 2016,
+    scale: Annotated[float, typer.Option(help="The coarser scale run, in metres.")] = 16.0,
+) -> None:
+    """Compare a coarser-scale building run with the stored 8 m one against the F9 marks."""
+    import json
+
+    import polars as pl
+
+    from wardpop.ee.buildings import BuildingParams, output_paths
+    from wardpop.ee.growth import GrowthError, scale_check
+
+    stored, _ = output_paths(province, BuildingParams(year=year), config.EE_DIR)
+    coarse, _ = output_paths(province, BuildingParams(year=year, scale_m=scale), config.EE_DIR)
+    for path in (stored, coarse):
+        if not path.is_file():
+            typer.echo(f"Missing {path.name}: run the extract at that scale first.", err=True)
+            raise typer.Exit(code=2)
+
+    def read(name: str) -> pl.DataFrame:
+        return pl.read_csv(config.EE_DIR / name, schema_overrides={"ward_id": pl.String})
+
+    try:
+        result = scale_check(read(stored.name), read(coarse.name))
+    except GrowthError as err:
+        typer.echo(_ascii(f"scale check stopped: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+    out = config.EE_DIR / f"scale-check-{year}_{province}_s{scale:g}.json"
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    typer.echo(json.dumps(result, indent=2))
+    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
+
+
 @ee_app.command("local-features")
 def ee_local_features(
     province: Annotated[str, typer.Option(help="Province code, for example WC.")],

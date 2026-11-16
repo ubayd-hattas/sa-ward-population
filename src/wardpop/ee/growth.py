@@ -8,6 +8,8 @@ may differ (decision F9). Both runs must be on the same ward vintage as the outp
 """
 
 import json
+import math
+import statistics
 from pathlib import Path
 
 import pandera.errors
@@ -131,3 +133,52 @@ def growth(
     except (pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
         raise GrowthError(f"growth table failed its schema: {err}") from err
     return out
+
+
+# Decision F9: the national 2016 run may read count and volume at 16 m if, on the Western Cape,
+# the 16 m values differ from the stored 8 m values by a median of at most 0.1% and by at most 1%
+# in every ward. Differences are absolute and relative to the 8 m value. Fixed at review R1.
+SCALE_CHECK_COLUMNS = ("building_count", "building_volume_m3")
+SCALE_CHECK_MEDIAN_MAX = 0.001
+SCALE_CHECK_WARD_MAX = 0.01
+
+
+def _relative_diff(ref: float, other: float) -> float:
+    """|other - ref| / ref; a ward with 0 at 8 m passes only if it is 0 at the coarse scale too."""
+    if ref > 0:
+        return abs(other - ref) / ref
+    return 0.0 if other == 0 else math.inf
+
+
+def scale_check(stored: pl.DataFrame, coarse: pl.DataFrame) -> dict[str, object]:
+    """Compare a coarser-scale run with the stored 8 m extract against the F9 marks."""
+    if set(stored["ward_id"]) != set(coarse["ward_id"]) or stored.height != coarse.height:
+        raise GrowthError("the two runs cover different wards")
+    both = stored.select("ward_id", *SCALE_CHECK_COLUMNS).join(
+        coarse.select("ward_id", *SCALE_CHECK_COLUMNS),
+        on="ward_id",
+        suffix="_coarse",
+        validate="1:1",
+    )
+    ward_ids = both["ward_id"].to_list()
+    result: dict[str, object] = {"wards": both.height}
+    passed = True
+    for column in SCALE_CHECK_COLUMNS:
+        ref = both[column].to_list()
+        other = both[f"{column}_coarse"].to_list()
+        diffs = [_relative_diff(r, o) for r, o in zip(ref, other, strict=True)]
+        worst = max(range(len(diffs)), key=lambda i: diffs[i])
+        median = statistics.median(diffs)
+        ok = median <= SCALE_CHECK_MEDIAN_MAX and diffs[worst] <= SCALE_CHECK_WARD_MAX
+        passed = passed and ok
+        total = sum(ref)
+        result[column] = {
+            "median_abs_diff": median,
+            "max_abs_diff": diffs[worst],
+            "max_ward": ward_ids[worst],
+            "wards_over_1pct": sum(d > SCALE_CHECK_WARD_MAX for d in diffs),
+            "total_diff": sum(other) / total - 1 if total > 0 else None,
+            "passes": ok,
+        }
+    result["passes"] = passed
+    return result

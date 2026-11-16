@@ -256,8 +256,15 @@ def eecu_projection_lines(outcomes: list[ExportOutcome], area_km2: float) -> lis
     ]
 
 
+# The scale every stored extract uses. A run at another scale (the F9 16 m check) gets the scale
+# in its file name, so it can never overwrite the stored file.
+STANDARD_SCALE_M = 8.0
+
+
 def output_paths(province: str, params: BuildingParams, out_dir: Path) -> tuple[Path, Path]:
     stem = f"buildings_{params.year}_{province}"
+    if params.scale_m != STANDARD_SCALE_M:
+        stem += f"_s{params.scale_m:g}"
     return out_dir / f"{stem}.csv", out_dir / f"{stem}.meta.json"
 
 
