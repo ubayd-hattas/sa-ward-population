@@ -2,8 +2,10 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from typer.testing import CliRunner
 
 from wardpop import config
+from wardpop.cli import app
 from wardpop.schemas import PROVINCES
 from wardpop.validation.folds import (
     FoldsError,
@@ -202,3 +204,59 @@ def test_stored_folds_meet_the_decisions() -> None:
     assert folds["district_code"].n_unique() == 52
     assert folds.drop_nulls("pilot_wc").height == 406
     assert folds["pilot_wc"].drop_nulls().n_unique() == 6
+
+
+def test_wrong_group_count_is_refused_before_anything_is_written(
+    wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    path = tmp_path / "folds.parquet"
+    with pytest.raises(FoldsError, match="51 district groups"):
+        write_folds(wards.filter(pl.col("district_code") != "DC10"), path, seed=7)
+    assert not path.exists()
+
+
+def test_check_folds_ties_the_pilot_to_the_western_cape(folds: pl.DataFrame) -> None:
+    moved = folds.with_columns(
+        pl.when(pl.col("district_code") == "DC0")
+        .then(None)
+        .when(pl.col("district_code") == "DC6")
+        .then(pl.lit(0, dtype=pl.Int8))
+        .otherwise(pl.col("pilot_wc"))
+        .cast(pl.Int8)
+        .alias("pilot_wc")
+    )
+    with pytest.raises(FoldsError, match="pilot province"):
+        check_folds(moved)
+
+
+def _cli_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, wards: pl.DataFrame) -> Path:
+    interim = tmp_path / "data" / "interim"
+    interim.mkdir(parents=True)
+    wards.write_parquet(interim / "wards_2020.parquet")
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(config, "INTERIM_DIR", interim)
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "data" / "processed")
+    return tmp_path / "data" / "processed" / "folds.parquet"
+
+
+def test_cli_writes_then_leaves_the_folds_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, wards: pl.DataFrame
+) -> None:
+    path = _cli_env(monkeypatch, tmp_path, wards)
+    first = CliRunner().invoke(app, ["folds"])
+    assert first.exit_code == 0, first.output
+    assert "Wrote data/processed/folds.parquet" in first.output
+    assert fold_hashes(path).content_sha256 in first.output
+    second = CliRunner().invoke(app, ["folds"])
+    assert second.exit_code == 0
+    assert "Unchanged" in second.output
+
+
+def test_cli_refuses_a_ward_table_with_the_wrong_group_count(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, wards: pl.DataFrame
+) -> None:
+    path = _cli_env(monkeypatch, tmp_path, wards.filter(pl.col("district_code") != "DC10"))
+    result = CliRunner().invoke(app, ["folds"])
+    assert result.exit_code == 2
+    assert "51 district groups" in result.output
+    assert not path.exists()

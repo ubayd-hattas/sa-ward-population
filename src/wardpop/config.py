@@ -122,8 +122,9 @@ FOLD_SEED = 2022
 #
 # - objective "regression_l1": the median of log density, which turns back into people
 #   without the log bias (decision M1).
-# - at most 8 leaves, depth 3, at least 20 wards per leaf: at 189 rows that still allows
-#   a full tree, and no leaf rests on a handful of wards.
+# - at most 8 leaves, depth 3, at least 20 wards per leaf: no leaf rests on a handful of
+#   wards. At 189 rows with 80% bagging a tree sees about 151 rows, so it can grow at most 7
+#   leaves there; that is accepted, not a reason to loosen the leaf size.
 # - learning rate 0.05 over a fixed 300 rounds, no early stopping (stopping on a held-out
 #   score would be tuning).
 # - 80% of rows and 80% of features per tree, L2 penalty 1: more regularisation.

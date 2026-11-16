@@ -25,6 +25,9 @@ from wardpop import config, schemas
 DISTRICT_FOLDS = 5
 RANDOM_FOLDS = 5
 PILOT_PROVINCE = "WC"
+PILOT_PROVINCE_CODE = "1"
+PILOT_GROUPS = 6
+EXPECTED_DISTRICT_GROUPS = 52  # 44 districts and 8 metros (method.md section 4)
 SCHEME_COLUMNS = ("district_5fold", "province_lopo", "random_5fold", "pilot_wc")
 INPUT_COLUMNS = ("ward_id", "boundary_year", "district_code", "province_code", "province")
 BALANCE_MAX_RATIO = 2.0  # review checklist B2: largest district fold at most twice the smallest
@@ -124,9 +127,21 @@ def check_folds(folds: pl.DataFrame) -> None:
         raise FoldsError(f"district_5fold has {sizes.len()} folds, expected {DISTRICT_FOLDS}")
     if sizes.max() > BALANCE_MAX_RATIO * sizes.min():  # type: ignore[operator]
         raise FoldsError(f"district folds unbalanced: sizes {sorted(sizes.to_list())}")
-    pilot = folds.filter(pl.col("pilot_wc").is_not_null())
-    if pilot["pilot_wc"].n_unique() != pilot["district_code"].n_unique():
-        raise FoldsError("pilot_wc does not give each pilot group its own fold")
+    groups = folds["district_code"].n_unique()
+    if groups != EXPECTED_DISTRICT_GROUPS:
+        raise FoldsError(f"{groups} district groups, expected {EXPECTED_DISTRICT_GROUPS}")
+    in_pilot = pl.col("province_code") == PILOT_PROVINCE_CODE
+    misplaced = folds.filter(in_pilot != pl.col("pilot_wc").is_not_null()).height
+    if misplaced:
+        raise FoldsError(
+            f"pilot_wc is set outside, or empty inside, the pilot province ({misplaced} wards)"
+        )
+    pilot = folds.filter(in_pilot)
+    if (
+        pilot["pilot_wc"].n_unique() != PILOT_GROUPS
+        or pilot["district_code"].n_unique() != PILOT_GROUPS
+    ):
+        raise FoldsError(f"pilot_wc must give each of the {PILOT_GROUPS} pilot groups its own fold")
 
 
 # Hashes ------------------------------------------------------------------------------------

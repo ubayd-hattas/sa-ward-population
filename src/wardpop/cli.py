@@ -35,7 +35,6 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-EXPECTED_DISTRICT_GROUPS = 52  # 44 districts and 8 metros (method.md section 4)
 IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features", "folds"})
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
@@ -623,13 +622,6 @@ def folds(
     except FoldsError as err:
         typer.echo(_ascii(f"folds stopped: {err}"), err=True)
         raise typer.Exit(code=2) from None
-    if table["district_code"].n_unique() != EXPECTED_DISTRICT_GROUPS:
-        typer.echo(
-            f"folds: {table['district_code'].n_unique()} district groups, expected "
-            f"{EXPECTED_DISTRICT_GROUPS} (method.md section 4)",
-            err=True,
-        )
-        raise typer.Exit(code=1)
     state = "Wrote" if written else "Unchanged"
     typer.echo(f"{state} {path.relative_to(config.REPO_ROOT).as_posix()} ({table.height} wards)")
     for scheme in SCHEME_COLUMNS:
