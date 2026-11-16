@@ -22,11 +22,15 @@ import polars as pl
 import shapely
 
 from wardpop import config
-from wardpop.ee.buildings import METHOD_VERSION, BuildingParams, utm_crs
+from wardpop.ee.buildings import BuildingParams, utm_crs
 from wardpop.ee.tasks import ExportOutcome, ExportSpec, TaskClient, run_exports, short_hash
 
 # 16 m since the pilot amendment in docs/notes/crosswalk-test.md (8 m cost four times more).
 COUNT_PARAMS = BuildingParams(year=2016, scale_m=16.0)
+# The buildings method version whose `building_count` and `valid_area_m2` the atom counts use.
+# Pinned here, not read from `wardpop.ee.buildings`: version 3 only added bands, so the cached
+# atom counts stay valid and keep their asset names. Change it only if those two bands change.
+ATOM_COUNT_METHOD_VERSION = "2"
 # Projection for the budget guard before the first batch: the 16 m Cape Town pilot rate.
 PILOT_EECU_PER_KM2 = 0.094
 CHUNK_BYTES = 3_000_000
@@ -98,7 +102,7 @@ def chunk_atoms(
         minx, miny, maxx, maxy = shapely.total_bounds(geoms[members])
         crs = utm_crs((minx + maxx) / 2, (miny + maxy) / 2)
         digest = short_hash(
-            METHOD_VERSION,
+            ATOM_COUNT_METHOD_VERSION,
             config.BUILDINGS_TEMPORAL_ID,
             COUNT_PARAMS.key(),
             crs,

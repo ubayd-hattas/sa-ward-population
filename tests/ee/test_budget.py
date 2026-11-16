@@ -3,7 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from wardpop.ee.budget import BudgetError, check_budget, month_eecu_hours
+from wardpop.ee.budget import (
+    GUARD_HOURS,
+    MONTHLY_CAP_HOURS,
+    BudgetError,
+    check_budget,
+    month_eecu_hours,
+)
 
 NOW = datetime(2026, 11, 20, tzinfo=UTC)
 
@@ -33,7 +39,12 @@ def test_missing_log_is_zero(tmp_path: Path) -> None:
 
 
 def test_guard_stops_before_the_cap(tmp_path: Path) -> None:
-    log = write_log(tmp_path / "log.csv", [("2026-11-02T00:00:00+00:00", str(110 * 3600))])
-    assert check_budget(log, 9.0, now=NOW) == pytest.approx(110.0)
-    with pytest.raises(BudgetError, match="pass the 120 h cap"):
+    log = write_log(tmp_path / "log.csv", [("2026-11-02T00:00:00+00:00", str(100 * 3600))])
+    assert check_budget(log, 9.0, now=NOW) == pytest.approx(100.0)
+    with pytest.raises(BudgetError, match="pass the 110 h guard"):
         check_budget(log, 11.0, now=NOW)
+
+
+def test_guard_holds_ten_hours_below_the_cap() -> None:
+    # Decision C2: the log counts batch tasks only, so 10 h of the cap stay for unlogged use.
+    assert GUARD_HOURS == MONTHLY_CAP_HOURS - 10 == 110.0

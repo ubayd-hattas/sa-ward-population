@@ -6,6 +6,10 @@ across reduction scales, and raster built area at several presence thresholds is
 the V3 footprint area. The wards are picked by fixed rules from the extract, so the choice can
 be repeated.
 
+T1.9 adds `run_band_scale_check`: every column of the version 3 extract at each scale, on the
+five T1.3 wards plus three wards named in review R1, through the extract's own image and
+reducer. It does not repeat the V3 polygon or threshold work.
+
 The pure logic here is tested with fakes; the Earth Engine calls live in `wardpop.ee.client`.
 """
 
@@ -194,6 +198,82 @@ def run_buildings_check(
         "best_threshold_8m": best_threshold(fit),
         "hand_count_boxes": boxes,
     }
+
+
+class BandClient(Protocol):
+    def band_sums(
+        self, geometry: dict[str, Any], crs: str, scale_m: float
+    ) -> dict[str, float | None]:
+        """Every extract column (sums and height_p90_m) over one ward at one scale."""
+
+
+# T1.9 scale check (decision F4): the five T1.3 wards plus the three with the highest ratio of
+# unmasked volume to GHSL volume in R1 Finding 2. Fixed by ID so the check repeats exactly.
+BAND_CHECK_WARDS: tuple[PickedWard, ...] = (
+    PickedWard("19100087", "densest", "T1.3"),
+    PickedWard("19100115", "tallest", "T1.3"),
+    PickedWard("19100045", "suburban", "T1.3"),
+    PickedWard("10104009", "small town", "T1.3"),
+    PickedWard("10501002", "sparsest", "T1.3"),
+    PickedWard("10502004", "high volume ratio", "R1 Finding 2, ratio 4.26"),
+    PickedWard("10102006", "high volume ratio", "R1 Finding 2, ratio 3.82"),
+    PickedWard("10405011", "high volume ratio", "R1 Finding 2, ratio 3.75"),
+)
+BAND_CHECK_LARGE_WARD_KM2 = 500.0  # above this, 8 and 16 m only (interactive time limits)
+# Linear in the band like count and volume, so held to the same 1% mark, fixed before the run.
+SCALE_STABLE_BANDS: tuple[str, ...] = ("building_count", "building_volume_m3", "presence_area_m2")
+# Thresholded at 0.5 on averaged presence, so expected to move with scale like built area.
+# Their spreads are recorded, not judged: they are 8 m quantities.
+THRESHOLDED_BANDS: tuple[str, ...] = ("built_area_m2", "building_volume_built_m3", "height_p90_m")
+
+
+def outside_built_share(volume: float | None, built_volume: float | None) -> float | None:
+    """Share of unmasked volume that lies outside built pixels; empty where volume is 0."""
+    if volume is None or built_volume is None or volume <= 0:
+        return None
+    return 1 - built_volume / volume
+
+
+def run_band_scale_check(
+    client: BandClient, wards: pl.DataFrame, crs_for: Callable[[Any], str]
+) -> dict[str, Any]:
+    """Every extract column at each scale on the T1.9 check wards, with spreads per band."""
+    import shapely
+
+    results: list[dict[str, Any]] = []
+    for pick in BAND_CHECK_WARDS:
+        row = wards.filter(pl.col("ward_id") == pick.ward_id).row(0, named=True)
+        geom = shapely.from_wkb(row["geometry"])
+        crs = crs_for(geom)
+        large = row["area_km2"] > BAND_CHECK_LARGE_WARD_KM2
+        scales = [s for s in SCALES_M if not large or s >= 8]
+        sums = {s: client.band_sums(shapely.geometry.mapping(geom), crs, s) for s in scales}
+        spreads: dict[str, float | None] = {}
+        for band in (*SCALE_STABLE_BANDS, *THRESHOLDED_BANDS):
+            values = {s: v[band] for s, v in sums.items()}
+            known = {s: v for s, v in values.items() if v is not None}
+            spreads[band] = _finite(relative_spread(known)) if len(known) == len(values) else None
+        at_8 = sums[8.0]
+        results.append(
+            {
+                "ward_id": pick.ward_id,
+                "kind": pick.kind,
+                "rule": pick.rule,
+                "area_km2": row["area_km2"],
+                "crs": crs,
+                "values": {f"{s:g}": v for s, v in sums.items()},
+                "spread": spreads,
+                "stable_within_tolerance": {b: _within(spreads[b]) for b in SCALE_STABLE_BANDS},
+                "outside_built_share_8m": outside_built_share(
+                    at_8["building_volume_m3"], at_8["building_volume_built_m3"]
+                ),
+            }
+        )
+    return {"tolerance": SCALE_TOLERANCE, "wards": results}
+
+
+def _within(spread: float | None) -> bool:
+    return spread is not None and spread <= SCALE_TOLERANCE
 
 
 def _finite(x: float) -> float | None:

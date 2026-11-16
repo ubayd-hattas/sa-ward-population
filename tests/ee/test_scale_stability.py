@@ -15,11 +15,14 @@ import pytest
 import shapely
 
 from wardpop.ee.checks import (
+    BAND_CHECK_WARDS,
     SCALE_TOLERANCE,
     THRESHOLDS,
     best_threshold,
+    outside_built_share,
     pick_wards,
     relative_spread,
+    run_band_scale_check,
     run_buildings_check,
     threshold_fit,
 )
@@ -153,6 +156,65 @@ def test_run_states_crs_and_scale_and_skips_fine_scales_for_large_wards() -> Non
     assert result["best_threshold_8m"] == 0.6
     assert set(result["threshold_fit_8m"]) == {f"{t:g}" for t in THRESHOLDS}
     assert len(result["hand_count_boxes"]) == 2
+
+
+def band_wards() -> pl.DataFrame:
+    """The eight T1.9 check wards: four small, four over 500 km2, like the real ones."""
+    areas = [1.0, 12.3, 6.3, 2.3, 8_569.8, 776.2, 4_302.8, 1_109.2]
+    geoms = [shapely.box(18.40 + i, -33.95, 18.41 + i, -33.94) for i in range(len(areas))]
+    return pl.DataFrame(
+        {
+            "ward_id": [w.ward_id for w in BAND_CHECK_WARDS],
+            "area_km2": areas,
+            "geometry": pl.Series([shapely.to_wkb(g) for g in geoms], dtype=pl.Binary),
+        }
+    )
+
+
+class FakeBandClient:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, float]] = []
+
+    def band_sums(
+        self, geometry: dict[str, Any], crs: str, scale_m: float
+    ) -> dict[str, float | None]:
+        self.calls.append((crs, scale_m))
+        return {
+            "building_count": 1000.0,
+            "built_area_m2": 400.0 / scale_m,  # thresholded: shrinks as pixels grow
+            "building_volume_m3": 5000.0,
+            "building_volume_built_m3": 4000.0 if scale_m < 16 else 3000.0,
+            "presence_area_m2": 600.0 * (1 + scale_m / 400),  # 16 m: 1.04 against 1.005 at 2 m
+            "valid_area_m2": 1e6,
+            "height_p90_m": None if scale_m == 16 else 9.0,  # no built pixel left at 16 m
+        }
+
+
+def test_band_check_reads_every_ward_at_explicit_scales() -> None:
+    client = FakeBandClient()
+    result = run_band_scale_check(client, band_wards(), crs_for=lambda _: "EPSG:32734")
+    assert all(crs == "EPSG:32734" for crs, _ in client.calls)
+    by_id = {w["ward_id"]: w for w in result["wards"]}
+    assert len(by_id) == 8
+    assert sorted(by_id["19100115"]["values"], key=float) == ["2", "4", "8", "16"]
+    for large in ("10501002", "10502004", "10102006", "10405011"):
+        assert sorted(by_id[large]["values"], key=float) == ["8", "16"]
+    small = by_id["19100087"]
+    assert small["spread"]["building_count"] == 0.0
+    assert small["spread"]["presence_area_m2"] == pytest.approx(0.035 / 1.005)
+    assert small["stable_within_tolerance"] == {
+        "building_count": True,
+        "building_volume_m3": True,
+        "presence_area_m2": False,
+    }
+    assert small["spread"]["height_p90_m"] is None  # empty at one scale: no spread
+    assert small["outside_built_share_8m"] == pytest.approx(0.2)
+
+
+def test_outside_built_share() -> None:
+    assert outside_built_share(100.0, 25.0) == pytest.approx(0.75)
+    assert outside_built_share(0.0, 0.0) is None
+    assert outside_built_share(None, 1.0) is None
 
 
 @pytest.mark.skipif(

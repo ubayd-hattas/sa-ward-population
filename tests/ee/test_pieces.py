@@ -113,3 +113,14 @@ def test_row_point_handles_zero_area_atoms() -> None:
     flat = {"type": "Polygon", "coordinates": [[[18.4, -33.9], [18.5, -33.9], [18.4, -33.9]]]}
     x, y = row_point(flat)  # zero area: the case that broke Earth Engine's centroid
     assert (x, y) == pytest.approx((18.4, -33.9), abs=0.11)
+
+
+def test_atom_digests_do_not_follow_the_buildings_method_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Buildings version 3 only added bands, so cached atom counts keep their asset names."""
+    import wardpop.ee.buildings as buildings
+
+    monkeypatch.setattr(buildings, "METHOD_VERSION", "test-only")
+    digests = [c.digest for c in chunk_atoms(atoms_frame(7), max_features=3)]
+    assert digests == ["8bf1e1d2", "3dfe4460", "08962168"]  # as made under method version 2

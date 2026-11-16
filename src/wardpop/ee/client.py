@@ -73,9 +73,13 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
     (T1.3, docs/notes/buildings-check.md). The threshold 0.5 was chosen at 8 m.
 
     Bands: building_count, built_area_m2 (presence at or above the threshold),
-    building_volume_m3 (modelled building height times area, no threshold), valid_area_m2
-    (pixels where all three bands have data), and height_built (height of built pixels, for
-    the percentile).
+    building_volume_m3 (modelled building height times area, no threshold),
+    building_volume_built_m3 (height times area over built pixels only), presence_area_m2
+    (presence times area, no threshold), valid_area_m2 (pixels where all three bands have
+    data), and height_built (height of built pixels, for the percentile).
+
+    The height band is not zero outside buildings, so unmasked volume also sums height over
+    open ground. Built volume keeps only the pixels counted in built area (decision F4).
     """
     start, end = _year_filter(params.year)
     native = ee.Projection(crs).atScale(BUILDINGS_NATIVE_SCALE_M)
@@ -90,6 +94,10 @@ def building_image(params: BuildingParams, crs: str) -> ee.Image:
         count.divide(BUILDINGS_NATIVE_SCALE_M**2).rename("building_count"),
         built.rename("built_area_m2"),
         height.rename("building_volume_m3"),
+        # Masked where height or presence has no data; unmask(0) below makes that 0, as for
+        # the other sums, and valid_area_m2 shows the gap.
+        height.multiply(built).rename("building_volume_built_m3"),
+        presence.rename("presence_area_m2"),
         # Valid only where all three bands have data, so a gap in count or height shows up as
         # missing coverage instead of passing as zero buildings.
         count.mask().min(height.mask()).min(presence.mask()).gt(0).rename("valid_area_m2"),
@@ -105,6 +113,8 @@ REDUCER_OUTPUTS: dict[str, str] = {
     "building_count": "building_count_sum",
     "built_area_m2": "built_area_m2_sum",
     "building_volume_m3": "building_volume_m3_sum",
+    "building_volume_built_m3": "building_volume_built_m3_sum",
+    "presence_area_m2": "presence_area_m2_sum",
     "valid_area_m2": "valid_area_m2_sum",
     "height_p90_m": "height_built_p90",
 }
@@ -364,6 +374,25 @@ class RealEeClient:
             tileScale=4,
         )
         return {str(k): float(v) for k, v in result.getInfo().items()}
+
+    def band_sums(
+        self, geometry: dict[str, Any], crs: str, scale_m: float, year: int = 2022
+    ) -> dict[str, float | None]:
+        """Every extract column over one ward, with the extract's own image and reducer."""
+        params = BuildingParams(year=year, scale_m=scale_m)
+        result = building_image(params, crs).reduceRegion(
+            reducer=ee.Reducer.sum().combine(ee.Reducer.percentile([90]), sharedInputs=True),
+            geometry=ee.Geometry(geometry, "EPSG:4326", False),
+            crs=crs,
+            scale=scale_m,
+            maxPixels=10**11,
+            tileScale=4,
+        )
+        info: dict[str, Any] = result.getInfo() or {}
+        return {
+            name: None if info.get(source) is None else float(info[source])
+            for name, source in REDUCER_OUTPUTS.items()
+        }
 
     def v3_summary(self, geometry: dict[str, Any], cuts: Sequence[float]) -> dict[str, float]:
         """Count and footprint area of V3 polygons whose centre point lies in the ward."""

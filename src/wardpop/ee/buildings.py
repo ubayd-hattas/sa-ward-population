@@ -9,12 +9,16 @@ How the numbers are made (the image itself is built in `wardpop.ee.client`):
 
 - The tiles of the year are mosaicked in one UTM projection, the zone of the batch's centre.
 - The image is evaluated at `scale_m`, so Earth Engine reads the layer's stored coarser levels
-  (averages of the 0.5 m pixels). Count and volume are averages times pixel area and do not
-  depend on the scale; built area thresholds the averaged presence. See `building_image`.
+  (averages of the 0.5 m pixels). Count, volume and presence area are averages times pixel area
+  and should not depend on the scale; built area and built volume threshold the averaged
+  presence, so they are 8 m quantities. See `building_image`.
+- Version 3 (decision F4) added `building_volume_built_m3` and `presence_area_m2` and redefined
+  `height_mean_m` as built volume over built area (F5). The band list is frozen from version 3:
+  a band added after the national run would cost a second national run.
 - Reading every 0.5 m pixel instead cost 13.6 EECU-hours for Cape Town alone (measured on the
   first run), about 720 EECU-hours for the Western Cape: far beyond the monthly budget.
 
-Every reduction states `crs` and `scale`. The presence threshold is provisional: T1.3 decides it.
+Every reduction states `crs` and `scale`. The presence threshold 0.5 was chosen in T1.3 (F1).
 """
 
 import json
@@ -42,8 +46,19 @@ OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
 EECU_PER_KM2_GUESS = 0.2
 # Bump whenever `building_image`, the reducer or the exported properties change, so a
 # rerun cannot pick up a result made by older code.
-METHOD_VERSION = "2"  # 2: coarser stored levels, threshold-free volume
-SUM_COLUMNS = ("building_count", "built_area_m2", "building_volume_m3", "valid_area_m2")
+# 2: coarser stored levels, threshold-free volume. 3: adds built volume and presence area.
+METHOD_VERSION = "3"
+SUM_COLUMNS = (
+    "building_count",
+    "built_area_m2",
+    "building_volume_m3",
+    "building_volume_built_m3",
+    "presence_area_m2",
+    "valid_area_m2",
+)
+# Built volume sums the same heights as unmasked volume over a subset of the pixels, so it can
+# exceed it only by rounding in the sum.
+SUBSET_SLACK = 1e-9
 ROW_COLUMNS = ("ward_id", *SUM_COLUMNS, "height_p90_m")
 
 
@@ -54,7 +69,7 @@ class ExtractError(Exception):
 @dataclass(frozen=True)
 class BuildingParams:
     year: int = 2022
-    presence_threshold: float = 0.5  # provisional until T1.3
+    presence_threshold: float = 0.5  # decided in T1.3 (F1)
     scale_m: float = 8.0  # 0.31 EECU-s per km2 measured; 4 m cost 0.90 (see docs/ee-setup.md)
 
     def key(self) -> str:
@@ -159,6 +174,16 @@ def assemble(
     if nulls:
         raise ExtractError(f"{province}: empty values in {nulls}; no data must not become zero")
 
+    over = frame.filter(
+        pl.col("building_volume_built_m3")
+        > pl.col("building_volume_m3") * (1 + SUBSET_SLACK) + SUBSET_SLACK
+    )
+    if over.height:
+        raise ExtractError(
+            f"{province}: built volume exceeds unmasked volume in {over.height} wards, for "
+            f"example {over['ward_id'].to_list()[:5]}; the bands are mixed up"
+        )
+
     joined = frame.join(expected, on="ward_id", how="inner", validate="1:1").with_columns(
         (pl.col("valid_area_m2") / (pl.col("area_km2") * 1e6)).alias("coverage")
     )
@@ -175,7 +200,7 @@ def assemble(
         pl.lit(params.year, dtype=pl.Int16).alias("imagery_year"),
         *SUM_COLUMNS,
         pl.when(pl.col("built_area_m2") > 0)
-        .then(pl.col("building_volume_m3") / pl.col("built_area_m2"))
+        .then(pl.col("building_volume_built_m3") / pl.col("built_area_m2"))
         .otherwise(None)
         .alias("height_mean_m"),
         pl.when(pl.col("built_area_m2") > 0)
@@ -295,7 +320,8 @@ def extract_province(
         "source": config.BUILDINGS_TEMPORAL_ID,
         "method_version": METHOD_VERSION,
         "params": asdict(params),
-        "presence_threshold_status": "provisional, decided in T1.3",
+        "presence_threshold_status": "decided in T1.3 (decision F1)",
+        "columns": list(table.columns),
         "batches": [
             {
                 "district": b.district,
