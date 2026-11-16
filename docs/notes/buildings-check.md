@@ -128,3 +128,31 @@ anyway. It does not change the decision above.
 The five-ward check and the two boxes ran interactively (about two minutes per run). Interactive
 EECU is not reported per request, so it is not in the EECU log. The JSON output is a diagnostic
 file, not a pipeline table, so it has no pandera schema.
+
+# Version 3 band check (T1.9)
+
+Decisions F4 and F5. Version 3 of the buildings extract adds two bands to the same reduction:
+
+- `building_volume_built_m3`: modelled height times pixel area, summed over built pixels only
+  (presence averaged to 8 m at least 0.5). The masked partner of `building_volume_m3`.
+- `presence_area_m2`: presence confidence times pixel area, summed over the ward with no
+  threshold. A weighted area, not a footprint area.
+
+`height_mean_m` becomes built volume over built area, the mean height of built pixels. The band
+list is frozen from version 3.
+
+## Marks, written before the run
+
+`uv run wardpop ee check-bands` reads every extract column at 2, 4, 8 and 16 m on eight wards:
+the five T1.3 wards above, plus 10502004, 10102006 and 10405011 (the three highest ratios of
+unmasked volume to GHSL volume in R1 Finding 2). Wards over 500 km² run at 8 and 16 m only. It
+uses the extract's own image and reducer (`band_sums` in `wardpop.ee.client`).
+
+- `presence_area_m2` is an average times area, like count and volume, so it is held to the same
+  mark: at most 1% from the finest scale run, in every ward. If it fails, it is described as an
+  8 m quantity, like built area.
+- `building_volume_built_m3` and `height_p90_m` use the 0.5 threshold on averaged presence, so
+  they are expected to move with scale, as built area does. Their spreads are recorded, not
+  judged. They are 8 m quantities.
+- No mark is set for the share of unmasked volume outside built pixels. It is reported as
+  measured.

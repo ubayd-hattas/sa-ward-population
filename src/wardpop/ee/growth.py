@@ -1,9 +1,10 @@
 """Building growth 2016 to 2022 per ward, from two runs of the building extract.
 
-Only count and volume are used: T1.3 showed both are stable across reduction scales, while built
-area is not. The two runs must share every setting except the year (same method version,
-threshold and scale), or the difference would measure a method change, not growth. Both must be
-on the same ward vintage as the output (2020 wards).
+Only count and unmasked volume are used: T1.3 showed both are stable across reduction scales,
+while built area is not. The two runs must define those two columns the same way (same source,
+same scale, and a method version that reads them the same way), or the difference would measure
+a method change, not growth. Other bands and the presence threshold do not enter growth, so they
+may differ (decision F9). Both runs must be on the same ward vintage as the output (2020 wards).
 """
 
 import json
@@ -21,10 +22,12 @@ FEATURES = (
         "count_2016", "buildings", "Building count from the 2016 temporal layer (extract method)"
     ),
     Feature(
-        "volume_2016_m3", "m3", "Building volume from the 2016 temporal layer (extract method)"
+        "volume_2016_m3",
+        "m3",
+        "Unmasked building volume from the 2016 temporal layer (extract method)",
     ),
     Feature("count_change", "buildings", "Building count 2022 minus 2016"),
-    Feature("volume_change_m3", "m3", "Building volume 2022 minus 2016"),
+    Feature("volume_change_m3", "m3", "Unmasked building volume 2022 minus 2016"),
     Feature(
         "count_ratio",
         "ratio",
@@ -34,10 +37,19 @@ FEATURES = (
     Feature(
         "volume_ratio",
         "ratio",
-        "Building volume 2022 over 2016; empty where the 2016 volume is 0",
+        "Unmasked building volume 2022 over 2016; empty where the 2016 volume is 0",
         nullable=True,
     ),
 )
+
+
+# How each buildings method version defines `building_count` and `building_volume_m3`. Version 3
+# added bands and redefined the mean height but read these two exactly as version 2 did. A
+# version missing here is refused, so a future method change has to be entered on purpose.
+COUNT_VOLUME_DEFINITION: dict[str, str] = {
+    "2": "stored coarser levels, count and height times pixel area, no presence mask",
+    "3": "stored coarser levels, count and height times pixel area, no presence mask",
+}
 
 
 class GrowthError(ValueError):
@@ -45,14 +57,22 @@ class GrowthError(ValueError):
 
 
 def _settings(meta_path: Path, year: int) -> dict[str, object]:
+    """What decides the count and volume columns of one extract run."""
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     params = dict(meta["params"])
     if params.pop("year") != year:
         raise GrowthError(f"{meta_path.name} is not the {year} extract")
+    version = meta.get("method_version")
+    if version not in COUNT_VOLUME_DEFINITION:
+        raise GrowthError(
+            f"{meta_path.name} has method version {version!r}, which has no known count and "
+            "volume definition"
+        )
+    # Scale stays: the 16 m reading for 2016 waits for the T2.1a check (decision F9).
     return {
-        "params": params,
-        "method_version": meta.get("method_version"),
         "source": meta["source"],
+        "scale_m": params["scale_m"],
+        "count_volume": COUNT_VOLUME_DEFINITION[version],
     }
 
 
@@ -72,8 +92,8 @@ def growth(
     later: pl.DataFrame, earlier: pl.DataFrame, later_meta: Path, earlier_meta: Path
 ) -> pl.DataFrame:
     a, b = _settings(later_meta, LATER_YEAR), _settings(earlier_meta, EARLIER_YEAR)
-    if a != b or a["method_version"] is None:
-        raise GrowthError(f"extract settings differ or lack a method version: {a} against {b}")
+    if a != b:
+        raise GrowthError(f"count and volume settings differ: {a} against {b}")
     for table in (later, earlier):
         if "boundary_year" not in table.columns or set(table["boundary_year"]) != {BOUNDARY_YEAR}:
             raise GrowthError(f"both extracts must be on {BOUNDARY_YEAR} wards")

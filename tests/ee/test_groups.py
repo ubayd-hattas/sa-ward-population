@@ -256,10 +256,16 @@ def test_local_context(wards: pl.DataFrame) -> None:
         context.local_context(wards, too_big, "WC")  # built share above 1
 
 
-def write_meta(path: Path, year: int, version: str | None = "2", scale: float = 8.0) -> Path:
+def write_meta(
+    path: Path,
+    year: int,
+    version: str | None = "2",
+    scale: float = 8.0,
+    threshold: float = 0.5,
+) -> Path:
     meta: dict[str, Any] = {
         "source": "GOOGLE/Research/open-buildings-temporal/v1",
-        "params": {"year": year, "presence_threshold": 0.5, "scale_m": scale},
+        "params": {"year": year, "presence_threshold": threshold, "scale_m": scale},
         "batches": [],
     }
     if version is not None:
@@ -284,6 +290,8 @@ def test_growth_needs_matching_runs(tmp_path: Path) -> None:
         growth(later, earlier, a, write_meta(tmp_path / "c.json", 2016, scale=16.0))
     with pytest.raises(GrowthError, match="method version"):
         growth(later, earlier, write_meta(tmp_path / "d.json", 2022, version=None), b)
+    with pytest.raises(GrowthError, match="method version '1'"):
+        growth(later, earlier, write_meta(tmp_path / "e.json", 2022, version="1"), b)
     with pytest.raises(GrowthError, match="not the 2022 extract"):
         growth(later, earlier, b, a)  # metas swapped
     on_2016_wards = earlier.with_columns(pl.lit(2016).alias("boundary_year"))
@@ -291,6 +299,27 @@ def test_growth_needs_matching_runs(tmp_path: Path) -> None:
         growth(later, on_2016_wards, a, b)
     with pytest.raises(GrowthError, match="2020 wards"):
         growth(later, earlier.drop("boundary_year"), a, b)  # vintage unknown
+
+
+def test_growth_accepts_a_version_3_extract_against_the_stored_version_2(tmp_path: Path) -> None:
+    """Version 3 only added bands, so the 2016 Western Cape file (version 2) stays usable."""
+    later = pl.DataFrame(
+        {"ward_id": WC[:2], "building_count": [12.0, 5.0], "building_volume_m3": [60.0, 5.0]}
+    ).with_columns(pl.lit(2020, dtype=pl.Int16).alias("boundary_year"))
+    earlier = later.with_columns(pl.col("building_count") - 1)
+    v3 = write_meta(tmp_path / "v3.json", 2022, version="3")
+    v2 = write_meta(tmp_path / "v2.json", 2016, version="2")
+    assert growth(later, earlier, v3, v2)["count_change"].to_list() == [1.0, 1.0]
+    # The threshold changes neither count nor volume, so it does not block growth.
+    other_cut = write_meta(tmp_path / "t.json", 2016, version="2", threshold=0.6)
+    assert growth(later, earlier, v3, other_cut).height == 2
+
+
+def test_the_current_buildings_method_has_a_known_count_and_volume_definition() -> None:
+    from wardpop.ee.buildings import METHOD_VERSION
+    from wardpop.ee.growth import COUNT_VOLUME_DEFINITION
+
+    assert METHOD_VERSION in COUNT_VOLUME_DEFINITION
 
 
 def test_groups_and_batches_are_hashable(wards: pl.DataFrame) -> None:

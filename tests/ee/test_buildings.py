@@ -82,9 +82,12 @@ def test_extract_writes_one_checked_row_per_province_ward(
     assert empty["built_area_m2"].item() == 0.0
     assert empty["height_mean_m"].is_null().item()  # no buildings: no height, not zero
     full = table.filter(pl.col("ward_id") == "19100001")
-    assert full["height_mean_m"].item() == pytest.approx(6.0)  # volume / built area
+    # Built volume over built area (decision F5). Unmasked volume would give 6.0.
+    assert full["height_mean_m"].item() == pytest.approx(5.0)
     meta = json.loads((tmp_path / "ee" / "buildings_2022_WC.meta.json").read_text("utf-8"))
     assert meta["params"] == {"year": 2022, "presence_threshold": 0.5, "scale_m": 8.0}
+    assert meta["method_version"] == "3"
+    assert meta["columns"] == table.columns
     assert [b["crs"] for b in meta["batches"]] == ["EPSG:32734", "EPSG:32734"]
 
 
@@ -126,6 +129,8 @@ def good_rows(wards: pl.DataFrame) -> list[dict[str, object]]:
             "building_count": 10.0,
             "built_area_m2": 100.0,
             "building_volume_m3": 500.0,
+            "building_volume_built_m3": 400.0,
+            "presence_area_m2": 120.0,
             "valid_area_m2": areas[w] * 1e6,
             "height_p90_m": 7.0,
         }
@@ -158,9 +163,34 @@ def test_ward_without_layer_coverage_fails(wards: pl.DataFrame) -> None:
 
 def test_negative_value_fails_the_schema(wards: pl.DataFrame) -> None:
     rows = good_rows(wards)
-    rows[0]["building_volume_m3"] = -1.0
+    rows[0]["presence_area_m2"] = -1.0
     with pytest.raises(ExtractError, match="failed its schema"):
         assemble(rows, wards, "WC", PARAMS)
+
+
+def test_built_volume_above_unmasked_volume_fails(wards: pl.DataFrame) -> None:
+    rows = good_rows(wards)
+    rows[1]["building_volume_built_m3"] = 501.0  # a subset of the pixels cannot sum to more
+    with pytest.raises(ExtractError, match="bands are mixed up"):
+        assemble(rows, wards, "WC", PARAMS)
+
+
+def test_missing_new_band_fails_instead_of_becoming_zero(wards: pl.DataFrame) -> None:
+    rows = good_rows(wards)
+    rows[0].pop("presence_area_m2")
+    with pytest.raises(ExtractError, match="no data must not become zero"):
+        assemble(rows, wards, "WC", PARAMS)
+
+
+def test_every_buildings_column_is_registered_with_unit_and_definition() -> None:
+    from wardpop.ee.feature_groups import BUILDINGS_FEATURES
+
+    ids = {"ward_id", "boundary_year", "imagery_year"}
+    columns = [c for c in schemas.BUILDINGS.columns if c not in ids]
+    assert [f.name for f in BUILDINGS_FEATURES] == columns
+    assert all(f.unit and f.definition for f in BUILDINGS_FEATURES)
+    nullable = {f.name for f in BUILDINGS_FEATURES if f.nullable}
+    assert nullable == {c for c in columns if schemas.BUILDINGS.columns[c].nullable}
 
 
 def test_eecu_projection_scales_by_area(fake: FakeEe, wards: pl.DataFrame, tmp_path: Path) -> None:
@@ -250,7 +280,7 @@ def test_budget_guard_stops_before_any_export(
     started = len(fake.started)
     now = datetime.now(UTC).isoformat(timespec="seconds")
     with log.open("a", encoding="utf-8") as f:
-        f.write(f"{now},spent,spent,COMPLETED,{120 * 3600}\n")  # the month's cap is used up
+        f.write(f"{now},spent,spent,COMPLETED,{110 * 3600}\n")  # the month's guard is used up
     with pytest.raises(BudgetError):
         extract_province(
             fake, wards, "WC", chunks, PARAMS, tmp_path / "ee", log, echo=quiet, sleep=nosleep

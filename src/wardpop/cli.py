@@ -242,6 +242,40 @@ def ee_check_buildings() -> None:
     typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
 
 
+@ee_app.command("check-bands")
+def ee_check_bands() -> None:
+    """Every buildings column at 2 to 16 m on eight Western Cape wards (T1.9 scale check)."""
+    import json
+
+    import ee
+    import polars as pl
+    import shapely
+
+    from wardpop.ee.buildings import utm_crs
+    from wardpop.ee.checks import run_band_scale_check
+
+    wards = _ward_table().filter(pl.col("province") == "WC")
+    client = _ee_client("check-bands")
+
+    def crs_for(geom: shapely.Geometry) -> str:
+        point = shapely.point_on_surface(geom)
+        return utm_crs(shapely.get_x(point), shapely.get_y(point))
+
+    try:
+        result = run_band_scale_check(client, wards, crs_for)
+    except ee.EEException as err:
+        typer.echo(_ascii(client.scrub(f"check stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
+    out = config.EE_DIR / "buildings-band-check.json"
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    for ward in result["wards"]:
+        spreads = ", ".join(
+            f"{band} {'n/a' if v is None else f'{v:.2%}'}" for band, v in ward["spread"].items()
+        )
+        typer.echo(f"{ward['ward_id']} {ward['kind']}: {spreads}")
+    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
+
+
 @ee_app.command("group")
 def ee_group(
     group: Annotated[str, typer.Option(help="Feature group key, for example lights_2022.")],
