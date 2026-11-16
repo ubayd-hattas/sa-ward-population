@@ -49,7 +49,8 @@ the answer. Each group was tried at two scales on a Cape Town test box before th
 ## EECU
 
 EECU-seconds per km² from the Cape Town pilot (2,441 km²) and from the rest of the province
-(127,021 km², the Cape Town batch being skipped as already done). The national projection
+(127,021 km², the Cape Town batch being skipped as already done). Context version 2 ran all six
+batches (129,462 km²); its version 1 run cost 102 EECU-s and is in the log too. The national projection
 scales the full-run rate to all 4,468 wards (1,220,813 km²).
 
 | Group | Pilot (s per km²) | Full run (EECU-s) | Full run (s per km²) | National projection (EECU-h) |
@@ -57,10 +58,10 @@ scales the full-run rate to all 4,468 wards (1,220,813 km²).
 | `lights_2022` | 0.0014 | 95 | 0.00075 | 0.3 |
 | `ghsl_2020` | 0.0018 | 134 | 0.00105 | 0.4 |
 | `terrain_srtm` | 0.0123 | 1,282 | 0.0101 | 3.4 |
-| `context_dense_2022` | 0.0092 | 102 | 0.0008 | 0.3 |
+| `context_dense_2022` (version 2, all 6 batches) | 0.0092 | 114 | 0.0009 | 0.3 |
 | `landcover_2021` | 0.1168 | 12,665 | 0.0997 | 33.8 |
 | `v3_sizes` | about 0 reported | 0.08 | about 0 reported | unknown |
-| **Total** | | **14,278 (3.97 h)** | | **about 38 plus V3** |
+| **Total** | | **14,290 (3.97 h)** | | **about 38 plus V3** |
 
 The run log printed rates over the whole province (129,462 km²), which understates them by
 about 2% because the skipped Cape Town batch was counted in the area. This is fixed in the same
@@ -76,9 +77,9 @@ V3 tasks report almost no EECU (0.008 to 0.028 s per batch) yet ran for 5 to 90 
 do not know whether vector work is counted in `batch_eecu_usage_seconds`. Treat the V3 cost as
 unknown, not free.
 
-Month to date (batch tasks in `data/interim/ee/eecu-log.csv`, November): **62.0 EECU-hours**
-of the 120-hour cap set for this project. Interactive requests (checks, live tests) are not
-logged.
+Month to date (batch tasks in `data/interim/ee/eecu-log.csv`, November, including the context
+rerun): **62.04 EECU-hours** of the 120-hour cap set for this project. Interactive requests
+(checks, live tests) are not logged.
 
 ## What the run showed
 
