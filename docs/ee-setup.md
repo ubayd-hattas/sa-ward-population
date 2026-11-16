@@ -122,9 +122,24 @@ So the guard stops at 110 logged hours, 10 below our own cap of 120 (decision C2
 
 Monthly readings (task T0.9, Ubayd, on the first of each month):
 
-| Month | Log, batch (h) | Cloud Monitoring, batch (h) | Cloud Monitoring, online (h) | Read on |
-|---|---|---|---|---|
-| November 2026 | 70.23 on 16 Nov (after T2.1a) | not read yet | not read yet | |
+| Month | Log, batch (h) | Google's count, all use (h) | Read on |
+|---|---|---|---|
+| November 2026 | 70.23 on 16 Nov (after T2.1a) | 60.64 (218,294 of 540,000 EECU-seconds, 40.42%) | 16 Nov 2026 |
+
+The November reading came from Cloud Console, IAM & Admin, Quotas, row "Noncommercial
+EECU-seconds per month", read by Ubayd on 16 November 2026. That row gives one total, not
+a split by `compute_type`, so the batch and online columns of the original table are merged
+into one. The quota itself is 540,000 EECU-seconds, which is the 150 hours of decision C1.
+
+Our log runs about 9.6 hours above Google's count (70.23 against 60.64). The log is the
+higher figure, so it is the conservative one: the 110-hour guard stays on our own log
+(decision C9). We do not know why the two differ. Possible reasons, none checked: the quota
+counter may lag behind finished tasks, or it may not charge the 13.6 hours of the failed
+first run on 15 November in the same way. Next month's reading on 1 December shows whether
+the gap persists.
+
+This is the first reading decision C8 asked for. With O1 answered (no national extraction
+in November), C8 is met, and the national 2022 extract starts on 1 December (T2.1b).
 
 ## Earlier interactive checks
 
