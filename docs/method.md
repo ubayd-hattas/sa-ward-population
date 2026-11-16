@@ -2,6 +2,8 @@
 
 Written 15 November 2026. Read `data-sources.md` first. Every learning link below was checked on 15 November 2026 (task T0.4): each page or paper loaded and matches the description given. I read titles, authors and abstracts, not full texts.
 
+**Amended at review R1, 16 November 2026.** `docs/decisions.md` lists every standing decision and wins where the two disagree. What changed here: the crosswalk failed its test, so there is no census-informed model and no census history on 2020 wards (M8); baseline B0b was added (M7); the building features changed (F4, F5); pilot results may be shown as a pilot (R4).
+
 ## The question, stated honestly
 
 Can open satellite-derived layers, mainly building footprints and heights, estimate how many people live in each South African ward, and how sure can we be?
@@ -21,6 +23,8 @@ It cannot support "our number is more accurate than the official one". The censu
 **What WorldPop does, and how this differs.** WorldPop's main global product takes official population totals for administrative units and spreads each total across 100 m cells, using a random forest trained on covariates to decide the weights (Stevens et al. 2015). The unit totals are preserved exactly, so the product cannot disagree with its census input at the unit level. Its "bottom-up" work instead predicts population from covariates using small survey counts, for countries with no recent census (Wardrop et al. 2018 is a review of those approaches, not a method paper). For South Africa, WorldPop's Global2 release lists Census 2022 at the 213 municipal units as its input and models the country from that time point only, so its totals match the same municipal figures our wards sum to (`data-sources.md`).
 
 This project sits between the two. Like bottom-up work, the estimate for a ward comes only from covariates, with no total forced onto it, so it can differ from the official figure. Like top-down work, it trains on official figures for other areas. It is narrower than WorldPop: one country, one year, ward resolution, and it publishes its uncertainty and where it differs.
+
+**Status after R1: one model.** The crosswalk failed its test (section 3b), so the census-informed model below was dropped and `estimate_informed` is not published. The buildings-only model is the whole project. The text is kept as the record of what was planned.
 
 **Two models, trained on the same folds:**
 
@@ -60,7 +64,9 @@ All features are computed per ward in Earth Engine and exported as one small tab
 | Terrain | Mean slope and elevation | Steep land constrains settlement form. |
 | Shape and context | Ward area, built share of the ward, distance from the ward centroid to the nearest high-density area (derived from our own building layer) | "Distance to town" without needing OpenStreetMap. |
 
-The census-informed model adds one more group, described in section 3b: 2011 population and household density, people per household in 2011, and growth from 1996 to 2011, all carried onto the 2020 wards.
+Changes at R1 (decisions F4 to F8, F16): built volume comes in two forms, summed over the whole ward and summed over built pixels only; `presence_area_m2` is a second, threshold-free built-area measure; mean height is built volume over built area; `lc_other_share` is not a feature; the model's features are an allow-list in the feature registry.
+
+Dropped at R1, kept as the record: the census-informed model would have added one more group, described in section 3b: 2011 population and household density, people per household in 2011, and growth from 1996 to 2011, all carried onto the 2020 wards.
 
 **Not allowed as features in either model:** WorldPop, GHS-POP or Meta population (they contain census information, which is leakage through the back door), anything derived from the 2022 target (including its age, sex or population-group breakdowns), province or municipality identifiers (the model would memorise regional levels and the spatial test would lose meaning), and coordinates in the first version. **Not allowed in the buildings-only model:** any census figure from any year.
 
@@ -69,6 +75,8 @@ Non-residential buildings are the biggest known weakness: Open Buildings does no
 Learn: [Sirko et al. 2021, Continental-Scale Building Detection from High Resolution Satellite Imagery](https://arxiv.org/abs/2107.12283), [Sirko et al. 2023, High-Resolution Building and Road Detection from Sentinel-2](https://arxiv.org/abs/2310.11622) (the method behind the temporal layer), [Earth Engine guide: Statistics of Image Regions](https://developers.google.com/earth-engine/guides/reducers_reduce_regions) (shows `reduceRegions` with `scale`; the function also takes a `crs` argument, which our rules require).
 
 ## 3b. Census history and the ward crosswalk
+
+**Outcome: the test below was run once on 15 November 2026 and failed** (municipal totals, and 86.7% of changed wards within 15% against a mark of 90%). Review R1 found no fault in the test and accepted the result (`docs/review-notes/R1.md`, decision M8). Nothing in this section is carried into a model or a release: no 2011 population on 2020 wards, no dwellings history, no negative-growth flag, no "with and without flagged wards" reporting. The section stays as the record of the test and its marks.
 
 Census 2011 exists at ward level, but on older boundaries: persons on the 2016 wards (4,392) and dwellings on the 2011 wards (4,277). The target is on the 2020 wards (4,468). Ward codes are reused between delimitations, so the tables cannot be joined by code. They have to be carried across by geography.
 
@@ -122,9 +130,9 @@ In the other 4,349 wards, 2011 population is ordinary prior information, not lea
 | Share of wards within 10%, 25%, 50% | Easy to explain to a non-specialist. |
 | Municipal-level percentage error | Ward predictions summed per municipality against Census 2022 municipal totals. The ward figures sum exactly to those totals, so this is the same comparison at a coarser level. It shows whether ward errors cancel or pile up within a municipality. |
 
-Each is reported overall, per province, per settlement type, and with and without the wards flagged for negative growth since 2011.
+Each is reported overall, per province and per settlement type. (The split by negative-growth flag was dropped with the crosswalk, decision M8.) R² on log density is never quoted: ward area alone explains about 92% of it (decision M7b).
 
-**Western Cape pilot.** 406 wards across 6 groups. That is enough to prove the pipeline works and too few groups to say anything reliable about model quality. No accuracy claim comes from the pilot.
+**Western Cape pilot.** 406 wards across 6 groups. That is enough to prove the pipeline works and too few groups to say anything reliable about model quality. No accuracy claim comes from the pilot. Its results may be published only as a pilot, under leave-one-district-out over the 6 groups, with the sentence in decision R4 beside them.
 
 Learn: [Roberts et al. 2017, Ecography](https://doi.org/10.1111/ecog.02881), [scikit-learn GroupKFold](https://scikit-learn.org/stable/modules/cross_validation.html#group-k-fold).
 
@@ -134,9 +142,10 @@ The model has to beat these, on the same folds, to be worth publishing as a mode
 
 | ID | Baseline | Notes |
 |---|---|---|
-| B0 | National mean density times ward area | The floor. |
+| B0 | National mean density times ward area | A weak floor: it ignores that wards are drawn to hold similar numbers of voters. |
+| B0b | The training-fold median ward population, for every ward | The real floor, added at R1 (decision M7). Across all wards a constant 9,980 people has a median error of 34%. |
 | B1 | Building count times people-per-building | The ratio is computed from training folds only. Variants: one national ratio, and one ratio per settlement type. |
-| B2 | Linear regression of log population on log built volume | One feature. Shows how much the extra features and the tree model add. |
+| B2 | Linear regression of log population on log built volume | One feature. Shows how much the extra features and the tree model add. Run once with each volume column, both rows reported (decision F15). |
 | B3 | WorldPop R2025A and GHS-POP (Meta only if time allows): sum of cells in each ward | Not trained by us. Described with their census inputs, as in `data-sources.md`. |
 
 If LightGBM beats B1 and B2 only slightly, that is a finding worth reporting plainly: most of the signal is in building volume. If a gridded product beats our model, we say so.
@@ -205,7 +214,7 @@ Still stretch:
 
 ## 10. What would make the results invalid
 
-A review checklist for milestones R2 and R3:
+The source list for reviews. `docs/review-checklist.md` turns each line into a concrete check.
 
 - Any feature that contains census or population-product information.
 - Any statistic (ratio, scaling, threshold, imputation value) computed on all rows before splitting.

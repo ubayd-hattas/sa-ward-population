@@ -70,6 +70,18 @@ feature group.
 EECU used this month (November 2026), from the log: 18.65 h, of which 13.6 h was the failed
 first run with the 0.5 m method.
 
+## What the quota counts (read 16 November 2026)
+
+The [noncommercial tiers page](https://developers.google.com/earth-engine/guides/noncommercial_tiers) says the monthly quota covers batch and online use together. Over the limit, work still runs but slower and with fewer workers. Our EECU log records batch tasks only, so its total is a floor. Interactive checks and live tests are not in it, and V3 polygon tasks report about 0 while running for 5 to 90 minutes.
+
+So the guard stops at 110 logged hours, 10 below our own cap of 120 (decision C2). The real figure is in Cloud Console under Monitoring, Metrics Explorer, resource "Earth Engine Cloud Project", metric "Completed EECU-seconds", which can be grouped by `compute_type` (`online`, `batch`, `highvolume`). See the [monitoring guide](https://developers.google.com/earth-engine/guides/monitoring_usage). Google marks these metrics as preview.
+
+Monthly readings (task T0.9, Ubayd, on the first of each month):
+
+| Month | Log, batch (h) | Cloud Monitoring, batch (h) | Cloud Monitoring, online (h) | Read on |
+|---|---|---|---|---|
+| November 2026 | 62.04 on 16 Nov | not read yet | not read yet | |
+
 ## Earlier interactive checks
 
 - Three live wards (two in Cape Town, one west of 18 degrees east) gave the same results in

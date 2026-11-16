@@ -1,190 +1,246 @@
 # Implementation plan
 
-Written 15 November 2026. Twelve weeks at about 40 hours, starting Monday 16 November 2026 and ending Sunday 7 February 2027. Week 6 contains 25 December, so it is planned light.
+Written 15 November 2026. Re-sequenced at review R1 on 16 November 2026: the Western Cape slice ships first, the census-informed model is gone, and reviews are run by Opus. Standing decisions are in `docs/decisions.md` and that file wins over this one.
+
+Twelve weeks, Monday 16 November 2026 to Sunday 7 February 2027. Week 6 contains 25 December and is planned light.
 
 ## How to read this
 
 - **Who:** Opus, Sonnet or Ubayd. **Effort:** the Claude Code effort level for that session (low, medium, high, xhigh). Ubayd tasks have none.
 - **Size:** S is one session of under 2 hours, M is one focused session or half a day, L is a full day or two sessions.
-- Each task is written to fit one Claude Code session. The task prompt should name only the files listed, plus `CLAUDE.md`, so the model does not re-read the repo.
-- Every Opus or Sonnet task ends with tests passing and the NEXT block from `CLAUDE.md`.
-- **Fable reviews** happen at four points only: R1 (end of week 3), R2 (end of week 6), R3 (end of week 8), R4 (week 11). Bring the listed material.
+- Each task fits one Claude Code session. The task prompt names only the files listed, plus `CLAUDE.md` and `docs/decisions.md`, so the model does not re-read the repo.
+- Every Opus or Sonnet task ends with the four checks passing and the NEXT block from `CLAUDE.md`.
+- **Reviews** happen at four points: RP (before the pilot site is public), R2, R3 and R4. Each is a fresh Opus session at xhigh that follows `docs/review-checklist.md` and wrote none of the code it reviews.
 - "Ubayd explains" tasks exist because the goal is to understand the work. Do not skip them to save time.
 
-## Week 1: setup and data in hand (16 to 22 Nov)
+## Sized for one person on Claude Pro
+
+- Plan on one Opus task a day. An xhigh or L task gets the day to itself.
+- Sonnet tasks and Ubayd tasks fill the rest of the day and any day the Opus allowance has run out.
+- If a session hits its limit mid-task: commit what works on the branch, write where it stopped in the PR description, and pick it up in the next session. Do not start the following task.
+- A session carries on into the next task only under the autonomy rule in `CLAUDE.md` (same model, effort no higher than the session's, never into a review).
+
+## Done (15 and 16 November)
+
+| ID | Task | Result |
+|---|---|---|
+| T0.1 | Stats SA files checked | Answers in `data-sources.md`. |
+| T0.2 | Repo skeleton | PR #2. |
+| T0.3 | `wardpop ee check` | PR #6. All 9 assets confirmed. |
+| T0.4 | Open source rows closed | PR #5. IEC ward data not found. |
+| T0.6 | Boundary files | PR #4. All three match their tables. |
+| T1.1a | Ingest, tables | PR #7. |
+| T1.1b | Ingest, geometry | PR #8. |
+| T1.2 | Western Cape building extract | PR #9. 406 wards. Superseded by version 3 in T1.9. |
+| T1.3 | Buildings check | PR #10. Threshold 0.5. Count and volume scale-stable. |
+| T1.8 | Ward crosswalk and its test | PR #11. Test failed. Result accepted at R1 (decision M8). |
+| T1.4 | Other feature groups, Western Cape | PR #12. |
+| R1 | Review, early | `docs/review-notes/R1.md`. Go for the slice. National run waits for T1.9. |
+
+## Week 1: Western Cape features and the evaluation harness (16 to 22 Nov)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T0.1 | **Done on 15 November (Ubayd downloaded, Fable checked).** Ward count, columns, ID format, raking inputs and municipal sums are answered in `data-sources.md`. Left over: boundary files, census reference date, reuse wording, one unidentified PDF. Those move to T0.6. | Done | | `docs/data-sources.md`, `data/raw-manifest.json` | Done. | Read section "What the files show" and the technical note pages 3 to 8 yourself. Be able to say what raking with and without replacement means. |
-| T0.6 | **Done on 15 November (Ubayd downloaded, code side checked by Sonnet).** Three MDB ward shapefiles are on disk and in the manifest. Codes match the tables exactly for all three. The 2011 file stores every ward twice (exact copies). Reuse wording and census reference night recorded in `data-sources.md`. `uv` installed. Only `printedoutput.pdf` is left, and Ubayd handles it. | Done | | `data/raw-manifest.json`, `docs/data-sources.md` | Done. | Read "Boundary files" in `data-sources.md` and be able to say why the 2011 file doubled and why area must be measured after reprojecting. |
-| T0.7 | Email the Municipal Demarcation Board to ask permission to publish ward geometry. The three boundary files say "No License Provided. Request permission to use". Edit and send the draft in `docs/mdb-permission-email.md`, check the contact address on the MDB site, and log the reply in `docs/data-sources.md`. Needed before the map is published (week 9), not before. | Ubayd | S | `docs/mdb-permission-email.md`, `docs/data-sources.md` | Email sent, date noted. Reply, if any, recorded. | Asking permission to use public data, and what "no licence" means. |
-| T0.2 | Repo skeleton: uv project, `wardpop` package with a Typer CLI stub, ruff, mypy, pytest, folder layout, `.env.example`, licences, GitHub Actions CI. Extend the existing `.gitignore`, do not replace it. | Sonnet, low | M | `pyproject.toml`, `src/wardpop/{__init__,cli,config}.py`, `tests/test_cli.py`, `.github/workflows/ci.yml`, `LICENSE`, `LICENSE-DATA.md`, `.gitignore` | `uv run wardpop --help` works. `ruff`, `mypy`, `pytest` pass locally and in CI. `git ls-files data` shows only `data/raw-manifest.json`. | How a Python project is laid out and what each tool checks. |
-| T0.3 | Earth Engine: register a noncommercial project (Community tier), authenticate, and add `wardpop ee check`, which prints the building count for one hand-drawn rectangle in Cape Town from the 2022 temporal layer and confirms each asset in `config.py` exists and has 2022 data (2016 too for the building layer). | Ubayd (registration), then Sonnet, medium | S | `src/wardpop/ee/{__init__,check}.py`, `src/wardpop/config.py`, `docs/data-sources.md` | Command prints a plausible count. Every Earth Engine asset ID in `data-sources.md` is confirmed or corrected. No billing account added. | How Earth Engine runs code on Google's side and returns only results. |
-| T0.4 | Close every UNVERIFIED and PARTLY row in `data-sources.md` and every learning link in `method.md`, with link and read date. Includes IEC ward registration data for 2021 (access and terms) and GitHub limits. No requests to statssa.gov.za. | Sonnet, medium | M | `docs/data-sources.md`, `docs/method.md` | No UNVERIFIED rows left, or each remaining one has a stated reason. A clear yes or no on the IEC check. | Which sources carry which licence, and why it matters for publishing. |
-| T0.5 | First notebook: read the ward spreadsheet with pandas (codes as text), plot the distribution of ward population, list the 10 largest and smallest wards, add up wards by 5-digit prefix and confirm they match the municipal sheet. Once T0.6 is done, open the 2020 shapefile with GeoPandas and map Western Cape ward populations and densities. | Ubayd | M | `notebooks/01_wards_first_look.ipynb` | Notebook runs top to bottom. Three written observations at the end. | pandas and GeoPandas basics, coordinate reference systems, why density is the better target. |
+| T0.7 | **First thing.** Send the MDB permission email. Edit the draft so it also asks whether one dot per ward may be shown. Check the contact address on the MDB site. Log the date sent, and set a reminder to follow up on 30 November. | Ubayd | S | `docs/mdb-permission-email.md`, `docs/data-sources.md` | Email sent, date noted. | Asking permission to use public data, and what "no licence" means. |
+| T0.9 | Read November's Earth Engine use in Cloud Console: Monitoring, Metrics Explorer, resource "Earth Engine Cloud Project", metric "Completed EECU-seconds", grouped by `compute_type`, summed over the month. Write the batch and online figures, in hours, into `docs/ee-setup.md` beside the log's total. Repeat on the first of each month. | Ubayd | S | `docs/ee-setup.md` | Two numbers recorded. If the batch figure is more than 5 hours above the log, tell the next Opus session before any extraction. | What the quota really counts, and how to read a cloud usage meter. |
+| T1.9 | Buildings extract version 3 (decisions F4, F5, F9). Add `building_volume_built_m3` and `presence_area_m2` to the reduction. Derive `height_mean_m` as built volume over built area. Extend the T1.3 scale check to the new bands and `height_p90_m` on the five T1.3 wards plus 10502004, 10102006 and 10405011, and write the numbers and the share of unmasked volume outside built pixels into the buildings note. Make the growth guard compare the two columns it uses. Rerun the Western Cape for 2022, Cape Town batch first: if that batch costs more than 1.3 times its version 2 cost (447 EECU-seconds), stop and report. | Opus, high | M | `src/wardpop/ee/{client,buildings,checks,growth}.py`, `src/wardpop/schemas.py`, `tests/ee/*`, `docs/notes/buildings-check.md`, `docs/ee-setup.md` | `buildings_2022_WC.csv` at version 3, 406 rows. Scale table for every band in the note. EECU logged (expect 5 to 6.6 hours). The band list is frozen from here. | Why a sum over a whole ward can pick up things that are not buildings, and why bands are cheap to add before a big run and dear after. |
+| T1.6 | `features` stage for the Western Cape: join the groups into one table, add the derived features (per km² versions, volume per building), validate with pandera, generate the data dictionary. The model feature list is an explicit allow-list in the registry (F7). The version 2 `height_mean_m` and `lc_other_share` are not on it. | Sonnet, medium | S | `src/wardpop/features/build.py`, `src/wardpop/ee/feature_groups.py`, `tests/features/*`, `docs/data-dictionary.md` | `wardpop features` writes `features.parquet` (406 rows). The dictionary lists every column with unit, source and whether a model may use it. A test fails if a column outside the allow-list, an ID or a population column reaches the feature list. | Why a single validated table is the contract between data and model. |
+| T2.1a | National buildings, part 1. First the 16 m check: run 2016 count and volume for the Western Cape at 16 m and compare with the stored 8 m values, against the marks in decision F9. Then, **only if Ubayd has said yes to a November start**, upload the other eight provinces' wards and start the 2022 version 3 extract province by province under the guard at 110 logged hours. Provinces that do not fit wait for 1 December. | Opus, medium | M | `src/wardpop/ee/{buildings,growth,tasks}.py`, `src/wardpop/cli.py`, `tests/ee/*`, `docs/ee-setup.md` | The 16 m decision is written down with its numbers. If started: exports running or cached, EECU per province logged, month total under 110. | Running long jobs in resumable batches, and deciding a rule before seeing its result. |
+| T1.7 | Exploration notebook: people per building by ward, scatter of log population against log built volume (both volume columns), which wards sit far off the line. Look at 10 of them on satellite imagery and write what you see. Also look at 10502004, 10102006 and 10405011: is anything tall there? Redo the two hand counts from the buildings note in a zoomable viewer. Plot ward population against ward area and say why B0b exists. | Ubayd | M | `notebooks/02_pilot_eda.ipynb` | Notebook with plots, a written list of 10 wards with observations, the two recounts, and a first guess at settlement type thresholds made from building features only. | Reading scatter plots on log axes. What the hard cases look like on the ground. |
+| T2.2 | Folds and metrics. `folds.parquet` holds four schemes for all 4,468 wards: district-grouped 5-fold over the 52 groups (fixed seed), leave-one-province-out, random 5-fold, and the Western Cape pilot scheme (each of its 6 groups is a fold, empty elsewhere). Metric functions as in `method.md` section 4, with no negative-growth split. Tests that no district spans folds and fold sizes are balanced. Needs only `wards_2020`. | Opus, xhigh | M | `src/wardpop/validation/{folds,metrics}.py`, `tests/validation/*` | Folds file written and its SHA-256 recorded in `docs/notes/leakage-check.md`. Tests prove group integrity. Metrics tested against hand-computed values. | Why the split is the most important design decision in the project. |
+| T2.3 | Baselines B0, B0b, B1 and B2 (both volume columns) through the fold file, any scheme, with every ratio and median computed from training folds only. Run on the Western Cape pilot scheme. Results table with municipal-level error. | Opus, high | M | `src/wardpop/models/baselines.py`, `tests/models/test_baselines.py`, `docs/results.md` | `wardpop train --model baselines --scheme pilot_wc` writes out-of-fold predictions and a results table under a "Pilot" heading. A test fails if a ratio is fitted on test rows. | What a baseline is for, and why "every ward has about 10,000 people" is the one to beat. |
 
-## Week 2: ingest and Western Cape buildings (23 to 29 Nov)
+## Week 2: pilot model, pilot intervals, pilot site (23 to 29 Nov)
 
-| ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
-|---|---|---|---|---|---|---|
-| T1.1a | `ingest` stage, tables: a reader for SuperWEB exports (rules in `data-sources.md`, "Files on disk") and for the ward spreadsheets, locating files through `data/raw-manifest.json` and refusing a file whose SHA-256 differs. Canonical tables for 2022 (total, sex, age bands), municipal 2022, Census 2011 on 2016 wards, and 1996 to 2011 on 2011 wards. Pandera schemas. Values stay fractional. | Opus, high | M | `src/wardpop/ingest/{superweb,spreadsheets,tables}.py`, `src/wardpop/schemas.py`, `tests/ingest/*`, `tests/fixtures/` | `wardpop ingest` writes the four tables. Tests cover the decimal comma, the `Total` row and column, all three label formats, duplicate IDs and ID type. A printed report reproduces every total in the manifest and the exact ward-to-municipality sums. | Why real-world files need a careful reader, and how schema checks catch bad joins. |
-| T1.1b | `ingest` stage, geometry: read the three boundary files into `wards_2020`, `wards_2016`, `wards_2011` tables. Drop the exact duplicate records in the 2011 file (keep the first per `WardID`, assert 4,277 rows). Fix invalid geometries, reproject from Web Mercator to an equal-area projection before computing area (never use `Shape__Are`), check each code set matches its population table exactly, and derive municipality, district and province for each 2020 ward. T0.6 is done and the code match is already confirmed in `data-sources.md`, so this task asserts it again as a test. | Opus, high | M | `src/wardpop/ingest/geometry.py`, `tests/ingest/test_geometry.py` | Three geometry tables. A report listing any code that is in a table and not in its boundary file, or the reverse. Zero mismatches for 2020, or the task stops and reports. | Geometry validity, projections, and why area must be computed in an equal-area projection. |
-| T1.2 | `ee upload-wards` and `ee extract` for building level features on the Western Cape: count, built area, height statistics and volume per ward from the 2022 temporal layer, exported as a table. Record EECU used. | Opus, high | L | `src/wardpop/ee/{upload,buildings,tasks}.py`, `tests/ee/*` | A CSV with one row per Western Cape ward (406) lands in `data/interim/ee/`. Rerunning skips completed exports. EECU cost is logged. No polygons exported. | Reducers, `scale`, and why raster sums beat polygon joins here. |
-| T1.3 | Check the Earth Engine numbers: for five wards of different types, compare the raster-based count with a V3 polygon count, test that sums are stable across scale settings, and compare against a hand count on imagery for two small wards. Write up what the presence threshold does. | Opus, high | M | `src/wardpop/ee/checks.py`, `tests/ee/test_scale_stability.py`, `docs/notes/buildings-check.md` | A short note with a table of the five wards. A decision on the presence threshold with reasons. A regression test for scale stability. | How to distrust a number until it has been checked two ways. |
-
-## Week 3: crosswalk, remaining features, pilot table (30 Nov to 6 Dec)
+Target: the pilot site is live by 29 November. Week 3 is the slack.
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T1.8 | Building-weighted ward crosswalk, as specified in `method.md` section 3b. Cut old and new wards against each other on the laptop, get 2016 building counts per piece from Earth Engine, build the weight tables for 2011 to 2016 (test), 2016 to 2020 and 2011 to 2020. Run the test against Stats SA's own Census 2011 on 2016 wards. The pass marks are fixed in `method.md` and must not be changed after seeing the result. | Opus, xhigh | L | `src/wardpop/crosswalk/*.py`, `src/wardpop/ee/pieces.py`, `tests/crosswalk/*`, `docs/notes/crosswalk-test.md` | Weights for each old ward sum to 1. National and municipal totals conserved within 0.1%. A report with the test metrics, pass or fail, and the 20 worst wards. If it passes, `census_history_on_2020wards.parquet` is written with 2011 population, 1996 to 2011 dwellings and the negative-growth flag. | Areal interpolation, and how to test a method against a published answer before trusting it. |
-| T1.4 | Remaining feature groups for the Western Cape: building size distribution (V3), growth 2016 to 2022, night lights, land cover shares, GHSL, terrain, context features. | Opus, medium | L | `src/wardpop/ee/{polygons,lights,landcover,ghsl,terrain}.py`, `tests/ee/*` | One CSV per group, cached. Each feature has a unit and a one-line definition in code. | What each layer measures and what it cannot see. |
-| T1.6 | `features` stage: join groups into one table, validate with pandera, generate the data dictionary. Census-history columns are tagged so the buildings-only model cannot select them. | Sonnet, low | S | `src/wardpop/features/build.py`, `tests/features/*`, `docs/data-dictionary.md` | `wardpop features` writes `features.parquet`. Dictionary lists every column with unit, source and which model may use it. A test fails if a census-history column reaches the buildings-only feature list. | Why a single validated table is the contract between data and model. |
-| T1.7 | Exploration notebook: people per building by ward, scatter of log population against log built volume, which wards sit far off the line. Look at 10 of them on satellite imagery and write what you see. If the crosswalk passed, also plot 2011 against 2022 population per ward. | Ubayd | M | `notebooks/02_pilot_eda.ipynb` | Notebook with plots and a written list of 10 wards and observations. First guess at settlement type thresholds. | Reading scatter plots on log axes. What the hard cases look like on the ground. |
-| **R1** | **Fable review.** Bring: `data-sources.md` after T0.4 and T0.6, the buildings check note, the crosswalk test report, the EECU log, the data dictionary, notebook 02 observations. Questions: does the national run fit the quota, is the crosswalk sound enough for the census-informed model, are any features leaking. | Fable, high | S | | Written go or change list before national extraction. | |
+| T3.1 | By hand in a notebook: fit linear regression of log population on log built volume with scikit-learn on the Western Cape, score it with random 5-fold and with the pilot district folds, and explain the gap in your own words. | Ubayd | M | `notebooks/03_random_vs_spatial_cv.ipynb` | Both scores computed. A written paragraph explaining the difference. | Cross-validation, by doing it, before a model does it for you. |
+| T3.0 | Pilot model. Buildings-only LightGBM on the Western Cape with fixed settings written into `config.py` in the task's first commit, before any fit (M13). Log density target, pilot fold scheme, out-of-fold predictions, MLflow logging of settings, data hashes and metrics. A shuffled-target test. Start `docs/notes/leakage-check.md` with the checklist from `method.md` section 10, item by item. | Opus, high | M | `src/wardpop/models/{gbm,tracking}.py`, `src/wardpop/config.py`, `tests/models/*`, `docs/results.md`, `docs/notes/leakage-check.md` | Out-of-fold predictions for all 406 wards. The pilot table shows the model beside every baseline on the same folds, spatial and random. Leakage checklist filled in. | Gradient boosting and regularisation on a small table. |
+| T4.0 | Pilot intervals (M12). Grouped split-conformal in log space: for each held-out district, the width comes from out-of-fold residuals of the other five districts, never from the district being covered. Coverage at 90% overall and per district, and median width. A test on synthetic data where true coverage is known. | Opus, xhigh | M | `src/wardpop/models/conformal.py`, `tests/models/test_conformal.py`, `docs/results.md` | Every pilot ward has `interval_low` and `interval_high`. Coverage table in `results.md` with the note that 6 groups make it rough. The synthetic test passes. | What a prediction interval is, and what "calibrated" means. |
+| T5.6 | Copy check and licence lines, pulled forward. A CI test for the phrases in the right-hand column of the wording table in `responsible-ai.md`, scoped by decision R9. Fill the attribution lines in `LICENSE-DATA.md`. Ubayd checks the Stats SA line against the copyright page by hand. | Sonnet, low, then Ubayd | S | `tests/test_copy.py`, `LICENSE-DATA.md` | Test runs in CI. No TODO left in `LICENSE-DATA.md`. | Why wording is part of the method here. |
+| T4.4p | Pilot export. `wardpop export --pilot` writes `data/release/pilot-0.1.0/`: `ward_estimates.json` (ward code, names, estimate, interval, Stats SA figure, difference, `kind`, `model_version`, `pilot: true`), `results.json` (the pilot tables), `manifest.json`, `schema.json`. No geometry. Rounding never narrows an interval. | Sonnet, medium | S | `src/wardpop/export/pilot.py`, `tests/export/*` | Files written and validated against `schema.json` by a test. | Treating data as a versioned product. |
+| T5.4p | Pilot site. Next.js in `web/`, static, reading the pilot JSON from `web/public/data/` (git-ignored, copied in by a prebuild script; CI builds from a synthetic fixture). Pages: results (baselines, model, random against spatial, a scatter with intervals, coverage), ward lookup (search by ward code or municipality, table view), method and limits, about. Header line, pilot sentence (R4), `noindex`, "2022" in every title. No map and no geometry in the public build. Tokens file copied from SA Data Hub with its commit hash. | Sonnet, medium | L | `web/*`, `.github/workflows/ci.yml` | Works at phone and desktop width. Keyboard use, labels and contrast checked. Loading, empty and error states exist. CI typechecks, lints and builds `web/`. | A static data site in a stack you already know. |
+| T5.4m | Private map. A `/map` route that draws a Western Cape choropleth with MapLibre from a simplified GeoJSON written by the export stage. It exists only when a build flag is set, and that flag is never set for production. | Sonnet, medium | S | `web/*`, `src/wardpop/export/pilot.py` | The map runs on localhost. The production build contains no route, no flag and no geometry file, and a test checks that. | MapLibre, and keeping licensed data out of a public build. |
+| RP | **Pilot publish review.** Fresh session. Sections A, B, C, D, E, F, G and the RP list in `docs/review-checklist.md`. The build session first writes `docs/review-notes/RP.md`: what was built, what was verified, open questions. | Opus, xhigh | M | `docs/review-notes/RP.md` | Written go, or a change list, before anything is public. | |
+| T5.2p | Deploy, after a go from RP. Check Vercel's current Hobby terms for a custom domain and for Deployment Protection, with links. Create the project with Standard Protection and Vercel Authentication on. Write the exact build and deploy commands into `docs/deploy.md`. **Ubayd runs them**, adds `labs.sadatahub.tech` to the project and adds the CNAME at the registrar. Each of those needs his yes. | Sonnet, low, with Ubayd | S | `docs/deploy.md`, `web/next.config.*` | The pilot answers at `labs.sadatahub.tech`, or a note says why not. A preview deployment asks for a login. | DNS records, and what a deploy protection setting does. |
 
-## Week 4: national features and the evaluation harness (7 to 13 Dec)
-
-| ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
-|---|---|---|---|---|---|---|
-| T2.1 | National extraction: run all feature groups for the other eight provinces in batches, with a quota guard that stops before a set EECU limit. | Opus, medium | M | `src/wardpop/ee/tasks.py`, `src/wardpop/cli.py` | Feature table has a row for each of the 4,468 wards. Missing values are counted and explained. Total EECU logged. | Running long jobs in resumable batches. |
-| T1.5 | Comparison products, national: sum WorldPop, GHS-POP (and Meta if T0.4 found usable access) within each ward. | Opus, medium | S | `src/wardpop/ee/gridded.py`, `tests/ee/*` | A table of ward sums per product. A check that provincial sums are close to each product's own published totals. | How top-down gridded products are built. |
-| T2.2 | Folds and metrics: district-grouped 5-fold assignment over the 52 groups with a fixed seed saved to file, leave-one-province-out, random folds for reference. Metric functions, each able to report with and without the negative-growth wards. Tests that no district spans folds and that fold sizes are balanced. | Opus, xhigh | M | `src/wardpop/validation/{folds,metrics}.py`, `tests/validation/*`, `data/processed/folds.parquet` | Folds file written and its hash recorded. Tests prove group integrity. Metrics are tested against hand-computed values. | Why the split is the most important design decision in the project. |
-| T2.3 | Baselines B0 to B3 run through the fold file, with every ratio computed from training folds only. Results table, including municipal-level error. | Opus, high | M | `src/wardpop/models/baselines.py`, `tests/models/test_baselines.py`, `docs/results.md` | `wardpop train --model baselines` writes out-of-fold predictions and a results table. A test fails if a ratio is fitted on test rows. | What a baseline is for, and what leakage looks like in a simple case. |
-
-## Week 5: first model (14 to 20 Dec)
+## Week 3: national extraction and features (30 Nov to 6 Dec)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T3.1 | By hand in a notebook: fit linear regression of log population on log built volume with scikit-learn, score it with random 5-fold and with the district folds, and explain the gap in your own words. | Ubayd | M | `notebooks/03_random_vs_spatial_cv.ipynb` | Both scores computed. A written paragraph explaining the difference. | Cross-validation, by doing it, before a model does it for you. |
-| T3.2 | LightGBM point model, buildings-only (the headline `estimate`): log density target, nested grouped cross-validation for a 30-setting random search, out-of-fold predictions, MLflow logging of parameters, data hashes and metrics. Run the leakage checklist from `method.md` section 10 and record the result. | Opus, xhigh | L | `src/wardpop/models/{gbm,tuning}.py`, `src/wardpop/models/tracking.py`, `tests/models/*`, `docs/results.md` | Out-of-fold predictions for every ward. Results table shows the model next to every baseline on the same folds, spatial and random. Checklist signed off item by item in `docs/notes/leakage-check.md`. | Gradient boosting, regularisation, nested cross-validation. |
-| T3.2b | Census-informed model, only if the crosswalk passed at R1: the same code, folds and search as T3.2 with the census-history features added. Results side by side with the buildings-only model, with and without negative-growth wards, and the leakage caveat from `method.md` section 3b written next to the table. | Opus, high | S | `src/wardpop/models/gbm.py` (feature-set switch only), `docs/results.md`, `docs/notes/leakage-check.md` | A second set of out-of-fold predictions in its own column. No change to the buildings-only numbers. | What prior information is worth, and why a better score can be a less honest one. |
-| T3.3 | Ablations and SHAP: retrain with each feature group removed, SHAP summary on out-of-fold models. | Opus, high | M | `src/wardpop/evaluate/{ablation,shap}.py`, `docs/results.md` | A table of error change per removed group. Two figures. | Which signals carry the model, and how to tell. |
-| T3.4 | Read the model code and write `docs/notes/how-the-model-works.md` in your own words: what the target is, what happens in one boosting round, what the folds do. Ask Opus to quiz you on it. | Ubayd | M | `docs/notes/how-the-model-works.md` | One page, written by you, that you could say aloud in an interview. | The model, properly. |
+| T2.1b | National extraction, part 2, from 1 December. In this order: the rest of buildings 2022, buildings 2016 (at the scale T2.1a decided), terrain, lights, GHSL, dense distance, land cover, then V3 last. Guard at 110 logged hours. | Opus, medium | M | `src/wardpop/ee/tasks.py`, `src/wardpop/cli.py`, `docs/ee-setup.md` | One cached CSV per group per province. EECU per group logged against the projection in `review-notes/R1.md`. | Budgeting a metered resource across a month. |
+| T1.5 | Comparison products, national: sum WorldPop R2025A and GHS-POP within each ward. | Opus, medium | S | `src/wardpop/ee/gridded.py`, `tests/ee/*` | A table of ward sums per product. Provincial sums are close to each product's own published totals. | How top-down gridded products are built. |
+| T2.1c | National feature table: run `wardpop features` for all 4,468 wards, count and explain every missing value, regenerate the data dictionary. | Sonnet, low | S | `docs/data-dictionary.md`, `docs/notes/feature-groups.md` | `features.parquet` has 4,468 rows. A short missing-values table in the note. | |
+| T3.4 | Read the pilot model code and write `docs/notes/how-the-model-works.md` in your own words: what the target is, what happens in one boosting round, what the folds do, where the interval comes from. Ask Opus to quiz you on it. | Ubayd | M | `docs/notes/how-the-model-works.md` | One page, written by you, that you could say aloud in an interview. | The model, properly. |
 
-## Week 6: error analysis (21 to 27 Dec, light week)
+## Week 4: national baselines and model (7 to 13 Dec)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T3.5 | Settlement typing rules and error analysis: metrics per type and province, residual map, Moran's I on residuals, sensitivity run with 2021 buildings. | Opus, high | M | `src/wardpop/evaluate/{typology,errors}.py`, `tests/evaluate/*`, `docs/results.md` | Tables and figures in `results.md`. Typology rules documented and tested. | Spatial autocorrelation, and reading a residual map. |
+| T2.3n | National baselines: run B0, B0b, B1, both B2 rows and B3 on the district folds, the province folds and the random folds. No new model code. | Sonnet, medium | S | `docs/results.md` | National baseline table, with municipal-level error. | |
+| T3.2 | National LightGBM, buildings-only (the headline `estimate`): nested grouped cross-validation for a 30-setting random search, out-of-fold predictions for every ward, MLflow logging. Update `leakage-check.md`: list anything changed since the pilot results were seen (M15) and report national metrics with the Western Cape left out. | Opus, xhigh | L | `src/wardpop/models/{gbm,tuning}.py`, `tests/models/*`, `docs/results.md`, `docs/notes/leakage-check.md` | Out-of-fold predictions for 4,468 wards. Results table shows the model beside every baseline on the same folds, spatial and random. Checklist signed off item by item. | Nested cross-validation, and why the search may never see the test fold. |
+| T3.3 | Ablations and SHAP: retrain with each feature group removed, plus the intensive-only row (F8). SHAP summary on out-of-fold models. | Opus, high | M | `src/wardpop/evaluate/{ablation,shap}.py`, `docs/results.md` | A table of error change per removed group. Two figures. | Which signals carry the model, and how to tell. |
+
+## Week 5: error analysis and the model audit (14 to 20 Dec)
+
+| ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
+|---|---|---|---|---|---|---|
+| T3.5 | Settlement typing rules (from building features only, thresholds fixed before any error is looked at) and error analysis: metrics per type and province, residual map kept private (it draws boundaries), Moran's I on residuals. | Opus, high | M | `src/wardpop/evaluate/{typology,errors}.py`, `tests/evaluate/*`, `docs/results.md` | Tables in `results.md`. Typology rules documented and tested. | Spatial autocorrelation, and reading a residual map. |
 | T3.6 | Look at the 20 wards with the largest differences on satellite imagery. For each, write what is there and a guess at why the figures differ, in the neutral wording from `responsible-ai.md`. | Ubayd | M | `docs/notes/largest-differences.md` | Twenty short entries. | Where the method breaks and why. This is the material for the write-up. |
-| T3.7 | IEC check, only if T0.4 found the 2021 ward registration data on usable terms: registered voters per ward against the adult population from the age bands, and against our estimates. Rank correlation and a scatter. Registration is not population, so no accuracy claim. | Opus, medium | S | `src/wardpop/evaluate/iec.py`, `tests/evaluate/test_iec.py`, `docs/results.md` | One table and one figure, with the approximation for ages 18 and 19 stated. | Using an independent administrative signal, and its limits. |
-| **R2** | **Fable review, the important one.** Bring: `results.md`, `leakage-check.md`, the folds code and tests, the crosswalk test report, `how-the-model-works.md`. Audit of leakage, split integrity and whether the model has earned its place over the baselines. | Fable, xhigh | M | | Written sign-off, or a list of fixes, before any uncertainty work. | |
+| T3.7 | IEC check, only if Ubayd has found 2021 ward registration data on usable terms (D10): registered voters per ward against the adult population from the age bands, and against our estimates. Rank correlation and a scatter. Registration is not population, so no accuracy claim. | Opus, medium | S | `src/wardpop/evaluate/iec.py`, `tests/evaluate/test_iec.py`, `docs/results.md` | One table and one figure, with the approximation for ages 18 and 19 stated. | Using an independent administrative signal, and its limits. |
+| R2 | **Model audit, the important one.** Fresh session. Sections A, B, F, G and the R2 list in `docs/review-checklist.md`. The build session first writes `docs/review-notes/R2.md`. | Opus, xhigh | M | `docs/review-notes/R2.md` | Written go, or a change list, before any uncertainty work. | |
+
+## Week 6: light week (21 to 27 Dec)
+
+Changes from R2, anything that slipped, and Ubayd's reading. No new Opus task is planned.
 
 ## Week 7: uncertainty (28 Dec to 3 Jan)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T4.1 | Quantile LightGBM models and conformal adjustment with district-grouped calibration. Coverage at 50, 80 and 90% overall and by fold, province and type. Interval widths. | Opus, xhigh | L | `src/wardpop/models/{quantile,conformal}.py`, `tests/models/test_conformal.py`, `docs/results.md` | Out-of-fold intervals for every ward. Coverage tables. A test on synthetic data where true coverage is known. No calibration row shares a district with the rows it calibrates. | Quantile loss, conformal prediction, what "calibrated" means. |
+| T4.1 | Quantile LightGBM models and conformal adjustment with district-grouped calibration. Coverage at 50, 80 and 90% overall and by fold, province and type. Interval widths. Replaces the pilot intervals. | Opus, xhigh | L | `src/wardpop/models/{quantile,conformal}.py`, `tests/models/test_conformal.py`, `docs/results.md` | Out-of-fold intervals for every ward. Coverage tables. The synthetic test still passes. No calibration row shares a district with the rows it calibrates. | Quantile loss, conformal prediction, what "calibrated" means. |
 | T4.2 | Notebook: plot coverage by settlement type and interval width against ward size. Write what the intervals do and do not include. | Ubayd | S | `notebooks/04_intervals.ipynb` | Plots and one paragraph. | Reading a calibration result. |
-| T4.3 | Constrained variant (scale to municipal totals) and municipal aggregation with intervals. | Opus, medium | S | `src/wardpop/models/constrain.py`, `tests/models/test_constrain.py` | Constrained wards sum to municipal totals exactly. Municipal intervals have a stated, defensible method. | Why sums of intervals are not intervals of sums. |
+| T4.3 | Constrained variant (scale to municipal totals) and municipal aggregation with intervals. | Opus, medium | S | `src/wardpop/models/constrain.py`, `tests/models/test_constrain.py` | Constrained wards sum to municipal totals exactly. Municipal intervals have a stated method. | Why sums of intervals are not intervals of sums. |
+| T3.5b | Sensitivity, Western Cape only (F14): extract 2021 buildings for the Western Cape, predict with the fitted models, report the change. About 5 to 6.6 EECU-hours, in January. | Opus, medium | S | `src/wardpop/evaluate/errors.py`, `docs/results.md` | One table. | How much one input year matters. |
 
 ## Week 8: release and one-command rebuild (4 to 10 Jan)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T4.4 | `export` stage: release files exactly as specified in `architecture.md`, with `schema.json` and `manifest.json`. Static JSON per ward. | Opus, medium | M | `src/wardpop/export/*.py`, `tests/export/*` | `data/release/v0.9.0/` matches the spec. A test validates the files against `schema.json`. | Treating data as a versioned product. |
+| T4.4 | `export` stage, full: release files as specified in `architecture.md` less the columns dropped by decision M8, with `schema.json` and `manifest.json`. Static JSON per ward. Geometry files are written only to a folder that is never published without MDB's permission. | Opus, medium | M | `src/wardpop/export/*.py`, `tests/export/*` | `data/release/v0.9.0/` matches the spec. A test validates the files against `schema.json`. | Versioning a data product. |
 | T4.5 | `wardpop all` with hash-based stage skipping, and the full pipeline run in CI on the synthetic fixture. README section on reproducing. | Sonnet, medium | M | `src/wardpop/cli.py`, `src/wardpop/pipeline.py`, `tests/test_pipeline.py`, `.github/workflows/ci.yml`, `README.md` | From a clean `data/` plus the manual files and cached Earth Engine exports, one command rebuilds the release. CI runs the fixture pipeline. | Reproducibility as something you test. |
-| **R3** | **Fable review.** Bring: coverage tables, the conformal code and test, the release folder, `schema.json`. Sign-off on uncertainty and a freeze of the release schema. | Fable, xhigh | M | | Schema frozen. v1.0.0 can be cut. | |
+| R3 | **Uncertainty and schema review.** Fresh session. Sections A (items 1, 2, 6), C, E, G and the R3 list. The build session first writes `docs/review-notes/R3.md`. | Opus, xhigh | M | `docs/review-notes/R3.md` | Schema frozen. v1.0.0 can be cut. | |
 
-## Week 9: API and map (11 to 17 Jan)
+## Week 9: national site (11 to 17 Jan)
+
+11 January is the MDB cut-off (decision L5). If no permission is on file, T5.3 and T5.4 are skipped and the site launches as tables and charts.
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T5.1 | FastAPI app with the endpoints in `architecture.md`, response models, cache headers, pagination, tests, OpenAPI descriptions. | Sonnet, medium | M | `api/*`, `tests/api/*` | Tests pass. Every response carries `kind`, the interval and the model version. | A typed read-only API (close to what you know from TypeScript). |
-| T5.2 | Deploy the API to Vercel after checking current Hobby limits and rate-limiting options. Document limits. Confirm the static JSON fallback works. | Sonnet, low | S | `api/vercel.json`, `docs/api.md` | Public URL answers. Limits documented with links. Ubayd approves the deploy. | Serverless limits and why caching does most of the work. |
-| T5.3 | Tile build workflow: tippecanoe in GitHub Actions turns the release GeoJSON into `wards.pmtiles` and attaches it to the release. | Sonnet, medium | S | `.github/workflows/tiles.yml` | A PMTiles file on the release. Its size is recorded. | Vector tiles and why a single static file can replace a tile server. |
-| T5.4 | Map app: MapLibre choropleth, ward search, ward panel with estimate, interval, comparison figure and caveat, municipality table, method and downloads pages. Tokens file copied from SA Data Hub with commit hash. | Sonnet, medium | L | `web/*` | Works at phone and desktop width. Every number is reachable without the map. Lighthouse run recorded. | MapLibre and PMTiles in a stack you already know. |
+| T5.4n | Site moves from the pilot to the national release: all nine provinces, the full intervals, a municipality table, a downloads page, the pilot label removed. Still `noindex` until launch. | Sonnet, medium | M | `web/*` | Works at phone and desktop width. Every number is reachable without a map. Lighthouse run recorded. | |
+| T5.3 | Only with MDB permission. Tile build workflow: tippecanoe in GitHub Actions turns the release GeoJSON into `wards.pmtiles` and attaches it to the release. Read the workflow's third-party steps before adding them. | Sonnet, medium | S | `.github/workflows/tiles.yml` | A PMTiles file on the release. Its size is recorded. | Vector tiles and why a single static file can replace a tile server. |
+| T5.4 | Only with MDB permission. Public map: MapLibre choropleth from the PMTiles file, ward search, ward panel with estimate, interval, comparison figure and caveat. MDB credited in the wording it asked for. | Sonnet, medium | M | `web/*` | The map is one route to the numbers, never the only one. Basemap licence recorded. | MapLibre and PMTiles. |
+| T5.1 | Optional, first thing cut. FastAPI app with the endpoints in `architecture.md`. Do it only if weeks 1 to 8 finished on time. | Sonnet, medium | M | `api/*`, `tests/api/*` | Tests pass. Every response carries `kind`, the interval and the model version. | A typed read-only API. |
+| T5.2 | Optional, with T5.1. Deploy the API after checking current Hobby limits. Ubayd approves and runs the deploy. | Sonnet, low | S | `api/vercel.json`, `docs/api.md` | Public URL answers. Limits documented with links. | Serverless limits and why caching does most of the work. |
 
 ## Week 10: polish and documentation (18 to 24 Jan)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T5.5 | Accessibility and performance pass: keyboard use, contrast, colour-blind-safe scale, loading, empty and error states. | Sonnet, medium | M | `web/*` | Checklist in the pull request with results. | Accessible data visualisation. |
-| T5.6 | Copy check: a CI test for the banned phrases, and a read of every page against `responsible-ai.md`. | Opus, medium | S | `tests/test_copy.py`, `.github/workflows/ci.yml`, `web/*` | Test in CI. A list of every sentence changed. | Why wording is part of the method here. |
-| T6.1 | Model card and data card from the outlines, filled with real numbers from `results.md`. | Opus, medium (draft), Ubayd (edit) | M | `docs/model-card.md`, `docs/data-card.md` | Every number traces to `results.md`. Ubayd has edited both. | What a model card is for. |
-| T6.2 | README a recruiter can read in two minutes: what it is, one map image, headline results with baselines, how to reproduce, limits. | Sonnet, low (draft), Ubayd (edit) | S | `README.md` | Passes the writing-style check. No number that is not in `results.md`. | Presenting results without overselling. |
+| T5.5 | Accessibility and performance pass: keyboard use, contrast, colour-blind-safe scale, loading, empty and error states. Token drift check script against SA Data Hub. | Sonnet, medium | M | `web/*`, `scripts/check-tokens.mjs` | Checklist in the pull request with results. | Accessible data visualisation. |
+| T6.1 | Model card and data card from the outlines in `responsible-ai.md`, filled with real numbers from `results.md`. | Opus, medium (draft), Ubayd (edit) | M | `docs/model-card.md`, `docs/data-card.md` | Every number traces to `results.md`. Ubayd has edited both. | What a model card is for. |
+| T6.2 | README a recruiter can read in two minutes: what it is, one chart, headline results with baselines, how to reproduce, limits. | Sonnet, low (draft), Ubayd (edit) | S | `README.md` | Passes the writing-style check. No number that is not in `results.md`. | Presenting results without overselling. |
 
-## Week 11: write-up, review, integration (25 to 31 Jan)
+## Week 11: write-up, launch review, link (25 to 31 Jan)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
 | T6.3 | Blog post, written by Ubayd from his notes. Opus edits for accuracy against `results.md` and wording rules only. | Ubayd, then Opus, medium | L | `docs/blog-post.md` | A post Ubayd wrote and can defend line by line. | Explaining ML work to a general reader. |
-| T6.4 | Short paper-style report: method, results, limitations, 4 to 6 pages. | Opus, high (draft), Ubayd (edit) | M | `docs/report.md` | Every claim has a table or figure behind it. | The shape of a methods paper. |
-| **R4** | **Fable review before launch.** Bring: the live site URL, README, model card, blog post, report. Check against `responsible-ai.md` and for any claim the results do not support. | Fable, high | M | | Launch go, or a fix list. | |
-| T6b.1 | Labs subdomain: add `labs.sadatahub.tech` to the map project in Vercel, then Ubayd adds the CNAME record at the registrar (DNS is on orderbox nameservers, not Vercel). Check the Hobby plan allows it first. Token drift check script. | Sonnet, low, with Ubayd for DNS | S | `web/next.config.*`, `scripts/check-tokens.mjs`, `docs/sa-data-hub-integration.md` | The map answers at `labs.sadatahub.tech`, or a note says why not. | DNS records, and hosting one product across two repos. |
-| T6b.2 | In the SA Data Hub repo: one link to the Labs site, placed and worded so it cannot be read as an official figure. Nothing else: no import, no new category, no new data type. | Sonnet, low | S | SA Data Hub: one component or page, its test | Pull request open, SA Data Hub CI green. Ubayd merges. | Keeping a live site stable while linking new work to it. |
+| T6.4 | Short paper-style report: method, results, limitations, the crosswalk test as a negative result, 4 to 6 pages. | Opus, high (draft), Ubayd (edit) | M | `docs/report.md` | Every claim has a table or figure behind it. | The shape of a methods paper. |
+| R4 | **Launch review.** Fresh session. Sections D, E, F, G and the R4 list. The build session first writes `docs/review-notes/R4.md`, including Ubayd's three-reader notes. | Opus, xhigh | M | `docs/review-notes/R4.md` | Launch go, or a change list. | |
+| T6b.2 | In the SA Data Hub repo: one link to the Labs site, placed and worded so it cannot be read as an official figure. Nothing else. | Sonnet, low | S | SA Data Hub: one component or page, its test | Pull request open, SA Data Hub CI green. Ubayd merges. | Keeping a live site stable while linking new work to it. |
 
 ## Week 12: launch and buffer (1 to 7 Feb)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
-| T6.5 | Cut v1.0.0, make the repo public if it is not already, post. Each needs Ubayd's explicit yes. | Ubayd | S | | Release published. | |
-| T7.1 | Stretch, first choice: Census 2011 back-test, the buildings idea trained and tested on Census 2011 ward figures with 2011-era covariates. | Opus, xhigh | L | `src/wardpop/backtest/*` | A results section comparing the method with real counts. | The strongest evidence the project can produce. |
-| T7.3 | Stretch: 100 m grid by built volume. | Opus, high | M | `src/wardpop/export/grid.py` | A raster layer on the map, labelled as a visual aid. | Dasymetric mapping. |
+| T6.5 | Remove `noindex`, cut v1.0.0, make the repo public if it is not already, post. Each needs Ubayd's explicit yes. | Ubayd | S | | Release published. | |
+| T7.1 | Stretch, first choice: Census 2011 back-test, the buildings idea trained and tested on Census 2011 ward figures on the 2011 wards with 2011-era covariates. Needs no crosswalk. | Opus, xhigh | L | `src/wardpop/backtest/*` | A results section comparing the method with census counts from a second year. | The strongest evidence the project can produce. |
+| T7.3 | Stretch: 100 m grid by built volume. | Opus, high | M | `src/wardpop/export/grid.py` | A raster layer, labelled as a visual aid. | Dasymetric mapping. |
 | T7.4 | Stretch, last: small convolutional network on Sentinel-2 patches on Kaggle, same folds. | Opus, high, with Ubayd running the notebooks | L | `notebooks/kaggle/*` | A row in the results table, whether or not it beats LightGBM. | Deep learning on imagery, with a fair comparison. |
 
 The buffer in week 12 is for whatever slipped. Something will.
 
+## Earth Engine budget
+
+Rates are from the Western Cape runs. The cap is 110 logged hours a month (decision C2). Full reasoning in `docs/review-notes/R1.md`.
+
+| Month | Planned | EECU-hours |
+|---|---|---|
+| November | Used so far | 62.0 |
+| | T1.9 Western Cape rerun at version 3 | 5 to 6.6 |
+| | T2.1a 16 m check | 1.3 to 2.6 |
+| | T2.1a buildings 2022, other eight provinces (42 to 55 in all), as many as fit | up to the 110 guard |
+| December | Rest of buildings 2022 | 0 to 17 |
+| | Buildings 2016: at 16 m, or at 8 m if the check fails | 11 to 21, or 43 |
+| | Land cover | 30.2 |
+| | Terrain, lights, GHSL, dense distance | 3.9 |
+| | Comparison products (estimate) | 1 |
+| | V3 polygons | about 0 logged, unknown real |
+| | **December total** | **46 to 73, or 78 to 94** |
+| January | Western Cape 2021 sensitivity, reruns after R2 | under 20 planned |
+
+If nothing national runs in November, December carries 88 to 128 hours with 2016 at 16 m and 120 to 149 at 8 m.
+
 ## Model and usage budget
 
-- Fable: four reviews, nothing else.
-- Opus at xhigh: five tasks only (T1.8, T2.2, T3.2, T4.1, and T7.1 if reached). These are the ones where a quiet mistake invalidates the results.
-- The crosswalk added one L task and two S tasks. Week 3 is now the fullest week. If it overruns, T1.4 slips into week 4 and T1.5 into week 5. Nothing downstream of the buildings-only model waits on the crosswalk.
-- Sonnet does scaffolding, the API, the frontend, CI and doc formatting.
-- If a week's usage runs short, do the Ubayd tasks. They are scheduled every week for that reason and they are the learning.
+- Opus at xhigh: T2.2, T4.0, T3.2, T4.1, the four reviews, and T7.1 if reached. These are the ones where a quiet mistake invalidates the results.
+- Opus at high: T1.9, T2.3, T3.0, T3.3, T3.5, T6.4. Opus at medium: extraction runs and drafts.
+- Sonnet does the features join, exports, the site, CI, deploys and doc formatting.
+- If a week's usage runs short, do the Ubayd tasks. They are scheduled most weeks for that reason and they are the learning.
+- Week 2 is the fullest week. If it overruns, the pilot ships in week 3 and national extraction (T2.1b) still starts on 1 December, because it runs on Google's side.
 
 ## Risks and fallbacks
 
 | Risk | Likelihood | Fallback |
 |---|---|---|
-| MDB does not permit publishing ward geometry (the boundary files carry no licence) | Medium. Analysis can proceed regardless. | Publish tables without geometry and let users join to MDB's own download. A public ward map is not possible without ward polygons, so the map becomes a chart-and-table site. Ask early (T0.7). |
-| Boundary files for 2020, 2016 or 2011 do not match the tables | Closed on 15 November: all three match exactly, after dropping duplicates in the 2011 file. | Re-asserted as a test in T1.1b. |
-| The crosswalk fails its test | Medium | Drop the census-informed model, `population_2011` and the negative-growth flag. Report the test result as a finding. Do not loosen the pass marks. |
-| The 119 raked wards distort results and cannot be identified | Certain, small | Report metrics with and without negative-growth wards (if the crosswalk passed). State the limit plainly either way. |
-| The reuse terms on the Stats SA site are stricter than the wording found in its publications | Low | Publish estimates and differences without republishing the Stats SA ward figures, and link to the source file instead. |
-| Earth Engine quota: national extraction exceeds 150 EECU-hours a month | Medium. Known at R1 from the pilot's log. | Spread the run over two calendar months (December and January both fall in the plan). Drop the V3 polygon features, the most expensive group. Over quota is slower, not blocked. |
-| Earth Engine registration is refused or delayed | Low | Start T0.3 on day 1. Features from GHSL and WorldCover can be downloaded as country-sized files if needed, at the cost of the building height features. |
-| The model does not beat the simple baselines | Real possibility | Publish that. "Building volume alone gets within X%, and extra features add little" is an honest result with the same pipeline, intervals and map. |
+| MDB does not permit publishing ward geometry, or does not answer | Medium | Decision L5: tables and charts, no map, and users join to MDB's own download. The private map stays private. Ask today (T0.7), follow up on 30 November. |
+| The version 3 extract costs much more than version 2 | Low | T1.9 stops if the Cape Town batch costs more than 1.3 times its old cost. Then drop `presence_area_m2` first, keep built volume. |
+| Unmasked volume turns out badly contaminated in rural provinces | Medium | Both volume columns are extracted and both B2 rows are reported. The model sees both. |
+| The 16 m check for 2016 fails | Low | 2016 runs at 8 m. December still fits (78 to 94 hours). |
+| Cloud Monitoring shows much more use than the log | Unknown | Lower the guard by the gap. V3 moves to January. |
+| Earth Engine quota exceeded anyway | Low | Over quota is slower, not blocked. Wait for the next month. Never add a billing account. |
+| The pilot model does not beat B0b or the simple baselines | Real possibility | Publish that, as a pilot. It is an honest result and the site still works. |
+| The national model does not beat the baselines | Real possibility | Publish that. "Building volume alone gets within X%, and extra features add little" uses the same pipeline, intervals and site. |
+| Pilot intervals have poor coverage with 6 groups | Likely to be rough | Report the measured coverage and the caveat. If per-district coverage is far off, the ward table stays behind the login until T4.1. |
+| The 119 raked wards distort results and cannot be identified | Certain, small | State the limit plainly (M17). |
+| The reuse terms on the Stats SA site are stricter than the wording found in its publications | Low | Publish estimates and intervals without the Stats SA ward figures, and link to the source file. |
 | Laptop memory | Medium | Rules in `architecture.md`. Kaggle CPU notebooks as a second machine. |
 | Claude usage limits | Medium | Task sizing above. Ubayd tasks fill gaps. |
-| A free tier changes | Medium over a year | Static release files and static JSON fallback mean the map and data survive without the API host. |
-| Scope creep (grid, deep learning, 2011 change) | High | Stretch items are only in week 12 and only after R4. |
-| Results are read as a claim about the census | Medium | `responsible-ai.md`, the CI copy check, review R4. |
+| A free tier changes | Medium over a year | Static release files mean the site and data survive without any API host. |
+| Scope creep (grid, deep learning, API) | High | Stretch items are only in week 12 and only after R4. The API is optional. |
+| Results are read as a claim about the census | Medium | `responsible-ai.md`, the CI copy check from week 2, reviews RP and R4, a quiet pilot. |
 
 ## Minimum version that is still worth showing
 
 If time runs short, finish this and stop:
 
-1. Pipeline from manual files and cached exports to release files, one command, tested in CI (through T4.5).
-2. Out-of-fold ward estimates for the whole country with spatial cross-validation, baselines on the same folds, and the random-versus-spatial comparison.
-3. Calibrated 90% intervals with measured coverage.
-4. A static map with ward search, reading the static JSON files. No Python API.
-5. README, model card and one blog post.
+1. The Western Cape pilot site, live.
+2. Pipeline from manual files and cached exports to release files, one command, tested in CI (through T4.5).
+3. Out-of-fold ward estimates for the whole country with spatial cross-validation, baselines on the same folds, and the random-versus-spatial comparison.
+4. Calibrated 90% intervals with measured coverage.
+5. The national site as tables and charts, reading static JSON. No Python API, and a map only if MDB agrees.
+6. README, model card and one blog post.
 
-This is the buildings-only project. It needs the 2020 boundary file and none of the Census 2011 work.
+Cut first: the FastAPI deployment, the IEC check, the report, every stretch item.
 
-Cut first: the census-informed model and crosswalk, the IEC check, the FastAPI deployment, the Labs subdomain, the report, every stretch item.
-
-## Prompt for the first Claude Code task (T0.2)
-
-`uv` is installed and T0.2 is done.
+## Prompt for the next task (T1.9)
 
 ```
-Read CLAUDE.md and docs/architecture.md (sections "Repo layout", "Tooling", "CI" only).
-Task T0.2: create the repo skeleton. uv project named sa-ward-population with a src-layout
-package `wardpop`; a Typer CLI in src/wardpop/cli.py with stub commands for each pipeline
-stage (ingest, crosswalk, ee, features, folds, train, evaluate, export, all) that print
-"not implemented" and exit 0; src/wardpop/config.py holding paths and a version string;
-ruff, mypy (strict on src/) and pytest configured in pyproject.toml; one test that
-`wardpop --help` lists every stage; .env.example with EE_PROJECT; LICENSE (MIT) and
-LICENSE-DATA.md (CC BY-NC 4.0 for columns this project produces, a statement that Stats SA
-figures stay under Stats SA's terms, and a TODO for attribution lines);
-.github/workflows/ci.yml running uv sync --frozen, ruff check, ruff format --check, mypy
-src, pytest. A .gitignore already exists: extend it, do not replace it, and keep data/
-ignored except data/raw-manifest.json. Do not touch anything in data/raw/. Do not add any
-pipeline logic, Earth Engine code, API or web code.
-main is protected: work on a branch named chore/repo-skeleton and open a pull request only
-when I ask. Show me the plan first since this touches more than three files. Done means
-all four checks pass locally and you paste their output, and `git ls-files data` shows
-only data/raw-manifest.json. End with the NEXT block.
+Read CLAUDE.md, docs/decisions.md (sections "Features and Earth Engine" and "Compute and
+money"), the T1.9 row in docs/implementation-plan.md, Finding 2 in docs/review-notes/R1.md,
+and docs/notes/buildings-check.md.
+Task T1.9: buildings extract version 3, decisions F4, F5 and F9. In
+src/wardpop/ee/client.py add two bands to the building image and its reducer outputs:
+building_volume_built_m3 (height times pixel area over pixels where presence is at least the
+threshold) and presence_area_m2 (presence times pixel area, no threshold). Bump the method
+version to 3. In buildings.py derive height_mean_m as building_volume_built_m3 /
+built_area_m2 (empty where built area is 0). Update the pandera schema, the feature registry
+entries (unit and one-line definition each) and the tests. Make the growth guard compare the
+definitions of the two columns growth uses (count and unmasked volume, same source), not the
+whole extract version, so the stored 2016 Western Cape file stays valid; keep a test for it.
+Extend the T1.3 scale check to the two new bands and to height_p90_m on the five T1.3 wards
+plus 10502004, 10102006 and 10405011 (8 and 16 m only for wards over 500 km2), and add the
+table to docs/notes/buildings-check.md together with, per Western Cape ward type, the share
+of unmasked volume that lies outside built pixels. Then rerun the Western Cape for 2022,
+Cape Town batch first: if that batch costs more than 581 EECU-seconds (1.3 times its
+version 2 cost), stop and report. Lower the monthly guard to 110 logged hours (decision C2).
+Record EECU in docs/ee-setup.md. Do not add any other band, do not touch the 2016 extract,
+do not join population anywhere, and do not start any other province.
+Branch feat/buildings-v3. State a short plan in the PR description and proceed under the
+autonomy rules. Done means the four checks pass with pasted output, buildings_2022_WC.csv has 406 rows at
+version 3 with no empty values outside the documented ones, and the note has the scale
+table. End with the NEXT block.
 ```

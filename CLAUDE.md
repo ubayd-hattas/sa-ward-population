@@ -2,7 +2,9 @@
 
 Independent ML estimates of 2022 population for South African wards (2020 boundaries), from open satellite-derived building data. Not affiliated with Stats SA.
 
-Read before any task: the task's row in `docs/implementation-plan.md` and only the doc sections it names. Do not re-read the whole repo.
+Read before any task: `docs/decisions.md`, the task's row in `docs/implementation-plan.md`, and only the doc sections it names. Do not re-read the whole repo.
+
+`docs/decisions.md` lists every standing decision and wins over older docs. Do not reopen one without new evidence. If you have new evidence on method, licence or framing, stop and ask Ubayd. Add a line there for any new standing decision, in the same PR.
 
 ## Commands
 
@@ -28,7 +30,7 @@ Done means all four checks pass and you paste the real output.
 3. Never commit data files, secrets or `.env`. Variable names go in `.env.example`.
 4. Memory: 8 GB laptop. Polars or DuckDB for tables. GeoPandas only in `ingest/`. No stage holds more than the feature table.
 5. IDs (`ward_id`, municipality codes) are strings. Every ward table carries `boundary_year`. Never join two ward vintages (2011, 2016, 2020) by code: codes are reused for different polygons. Use the crosswalk tables.
-6. No leakage. No population product, target-derived value, or region identifier as a feature. The buildings-only model (the `estimate` column) gets no census figure of any year. Census 2011 features go only into the census-informed model. Any ratio, scaler, threshold or imputation is fitted on training folds only. Folds come from `data/processed/folds.parquet`, never re-split. Published estimates are out-of-fold. Checklist: `docs/method.md` section 10.
+6. No leakage. No population product, target-derived value, or region identifier as a feature. The buildings-only model (the `estimate` column) gets no census figure of any year. There is no census-informed model: the crosswalk failed its test and it was dropped at review R1 (decision M8). The crosswalk tables feed no model. Model features come only from the allow-list in the feature registry. Any ratio, scaler, threshold or imputation is fitted on training folds only. Folds come from `data/processed/folds.parquet`, never re-split. Published estimates are out-of-fold. Checklist: `docs/method.md` section 10.
 7. Every Earth Engine reduction sets `scale` and `crs` explicitly.
 8. Every pipeline step ships with tests and a pandera schema on its output.
 9. Wording: follow `docs/responsible-ai.md`. Say "model estimate" and "areas where independent estimates differ". Never "census error", "ground truth" or "more accurate than" official figures. Every number is shown with its interval.
@@ -47,13 +49,17 @@ Finish with the final message format from the global instructions, then this blo
 ```
 NEXT
 Task: <task ID and name>
-Model: Opus | Sonnet | Fable | Ubayd
+Model: Opus | Sonnet | Ubayd
 Effort: low | medium | high | xhigh | max
 Why: <one line on why this model and effort>
 Prompt: <the exact prompt to paste into Claude Code to start it>
 ```
 
-If the next row is a Fable review (R1 to R4), say so and list what to bring.
+If the next row is a review point (RP, R2, R3 or R4), say so, list what to bring, and give the prompt for a fresh Opus session at xhigh.
+
+## Reviews
+
+Review points are run by Opus at xhigh, following `docs/review-checklist.md`, in a fresh session that wrote none of the code or copy under review. The reviewer changes no code, test, pass mark or data. It appends its verdict to `docs/review-notes/<ID>.md`. Changes it asks for become separate tasks. A reviewer does not move a pass mark and does not reopen `docs/decisions.md`: it writes down the evidence and leaves the decision to Ubayd.
 
 ## Autonomy rules
 
@@ -69,10 +75,11 @@ Ubayd has asked for autonomous work through the plan. Follow these until he with
 
 ### Stop only when
 
-- The next task is tagged Opus, Fable or Ubayd (model switch or manual work). Stop and give the NEXT block.
+- The next task is tagged Ubayd, or tagged with a different model from this session's, or tagged with a higher effort than this session's. Stop and give the NEXT block. If the next task has the same model and the same or a lower effort (an Opus session reaching another Opus task, for example), continue.
 - A decision would change the method, the data licence position or the framing rules in `docs/responsible-ai.md`.
-- A review point marked in the implementation plan is reached. Write `docs/review-notes/<milestone>.md` summarising what was built, what was verified and open questions, ready for Fable.
+- A review point marked in the implementation plan is reached. Write `docs/review-notes/<ID>.md` summarising what was built, what was verified and open questions, then stop. The review runs in a fresh Opus session at xhigh. A session never reviews its own work, and never continues past a review that has not returned a go.
 - Anything would touch `data/raw` contents, real secrets (keys, tokens, credentials), branch protection or another repo.
+- A deploy, a DNS change, a public repo or a post is next. Each needs Ubayd's yes in that session.
 - Earth Engine authentication needs Ubayd's browser sign-in.
 
 Do not ask about anything else. Make the reasonable call, note it in the PR description, and keep going. When stopping, give a short summary: tasks completed, PRs merged, anything Ubayd must do, and the NEXT block.
