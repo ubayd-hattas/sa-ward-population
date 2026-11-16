@@ -2,6 +2,8 @@
 
 Written 15 November 2026. Working name: `sa-ward-population`. Python package: `wardpop`.
 
+**Amended at review R1, 16 November 2026.** `docs/decisions.md` wins where the two disagree. The crosswalk failed its test, so the release has no `estimate_informed`, `population_2011` or `negative_growth_flag` columns and `processed/census_history_on_2020wards.parquet` is never written (M8). Geometry files are published only with MDB's permission (L2, L5). The copy check covers public copy only (W9). The API is optional (C7).
+
 ## Principles
 
 1. Earth Engine does the heavy geospatial work. The laptop only ever holds small tables (thousands of rows).
@@ -114,9 +116,9 @@ release/v1.0.0/
 | `estimate` | int | Out-of-fold point estimate from the buildings-only model. |
 | `interval_low`, `interval_high` | int | 90% prediction interval for `estimate`. |
 | `estimate_constrained` | int | `estimate` scaled to the Census 2022 municipal total. |
-| `estimate_informed`, `informed_low`, `informed_high` | int | Out-of-fold estimate and interval from the census-informed model. Present only if the crosswalk passed its test. |
-| `population_2011` | float | Census 2011 population carried onto this ward by the crosswalk. Stats SA terms apply. |
-| `negative_growth_flag` | bool | Reference population is below `population_2011`. A reporting flag, see `method.md` section 3b. |
+| `estimate_informed`, `informed_low`, `informed_high` | | Not published. The crosswalk failed its test (decision M8). |
+| `population_2011` | | Not published, same reason. |
+| `negative_growth_flag` | | Not published, same reason. |
 | `reference_population` | int | Stats SA ward-level estimate, with source named in `schema.json`. |
 | `difference_pct` | float | `(estimate - reference) / reference`. |
 | `settlement_type` | string | From `method.md` section 8. |

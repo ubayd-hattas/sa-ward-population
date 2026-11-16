@@ -27,13 +27,13 @@ Other rules:
 - When the Census 2022 undercount is mentioned, cite the Post-enumeration Survey figure, give Stats SA's position and the published critique, and add no opinion.
 - Stats SA is credited as the source of every official figure shown, with the product name.
 - Official figures and model estimates never share a column, a series or a colour without a label. In data files the `kind` field separates them.
-- A CI check searches public copy for the phrases in the right-hand column.
+- A CI check searches public copy for the phrases in the right-hand column. Public copy means `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post (decision W9).
+- Western Cape pilot results are published only as a pilot, with this sentence beside every table and on the ward page: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added." The pilot site is not indexed, not posted about and not linked from SA Data Hub until review R4 (decisions W4 and W5).
 
 ## Known limitations
 
 1. **The comparison figures are estimates too.** Stats SA calls its 2022 ward figures small area estimates. 4,349 wards carry PES-adjusted Census 2022 figures, 119 carry values raked from the 2011 distribution, and 287 wards had an unresolved collection status. The files do not identify the 119 or the 287. Our accuracy numbers measure agreement with that product.
-1a. **The census-informed estimate is not independent.** It uses Census 2011 figures, and in the 119 raked wards those figures are an ingredient of the comparison figure. Only the buildings-only estimate is described as independent.
-1b. **The crosswalk adds error.** Census 2011 figures were moved onto 2020 wards using 2016 building locations. `population_2011` and the negative-growth flag inherit that error. The flag marks wards for a closer look and is never described as showing a decline or a problem.
+1a. **No census-informed estimate is published.** The crosswalk that would have carried Census 2011 figures onto 2020 wards failed its test, fixed in advance, and the result was accepted at review R1 (decision M8 in `docs/decisions.md`). There is no `population_2011` column and no negative-growth flag. The test and its result are reported as a finding.
 2. **Buildings are not people.** Open Buildings does not say what a building is used for. Factories, sheds, schools and empty holiday homes are counted the same as homes.
 3. **Detection quality varies.** Dense informal settlement, tree cover and cloudy regions have less reliable building detection. Confidence in the temporal layer is uncalibrated and varies by place and year.
 4. **Dates do not match exactly.** Census night was in early 2022. Building layers are mid-year or undated.
@@ -88,6 +88,6 @@ Following Gebru et al. 2018, [Datasheets for Datasets](https://arxiv.org/abs/180
 
 ## Before launch
 
-- Review R4 (Fable) reads every public page against this file.
+- Review RP (before the pilot site is public) and review R4 (before launch) read every public page against this file. Both are run by Opus at xhigh with `docs/review-checklist.md`.
 - Ubayd reads the site as a ward councillor, a journalist and a Stats SA analyst would, and notes any sentence each could reasonably object to.
 - Consider sending Stats SA a short courtesy email with the link before posting publicly. Ubayd's decision. It needs his explicit yes.

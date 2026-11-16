@@ -1,0 +1,134 @@
+# Standing decisions
+
+Every decision made so far, one line each. Started at review R1 on 16 November 2026.
+
+**How to use this file**
+
+- Read it before any task. Where it disagrees with an older doc, this file wins.
+- Do not reopen a decision because you would have chosen differently. Reopen one only with new evidence, and then stop and ask Ubayd: a change to method, licence position or framing is his call.
+- Pass marks and decision rules are written down before the result they judge. They are never moved afterwards. (P3)
+- When a task or review makes a new standing decision, add a line here in the same PR: next free ID, date, decision, reason.
+
+"R1" in the date column means decided at review R1, 16 November 2026 (`docs/review-notes/R1.md`).
+
+## Method
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| M1 | 15 Nov | One row per 2020 ward. Target is log population density. The point estimate is the median prediction turned back into people. | Populations and areas span orders of magnitude. A log error means the same percentage everywhere. |
+| M2 | 15 Nov | Every published ward estimate is out-of-fold: it comes from a model trained without that ward's district. | Otherwise the model partly recites its training target and "independent" is untrue. |
+| M3 | 15 Nov | Primary validation is district-grouped 5-fold over 52 groups, assigned once with a fixed seed and read from `data/processed/folds.parquet`. Leave-one-province-out is the harsher check. Random 5-fold is for reference only. | Neighbouring wards look alike, so random splits report errors that are too low. |
+| M4 | 15 Nov | Hyperparameters are tuned inside the training folds, with inner folds also grouped by district. | Tuning on test folds leaks. |
+| M5 | 15 Nov | Never a feature: any population product (WorldPop, GHS-POP, Meta), anything derived from the 2022 target, province, district or municipality identifiers, coordinates. | Census information through the back door, or regional memorising. |
+| M6 | 15 Nov | Baselines B0 to B3 run on the same fold file as the model. Every ratio is fitted on training folds only. | A model is only worth publishing if it beats simple methods under the same test. |
+| M7 | R1 | Add baseline B0b: every ward gets the training-fold median ward population. | Log density and log ward area correlate at -0.96, and a constant 9,980 people has a median error of 34%. B0 is too weak a floor. |
+| M7b | R1 | Never quote R² on log density. Skill is stated against the best baseline on the same folds. | Ward area alone gives an R² of about 0.92. |
+| M8 | R1 | The crosswalk test result (FAIL, run once on 15 Nov) is accepted. Dropped for good: the census-informed model, `estimate_informed` and its interval, `population_2011`, the negative-growth flag, the dwellings history, task T3.2b, and every "with and without negative-growth wards" split. | Item 3b failed by itself (86.7% against 90%). R1 found no fault in the test. The marks were fixed in advance. |
+| M9 | R1 | The crosswalk code, weights and test stay in the repo as a tested negative result and are reported as a finding. They feed no model. Any rerun with a changed rule is post hoc and labelled so. | An honest negative result is worth keeping. A tuned rerun is not a test. |
+| M10 | 15 Nov | Model: LightGBM, small trees, strong regularisation, about 30 random-search settings. Interpretation by SHAP on out-of-fold models and by ablation. | 4,468 rows is a small table. |
+| M11 | 15 Nov | Intervals: conformalized quantile regression, calibration split by district. Coverage is reported as measured, never as guaranteed. Target for the 90% interval: 88 to 92%. | Districts are not exchangeable, so the conformal guarantee does not hold. |
+| M12 | R1 | Pilot intervals: grouped split-conformal in log space, one width per held-out district. For held-out district D, the calibration residuals come from an inner leave-one-district-out over the other five: each of them is predicted by a model trained on the remaining four. No model behind a calibration residual has seen D or the ward the residual belongs to. T3.0's out-of-fold residuals are not reused, because those models trained on D. Western Cape pilot only. T4.1 replaces it. | Rule 9 needs an interval on every published number, and the full method is weeks away. |
+| M13 | R1 | The Western Cape pilot model uses LightGBM settings written into `config.py` in task T2.2, before the first baseline or model is scored against population, with no tuning, under leave-one-district-out over the 6 Western Cape groups. That scheme is a column in `folds.parquet`. | 406 rows in 6 groups cannot support a search without tuning on the test. |
+| M14 | R1 | Feature groups for the national run are chosen by cost and prior reasoning. Western Cape model scores never decide what is extracted or kept. | `method.md` section 10: feature choices tuned on test-fold scores invalidate the results. Six groups are too few to judge anyway. |
+| M15 | R1 | Anything about the features or search space changed after seeing Western Cape pilot results is listed in `docs/notes/leakage-check.md`, and national metrics are also reported with the Western Cape left out. | The Western Cape is part of the national test. This keeps the pilot from quietly tuning it. |
+| M16 | 15 Nov | `estimate_constrained` is the estimate scaled so each municipality sums to its Census 2022 total. Simple proportional scaling. | For readers who need figures consistent with official municipal totals. |
+| M17 | 15 Nov | The 119 raked wards and the 287 unresolved wards cannot be identified. That is stated as a limit. No proxy flag is built. | Stats SA does not publish which wards they are, and the crosswalk proxy is gone (M8). |
+| M18 | 15 Nov | Grid output, the 2011 back-test and deep learning are stretch work, only after R4. | Scope. |
+
+## Features and Earth Engine
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| F1 | 15 Nov | Building presence threshold 0.5. | Closest to V3 footprint area in all nine scale and cut combinations tested (T1.3). |
+| F2 | 15 Nov | Buildings are read from the layer's stored coarser levels at 8 m, in the UTM zone of each batch. | Native 0.5 m pixels cost about 20 EECU-seconds per km², 8 m about 0.14. |
+| F3 | 15 Nov | Count and volume are treated as scale-stable (at most 0.12% between 2 and 16 m). Built area is an 8 m quantity and is described that way. | T1.3. |
+| F4 | R1 | Buildings extract version 3 freezes the band list before any national run: version 2's bands plus `building_volume_built_m3` (height times area over built pixels) and `presence_area_m2` (presence times area, no threshold). New bands and `height_p90_m` go through the T1.3 scale check. No band is added after the national run starts. | Unmasked volume is up to 4.3 times GHSL volume in large sparse wards. A band added later costs a second national run (about 47 EECU-hours). |
+| F5 | R1 | `height_mean_m` is `building_volume_built_m3 / built_area_m2`, the mean height over built pixels. The version 2 column (unmasked volume over thresholded area) is not a feature. | The old value exceeded the 90th percentile height in 284 of 406 wards. |
+| F6 | R1 | `lc_other_share` stays in the land cover table and is never a model feature. | Nine shares sum to 1, so one is the reference class. This one measures snow, moss and lichen. |
+| F7 | R1 | The model's features are an explicit allow-list in the feature registry. A test fails if any other column reaches a model. | One place to audit for leakage. |
+| F8 | R1 | `ward_area_km2` stays an allowed feature. T3.3 includes one ablation with intensive features only (no ward area, no ward totals). | Area is listed in `method.md`. The ablation shows how much comes from buildings and how much from how wards are drawn (M7). |
+| F9 | R1 | Growth uses count and volume only. The national 2016 run reads at 16 m, count and volume only, if a Western Cape check passes: median difference from the stored 8 m values at most 0.1% and every ward within 1%. If not, 8 m. The growth guard compares the definitions of the two columns it uses, not the whole extract version. | Saves about 22 to 32 EECU-hours. T1.3 and the T1.8 pilot showed both columns stable to 16 m. |
+| F10 | 15 Nov | V3 polygons at confidence 0.70 or more. Size bins under 20, 20 to 60, 60 to 150, 150 to 400, 400 m² or more. Dense cell means 1,000 buildings per km². These are fixed first guesses and are never tuned against population. | Set before any population was joined. Tuning them later would be feature choice on the test. |
+| F11 | 16 Nov | Dense-distance version 2 masks cells beyond the 512 km search radius. | Earth Engine returns about 46,341 km there instead of an empty value. |
+| F12 | 15 Nov | Read scales: land cover 10 m, GHSL 100 m, terrain 30 m, lights 100 m, dense distance 1 km. | Each was tried at two scales (T1.4). Coarser changed the answer. |
+| F13 | 15 Nov | Layer years: buildings 2022 for levels and 2016 for growth, lights 2022, land cover 2021, GHSL 2020 epoch. | Closest available to census night, February 2022. |
+| F14 | R1 | The 2021-buildings sensitivity run covers the Western Cape only. | A national rerun costs about 47 EECU-hours for one sensitivity row. |
+| F15 | R1 | Baseline B2 is run once with `building_volume_m3` and once with `building_volume_built_m3`. Both rows are reported. | Each volume is weak in different places. Reporting both avoids picking one after seeing scores. |
+| F16 | R1 | Derived features (per km² versions, volume per building) are computed on the laptop in the features stage from scale-stable columns. | No Earth Engine cost, and trees do not learn ratios easily. |
+
+## Data
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| D1 | 15 Nov | The comparison figure is Stats SA's Ward Level Small Area Population Estimates 2022 on the 2020 wards (4,468). | The only ward-level 2022 figure. |
+| D2 | 15 Nov | No request is ever made to statssa.gov.za. Stats SA files are placed by hand in `data/raw/`, kept with their downloaded names, and listed with SHA-256 in `data/raw-manifest.json`. | Same rule as SA Data Hub. |
+| D3 | 15 Nov | IDs are strings. Every ward table carries `boundary_year`. Ward vintages are never joined by code. | About half the codes shared between 2016 and 2020 are different polygons. |
+| D4 | 15 Nov | Area is measured in an equal-area projection. `Shape__Are` is never read. Exact duplicates in the 2011 file are dropped. | The files are in Web Mercator, and the 2011 file stores every ward twice. |
+| D5 | 15 Nov | Values stay fractional until publication. | The source figures are weighted. |
+| D6 | 15 Nov | Raw building polygons and rasters are never downloaded. Earth Engine reduces to per-ward tables. Every reduction sets `scale` and `crs`. | 8 GB laptop, and reproducible sums. |
+| D7 | 15 Nov | No data file is committed. `data/` is git-ignored except manifests. | Licences and repo size. |
+| D8 | 15 Nov | Comparison products (B3) are WorldPop R2025A and GHS-POP. Meta's product is left out. | Meta's census year could not be confirmed. |
+| D9 | 15 Nov | OpenStreetMap is not used in version 1. | Share-alike terms and laptop memory. |
+| D10 | 15 Nov | The IEC check (T3.7) stays conditional on Ubayd finding 2021 ward registration data on usable terms. | Not found by search, and the IEC site blocked the fetch. |
+
+## Licence
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| L1 | 15 Nov | Code is MIT. Columns this project produces are CC BY-NC 4.0. Stats SA figures stay under Stats SA's terms. | Stats SA's reuse condition forbids selling reprocessed data without permission. |
+| L2 | 15 Nov, sharpened at R1 | Until MDB gives permission, nothing that draws or redistributes MDB ward geometry is public. That covers simplified polygons, tiles, figures with boundaries, one dot per ward, and unlisted public URLs. | The portal says "No License Provided. Request permission to use". |
+| L3 | R1 | Public without MDB permission: tables keyed by ward code, and charts that draw no boundary. | A ward code is an identifier. It carries no geometry. |
+| L4 | R1 | A map with polygons may run on localhost, or on a Vercel preview deployment behind Vercel Authentication. Never on a production domain. | Access-controlled, so nothing is redistributed. Vercel's docs (15 Sep 2026) put Standard Protection on all plans. |
+| L5 | R1 | If MDB has not agreed by 11 January 2027, the launch site is tables and charts with no map. A follow-up goes two weeks after the first email. | Week 9 is when the full site is built. |
+| L6 | 15 Nov | Open Buildings is used under CC BY 4.0 (the user's choice of two). | No share-alike. |
+| L7 | 15 Nov | Stats SA ward figures may be shown, credited to Stats SA with the product name and marked as the source for our own analysis. If the terms turn out stricter, those columns are dropped and the docs link to the source. | Stats SA reuse condition as read by Ubayd on 15 Nov. |
+| L8 | 15 Nov | The repo stays private until Ubayd says otherwise. | Rule 10. |
+
+## Framing and wording
+
+IDs start with W so they cannot be confused with review points R1 to R4.
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| W1 | 15 Nov | Wording follows `responsible-ai.md`: "model estimate", "areas where independent estimates differ", "compared with Stats SA's ward-level estimates". The phrases in that file's right-hand column are never used in public copy. | A difference shows two methods disagree. It does not show which is closer. |
+| W2 | 15 Nov | Every published estimate is shown with its interval. Official figures and model estimates never share a column, series or colour without a label. | Rule 9. |
+| W3 | 15 Nov | No ranking of places by size of difference. No leaderboard. Ward pages all look the same. | Political misuse. |
+| W4 | R1 | Western Cape pilot results may be published only as a pilot, with this sentence beside them: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added." | Six groups are too few for an accuracy claim, and Ubayd wants it live early. |
+| W5 | R1 | The pilot site is public but quiet until R4: `noindex`, no posts, no link from SA Data Hub. | It is a preview. The launch comes after R4. |
+| W6 | 15 Nov | The site is a SA Data Hub Labs project at `labs.sadatahub.tech`. SA Data Hub gets one link at launch and nothing else during the break. | Keeps modelled figures apart from sourced official ones. |
+| W7 | 15 Nov | Every page header says "Independent model estimate, not an official statistic". "2022" is in the title of every page and file. | So it cannot pass for a Stats SA product or a current figure. |
+| W8 | 15 Nov | A courtesy email to Stats SA before posting is Ubayd's decision. | Needs his explicit yes. |
+| W9 | R1 | The banned-phrase CI check covers public copy: `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post. Internal engineering docs are out of scope. | `responsible-ai.md` has to list the phrases in order to ban them. |
+
+## Compute and money
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| C1 | 15 Nov | Earth Engine Community tier, 150 EECU-hours a month. Our own cap is 120. No billing account. | Free, with headroom. |
+| C2 | R1 | The quota covers batch and online use, and our log records batch tasks only. So the guard stops at 110 logged hours, holding 10 for unlogged use. Ubayd reads "Completed EECU-seconds" in Cloud Monitoring once a month and the figure goes in `ee-setup.md`. | The tiers page, read 16 Nov 2026. |
+| C3 | R1 | The national run is spread over November, December and January. No feature group is dropped. | About 120 EECU-hours remain at full specification, which equals one month's cap. |
+| C4 | 15 Nov | Work runs in province or district batches, every export is cached, and nothing is computed twice. | A failed task loses little. |
+| C5 | R1 | V3 polygon tasks are planned by wall-clock time. Their EECU is taken from the Cloud Monitoring reading (C2), not guessed. They run last in a month. | Tasks report about 0 EECU yet run 5 to 90 minutes. |
+| C6 | 15 Nov | Nothing that costs money. Laptop rules: Polars or DuckDB, GeoPandas only in `ingest/`, no stage holds more than the feature table. | R0 budget, 8 GB. |
+| C8 | R1 | No province outside the Western Cape is extracted until two things are written down: Ubayd's answer to open question O1 below, and the first Cloud Monitoring reading in `ee-setup.md` (task T0.9). | The November decision is his, and C2 and C5 mean nothing until the real meter has been read once. |
+| C7 | 15 Nov | Hosting is Vercel Hobby. The Python API is optional and is the first thing cut. Static files are the product. | A free tier can change. Static files survive. |
+
+## Process
+
+| ID | Date | Decision | Reason |
+|---|---|---|---|
+| P1 | R1 | Review points RP, R2, R3 and R4 are run by Opus at xhigh, in a fresh session that wrote none of the code, using `docs/review-checklist.md`. The verdict goes in `docs/review-notes/`. | Fable access ended on 16 Nov. A reviewer who has not seen the code being written catches more. |
+| P2 | R1 | An autonomous session continues into the next task only if it has the same model and an effort tag no higher than the session's. It always stops before a review point and before an Ubayd task. | Fewer restarts, without running a task below its effort or reviewing its own work. |
+| P3 | 15 Nov | Pass marks and decision rules are fixed before results and never moved after. | The crosswalk test is the model for this. |
+| P4 | R1 | Site data reaches the build without being committed. Ubayd runs every deploy from the laptop. | Rules 3 and 10. |
+| P5 | 15 Nov | One task per branch, conventional commits, never push to `main`. Every pipeline step ships with tests and a pandera schema. | CLAUDE.md. |
+| P6 | 15 Nov | Integration with SA Data Hub is by static versioned exports, reviewed by hand. No scheduled ingestion. | A bad run must not reach a live site. |
+
+## Open, waiting on Ubayd
+
+Write the answer and its date in the Decision column. Until then the default applies.
+
+| ID | Question | Default until answered | Decision |
+|---|---|---|---|
+| O1 | Start the national buildings 2022 extract in November, while the Western Cape slice is built? R1 recommends yes: about 39 to 42 hours of the November cap expire unused otherwise, and December then carries 88 to 111 hours instead of 46 to 73. | No national extraction. | |
+| O2 | May the Western Cape per-ward table be public before the launch review R4, labelled as a pilot and not indexed? | No. The public pilot shows results and charts only. The ward table sits behind the preview login. | |

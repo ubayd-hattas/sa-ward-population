@@ -22,7 +22,7 @@ I downloaded the ward boundary datasets for 2011, 2016 and 2021 (the 2020 delimi
 **About the project**
 The estimates are independent, are clearly labelled as model estimates with uncertainty ranges, and are not official statistics. The project is not affiliated with Statistics South Africa or with the Board. The code is open source, and the published data are free for non-commercial use.
 
-Could you tell me whether this use is permitted, whether you would like any specific wording for the credit, and whether you have a preferred licence or terms I should cite?
+Could you tell me whether this use is permitted, whether you would like any specific wording for the credit, and whether you have a preferred licence or terms I should cite? If drawing the boundaries is not possible, may I show one dot per ward at its centre instead?
 
 Thank you for your time and for making the boundaries available.
 
