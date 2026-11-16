@@ -171,3 +171,25 @@ BUILDINGS = pa.DataFrameSchema(
     ordered=True,
     name="buildings",
 )
+
+
+def _fold(n_folds: int, nullable: bool = False) -> pa.Column:
+    return pa.Column(pl.Int8, pa.Check.in_range(0, n_folds - 1), nullable=nullable)
+
+
+# Cross-validation folds (task T2.2, decisions M3 and M13). One row per 2020 ward.
+FOLDS = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "district_code": _parent_code(True),
+        "province_code": pa.Column(pl.String, pa.Check.str_matches(r"^[1-9]$")),
+        "district_5fold": _fold(5),
+        "province_lopo": _fold(9),
+        "random_5fold": _fold(5),
+        "pilot_wc": _fold(6, nullable=True),
+    },
+    strict=True,
+    ordered=True,
+    name="folds",
+)

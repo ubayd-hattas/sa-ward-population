@@ -4,6 +4,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from wardpop import __version__
 
@@ -104,3 +105,46 @@ EE_DIR: Path = INTERIM_DIR / "ee"
 EE_ASSET_FOLDER = "wardpop"
 EE_REQUEST_LIMIT_BYTES = 10_485_760  # Earth Engine refused larger requests (measured)
 EE_UPLOAD_CHUNK_BYTES = 3_000_000  # GeoJSON per upload task; 4.9 MB passed, 9 MB did not
+
+# Cross-validation (task T2.2, decision M3). The folds are assigned once from this seed and
+# stored in data/processed/folds.parquet; nothing re-splits.
+FOLD_SEED = 2022
+
+# Western Cape pilot model settings (decision M13). Written on 16 November 2026 in task T2.2,
+# before any baseline or model was scored against population, and never tuned. They are used
+# unchanged by T3.0 (the pilot model) and T4.0 (its inner leave-one-district-out).
+#
+# Chosen from decision M10 (small trees, strong regularisation) and the row counts only:
+# 406 wards; an outer training set of about 290 to 390 wards; T4.0's smallest inner training
+# set is about 189 wards (Cape Town and DC2 both held out); 44 allowed features. The T1.7
+# exploration (docs/notes/pilot-eda.md) had already put population beside the features; none
+# of its numbers informed a value here (docs/notes/leakage-check.md).
+#
+# - objective "regression_l1": the median of log density, which turns back into people
+#   without the log bias (decision M1).
+# - at most 8 leaves, depth 3, at least 20 wards per leaf: no leaf rests on a handful of
+#   wards. At 189 rows with 80% bagging a tree sees about 151 rows, so it can grow at most 7
+#   leaves there; that is accepted, not a reason to loosen the leaf size.
+# - learning rate 0.05 over a fixed 300 rounds, no early stopping (stopping on a held-out
+#   score would be tuning).
+# - 80% of rows and 80% of features per tree, L2 penalty 1: more regularisation.
+# - deterministic, single seed, 4 threads (architecture.md).
+PILOT_LGBM_ROUNDS = 300
+PILOT_LGBM_PARAMS: Mapping[str, object] = MappingProxyType(
+    {
+        "objective": "regression_l1",
+        "learning_rate": 0.05,
+        "num_leaves": 8,
+        "max_depth": 3,
+        "min_data_in_leaf": 20,
+        "bagging_fraction": 0.8,
+        "bagging_freq": 1,
+        "feature_fraction": 0.8,
+        "lambda_l2": 1.0,
+        "seed": FOLD_SEED,
+        "deterministic": True,
+        "force_row_wise": True,
+        "num_threads": 4,
+        "verbosity": -1,
+    }
+)

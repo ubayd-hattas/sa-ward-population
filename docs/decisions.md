@@ -34,6 +34,7 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | M16 | 15 Nov | `estimate_constrained` is the estimate scaled so each municipality sums to its Census 2022 total. Simple proportional scaling. | For readers who need figures consistent with official municipal totals. |
 | M17 | 15 Nov | The 119 raked wards and the 287 unresolved wards cannot be identified. That is stated as a limit. No proxy flag is built. | Stats SA does not publish which wards they are, and the crosswalk proxy is gone (M8). |
 | M18 | 15 Nov | Grid output, the 2011 back-test and deep learning are stretch work, only after R4. | Scope. |
+| M19 | 16 Nov | Folds are assigned by SHA-256 order from seed 2022, with no library random generator: district groups go greedily to the fold with the fewest wards, random folds deal wards in hash order. `folds.parquet` file SHA-256 `6c4a08d8...4c5a`, content SHA-256 `9e157e7b...e1bc` (full values in `docs/notes/leakage-check.md`). Pilot settings (M13) are in `config.PILOT_LGBM_PARAMS`: L1 objective on log density, 8 leaves, depth 3, 20 wards per leaf, 300 rounds at 0.05, no early stopping. | T2.2. The same folds on any machine, balanced (852 to 943 wards per district fold). L1 gives the median (M1). Settings from M10 and row counts only. |
 
 ## Features and Earth Engine
 

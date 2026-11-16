@@ -35,7 +35,7 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features"})
+IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features", "folds"})
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
 crosswalk_app = typer.Typer(help=STAGES["crosswalk"], no_args_is_help=True, add_completion=False)
@@ -599,6 +599,36 @@ def features(
         typer.echo(_ascii(f"features stopped: {err}"), err=True)
         raise typer.Exit(code=2) from None
     typer.echo(format_report(table, path, root=config.REPO_ROOT))
+
+
+@app.command("folds", help=STAGES["folds"])
+def folds(
+    force: Annotated[
+        bool,
+        typer.Option(help="Replace an existing folds file with different folds. Rarely right."),
+    ] = False,
+) -> None:
+    from wardpop.validation.folds import (
+        SCHEME_COLUMNS,
+        FoldsError,
+        folds_path,
+        read_ward_groups,
+        write_folds,
+    )
+
+    path = folds_path()
+    try:
+        table, hashes, written = write_folds(read_ward_groups(), path, force=force)
+    except FoldsError as err:
+        typer.echo(_ascii(f"folds stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    state = "Wrote" if written else "Unchanged"
+    typer.echo(f"{state} {path.relative_to(config.REPO_ROOT).as_posix()} ({table.height} wards)")
+    for scheme in SCHEME_COLUMNS:
+        sizes = table.group_by(scheme).len().drop_nulls(scheme).sort(scheme)["len"].to_list()
+        typer.echo(f"  {scheme}: {len(sizes)} folds, wards per fold {sizes}")
+    typer.echo(f"  file SHA-256:    {hashes.file_sha256}")
+    typer.echo(f"  content SHA-256: {hashes.content_sha256}")
 
 
 def _stub(stage: str) -> Callable[[], None]:
