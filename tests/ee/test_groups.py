@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import polars as pl
 import pytest
 from conftest import FakeEe
 
+from wardpop import config
 from wardpop.ee import context, ghsl, landcover, lights, polygons, terrain
 from wardpop.ee.feature_groups import GROUPS, all_features
 from wardpop.ee.groups import GroupBatch, GroupError, assemble_group, extract_group, plan_group
@@ -60,7 +62,9 @@ def test_group_writes_one_checked_csv(wards: pl.DataFrame, tmp_path: Path) -> No
     )
     assert path == tmp_path / "lights_2022_WC.csv"
     table = pl.read_csv(path, schema_overrides={"ward_id": pl.String})
-    assert table.columns == ["ward_id", "lights_mean", "lights_sum"]  # no district or province
+    # ward_id and the vintage, then features; no district or province (region identifiers)
+    assert table.columns == ["ward_id", "boundary_year", "lights_mean", "lights_sum"]
+    assert table["boundary_year"].to_list() == [2020] * 4
     assert table["ward_id"].to_list() == WC
     meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
     assert meta["group"]["key"] == "lights_2022"
@@ -135,11 +139,57 @@ def test_empty_value_fails_unless_allowed(wards: pl.DataFrame) -> None:
     assert table.filter(pl.col("ward_id") == WC[0])["v3_area_median_m2"].is_null().item()
 
 
-def test_low_coverage_fails(wards: pl.DataFrame) -> None:
+@pytest.mark.parametrize("factor", [0.5, 1.05])
+def test_coverage_off_either_way_fails(wards: pl.DataFrame, factor: float) -> None:
     rows = rows_for("terrain_srtm", wards)
-    rows[2]["valid_area_m2"] = float(str(rows[2]["valid_area_m2"])) * 0.5
+    rows[2]["valid_area_m2"] = float(str(rows[2]["valid_area_m2"])) * factor
     with pytest.raises(GroupError, match="coverage"):
         assemble_group(GROUPS["terrain_srtm"], rows, wards, "WC")
+
+
+def test_share_outside_zero_to_one_fails(wards: pl.DataFrame) -> None:
+    rows = rows_for("ghsl_2020", wards)
+    rows[0]["built_surface_nres"] = 50.0  # more non-residential surface than surface (10)
+    with pytest.raises(GroupError, match="schema"):
+        assemble_group(GROUPS["ghsl_2020"], rows, wards, "WC")
+
+
+# The constants each group's Earth Engine side depends on, at the version that used them. A
+# change to a constant reuses old exports unless the version is bumped too: update both here.
+PINNED: dict[str, tuple[str, dict[str, object]]] = {
+    "lights_2022": ("1", {"band": "average_masked"}),
+    "ghsl_2020": ("1", {"cell_m2": 10_000.0}),
+    "terrain_srtm": ("1", {}),
+    "landcover_2021": (
+        "1",
+        {
+            "classes": {
+                "tree": (10,),
+                "shrub": (20,),
+                "grass": (30,),
+                "crop": (40,),
+                "built": (50,),
+                "bare": (60,),
+                "water": (80,),
+                "wetland": (90, 95),
+                "other": (70, 100),
+            }
+        },
+    ),
+    "v3_sizes": ("1", {"confidence": 0.70, "edges_m2": (20, 60, 150, 400)}),
+    "context_dense_2022": (
+        "2",
+        {"dense_per_km2": 1_000.0, "grid_m": 1_000.0, "search_pixels": 512},
+    ),
+}
+
+
+def test_settings_are_pinned_to_their_version() -> None:
+    assert set(PINNED) == set(GROUPS)
+    for key, group in GROUPS.items():
+        version, settings = PINNED[key]
+        if dict(group.settings) != settings:
+            assert group.version != version, f"{key}: settings changed, bump its version"
 
 
 def frame(**cols: list[float]) -> pl.DataFrame:
@@ -194,10 +244,13 @@ def test_v3_bins_must_add_up() -> None:
 def test_local_context(wards: pl.DataFrame) -> None:
     buildings = pl.DataFrame({"ward_id": WC, "built_area_m2": [1e5, 0.0, 2e5, 3e5]})
     out = context.local_context(wards, buildings, "WC")
-    assert out.columns == ["ward_id", "ward_area_km2", "built_share"]
+    assert out.columns == ["ward_id", "boundary_year", "ward_area_km2", "built_share"]
     assert out["built_share"][1] == 0.0
-    with pytest.raises(ValueError, match="missing wards"):
+    with pytest.raises(context.LocalContextError, match="missing wards"):
         context.local_context(wards, buildings.head(2), "WC")
+    too_big = buildings.with_columns(pl.lit(1e12).alias("built_area_m2"))
+    with pytest.raises(context.LocalContextError, match="schema"):
+        context.local_context(wards, too_big, "WC")  # built share above 1
 
 
 def write_meta(path: Path, year: int, version: str | None = "2", scale: float = 8.0) -> Path:
@@ -214,61 +267,137 @@ def write_meta(path: Path, year: int, version: str | None = "2", scale: float = 
 
 def test_growth_needs_matching_runs(tmp_path: Path) -> None:
     later = pl.DataFrame(
-        {"ward_id": ["1", "2"], "building_count": [12.0, 5.0], "building_volume_m3": [60.0, 5.0]}
+        {"ward_id": WC[:2], "building_count": [12.0, 5.0], "building_volume_m3": [60.0, 5.0]}
     )
     earlier = pl.DataFrame(
-        {"ward_id": ["1", "2"], "building_count": [10.0, 0.0], "building_volume_m3": [50.0, 0.0]}
+        {"ward_id": WC[:2], "building_count": [10.0, 0.0], "building_volume_m3": [50.0, 0.0]}
     )
     a, b = write_meta(tmp_path / "a.json", 2022), write_meta(tmp_path / "b.json", 2016)
     out = growth(later, earlier, a, b)
+    assert out.columns[:2] == ["ward_id", "boundary_year"]
     assert out["count_change"].to_list() == [2.0, 5.0]
     assert out["count_ratio"].to_list() == [1.2, None]
-    with pytest.raises(GrowthError):
+    with pytest.raises(GrowthError, match="settings differ"):
         growth(later, earlier, a, write_meta(tmp_path / "c.json", 2016, scale=16.0))
-    with pytest.raises(GrowthError):
+    with pytest.raises(GrowthError, match="method version"):
         growth(later, earlier, write_meta(tmp_path / "d.json", 2022, version=None), b)
+    with pytest.raises(GrowthError, match="not the 2022 extract"):
+        growth(later, earlier, b, a)  # metas swapped
+    on_2016_wards = earlier.with_columns(pl.lit(2016).alias("boundary_year"))
+    with pytest.raises(GrowthError, match="2020 wards"):
+        growth(later, on_2016_wards, a, b)
 
 
-def test_registry_names_every_csv_column(tmp_path: Path) -> None:
+def test_registry_defines_every_feature() -> None:
     features = all_features()
     for group in GROUPS.values():
         assert {f.name for f in group.features} <= set(features)
         for f in group.features:
             assert f.unit and f.definition
-    real = Path("data/interim/ee")
-    csvs = [p for p in real.glob("*_WC.csv") if not p.name.startswith("buildings_")]
+
+
+def test_real_csvs_hold_only_registered_columns() -> None:
+    """Local check on whatever group CSVs exist; the strict schemas guard new ones anywhere."""
+    csvs = [p for p in config.EE_DIR.glob("*_*.csv") if not p.name.startswith("buildings_")]
+    csvs = [p for p in csvs if p.name != "eecu-log.csv"]
+    if not csvs:
+        pytest.skip("no feature group CSVs on this machine")
+    features = all_features()
     for csv in csvs:
         columns = pl.read_csv(csv, n_rows=1).columns
-        assert columns[0] == "ward_id"
-        unknown = set(columns[1:]) - set(features)
+        assert columns[:2] == ["ward_id", "boundary_year"], csv.name
+        unknown = set(columns[2:]) - set(features)
         assert not unknown, f"{csv.name} has unregistered columns {unknown}"
 
 
-@pytest.mark.skipif(
+LIVE = pytest.mark.skipif(
     os.environ.get("WARDPOP_LIVE_EE") != "1", reason="set WARDPOP_LIVE_EE=1 to call Earth Engine"
 )
-@pytest.mark.parametrize("key", ["lights_2022", "landcover_2021", "ghsl_2020", "terrain_srtm"])
-def test_live_group_reduction_returns_its_raw_columns(key: str) -> None:
+CPT_BOX = (18.465, -33.942, 18.475, -33.932)  # central Cape Town, about 1 km2
+SEA_BOX = (17.90, -34.30, 17.91, -34.29)  # Atlantic west of Cape Point: no buildings
+
+
+def live_wards(box: tuple[float, float, float, float]) -> Any:
     import ee
     import shapely
 
-    from wardpop import config
     from wardpop.ee.client import initialise
-    from wardpop.ee.feature_groups import MODULES
 
     initialise(config.ee_project() or "")
-    group = GROUPS[key]
-    box = shapely.geometry.mapping(shapely.box(18.465, -33.942, 18.475, -33.932))
-    wards = ee.FeatureCollection(
-        [ee.Feature(ee.Geometry(box, "EPSG:4326", False), {"ward_id": "x"})]
-    )
-    props = (
-        MODULES[key]
-        .image(group.year)
-        .reduceRegions(
-            collection=wards, reducer=ee.Reducer.sum(), scale=group.scale_m, crs="EPSG:32734"
-        )
+    geometry = ee.Geometry(shapely.geometry.mapping(shapely.box(*box)), "EPSG:4326", False)
+    return ee.FeatureCollection([ee.Feature(geometry, {"ward_id": WC[0]})])
+
+
+def as_exported(rows: Any, group_key: str) -> dict[str, Any]:
+    """The first row as the export sees it (same toDictionary call as the client)."""
+    props: dict[str, Any] = (
+        rows.map(lambda f: f.set(f.toDictionary(["ward_id", *GROUPS[group_key].raw_columns])))
         .first()
         .getInfo()["properties"]
     )
+    return props
+
+
+@LIVE
+@pytest.mark.parametrize("key", ["lights_2022", "landcover_2021", "ghsl_2020", "terrain_srtm"])
+def test_live_group_values_hold_together(key: str) -> None:
+    """Raw sums on a real box: right columns, valid area equal to the box, features pass."""
+    import ee
+    import shapely
+
+    from wardpop.ee.feature_groups import MODULES
+    from wardpop.ee.groups import feature_schema, with_boundary_year
+    from wardpop.ingest.geometry import geodesic_area_km2
+
+    group = GROUPS[key]
+    wards = live_wards(CPT_BOX)  # initialises Earth Engine
+    rows = (
+        MODULES[key]
+        .image(group.year)
+        .reduceRegions(
+            collection=wards,
+            reducer=ee.Reducer.sum(),
+            scale=group.scale_m,
+            crs="EPSG:32734",
+        )
+    )
+    props = as_exported(rows, key)
     assert set(group.raw_columns) <= set(props)
+    box_m2 = float(geodesic_area_km2(np.array([shapely.box(*CPT_BOX)]))[0]) * 1e6
+    assert props["valid_area_m2"] == pytest.approx(box_m2, rel=0.02)
+    if key == "landcover_2021":
+        classes = sum(props[f"{n}_m2"] for n in landcover.CLASSES)
+        assert classes == pytest.approx(props["valid_area_m2"], rel=1e-6)
+    if key == "ghsl_2020":
+        assert 0 < props["built_surface"] <= props["valid_area_m2"]
+        assert props["built_surface_nres"] <= props["built_surface"]
+    raw = pl.DataFrame([{c: props[c] for c in ("ward_id", *group.raw_columns)}])
+    feature_schema(key, group.features).validate(with_boundary_year(group.finalise(raw)))
+
+
+@LIVE
+def test_live_v3_sizes_on_land_and_at_sea() -> None:
+    """Bins add up on a built box; an empty box gives 0 and an empty median, not a failure."""
+    land = as_exported(polygons.rows(live_wards(CPT_BOX)), "v3_sizes")
+    assert land["count_total"] > 0
+    assert sum(land[f"count_{b}"] for b in polygons.BINS) == land["count_total"]
+    sea = as_exported(polygons.rows(live_wards(SEA_BOX)), "v3_sizes")
+    assert sea["count_total"] == 0
+    assert sea.get("area_median") is None
+
+
+@LIVE
+def test_live_dense_distance() -> None:
+    """Zero inside central Cape Town; empty beyond the search radius, which stops a run."""
+    import ee
+
+    def distance(lon: float, lat: float) -> Any:
+        point = ee.FeatureCollection(
+            [ee.Feature(ee.Geometry.Point([lon, lat]), {"ward_id": WC[0]})]
+        )
+        return as_exported(context.rows(point, "EPSG:32734"), "context_dense_2022").get(
+            "distance_m"
+        )
+
+    assert distance(18.47, -33.937) == 0
+    assert distance(10.0, -40.0) is None  # about 800 km out in the Atlantic

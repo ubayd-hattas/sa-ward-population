@@ -254,6 +254,7 @@ def ee_group(
     import ee
 
     from wardpop.ee.budget import BudgetError
+    from wardpop.ee.client import EeSetupError
     from wardpop.ee.feature_groups import GROUPS
     from wardpop.ee.groups import GroupError, extract_group
     from wardpop.ee.tasks import EeTaskError
@@ -269,10 +270,12 @@ def ee_group(
         typer.echo(_ascii(str(err)), err=True)
         raise typer.Exit(code=2) from None
     client = _ee_client("group")
-    if any(not client.asset_exists(c.asset) for c in chunks):
-        typer.echo(f"Run `uv run wardpop ee upload-wards --province {province}` first.", err=True)
-        raise typer.Exit(code=2)
     try:
+        if any(not client.asset_exists(c.asset) for c in chunks):
+            typer.echo(
+                f"Run `uv run wardpop ee upload-wards --province {province}` first.", err=True
+            )
+            raise typer.Exit(code=2)
         path = extract_group(
             client,
             GROUPS[group],
@@ -284,7 +287,7 @@ def ee_group(
             districts=district,
             echo=typer.echo,
         )
-    except (GroupError, EeTaskError, BudgetError, ee.EEException) as err:
+    except (GroupError, EeTaskError, EeSetupError, BudgetError, ee.EEException) as err:
         typer.echo(_ascii(client.scrub(f"group stopped: {err}")), err=True)
         raise typer.Exit(code=1) from None
     if path is not None:
@@ -296,10 +299,13 @@ def ee_local_features(
     province: Annotated[str, typer.Option(help="Province code, for example WC.")],
 ) -> None:
     """Growth 2016 to 2022 and local context (area, built share) from existing CSVs."""
+    import json
+    from datetime import UTC, datetime
+
     import polars as pl
 
-    from wardpop.ee.context import local_context
-    from wardpop.ee.growth import GrowthError, growth
+    from wardpop.ee.context import LocalContextError, local_context
+    from wardpop.ee.growth import GrowthError, growth, input_meta
 
     def read(name: str) -> pl.DataFrame:
         path = config.EE_DIR / name
@@ -309,19 +315,24 @@ def ee_local_features(
         return pl.read_csv(path, schema_overrides={"ward_id": pl.String})
 
     later, earlier = read(f"buildings_2022_{province}.csv"), read(f"buildings_2016_{province}.csv")
+    later_meta = config.EE_DIR / f"buildings_2022_{province}.meta.json"
+    earlier_meta = config.EE_DIR / f"buildings_2016_{province}.meta.json"
     try:
-        table = growth(
-            later,
-            earlier,
-            config.EE_DIR / f"buildings_2022_{province}.meta.json",
-            config.EE_DIR / f"buildings_2016_{province}.meta.json",
-        )
-    except GrowthError as err:
-        typer.echo(f"growth stopped: {err}", err=True)
+        table = growth(later, earlier, later_meta, earlier_meta)
+        local = local_context(_ward_table(), later, province)
+    except (GrowthError, LocalContextError) as err:
+        typer.echo(_ascii(f"local features stopped: {err}"), err=True)
         raise typer.Exit(code=1) from None
-    table.write_csv(config.EE_DIR / f"growth_2016_2022_{province}.csv")
-    local = local_context(_ward_table(), later, province)
-    local.write_csv(config.EE_DIR / f"context_local_{province}.csv")
+    created = datetime.now(UTC).isoformat(timespec="seconds")
+    for name, frame, inputs in (
+        (f"growth_2016_2022_{province}", table, input_meta(later_meta, earlier_meta)),
+        (f"context_local_{province}", local, input_meta(later_meta)),
+    ):
+        frame.write_csv(config.EE_DIR / f"{name}.csv")
+        meta = {"created_utc": created, **inputs}
+        (config.EE_DIR / f"{name}.meta.json").write_text(
+            json.dumps(meta, indent=2), encoding="utf-8"
+        )
     typer.echo(f"Wrote growth_2016_2022_{province}.csv and context_local_{province}.csv")
 
 

@@ -4,7 +4,7 @@ Each group exports raw per-ward sums from Earth Engine, one task per district, a
 together under the monthly EECU guard. A pure `finalise` function turns the raw sums into the
 features, which are checked (ward set, coverage, nulls only where a feature allows them, pandera
 schema) before anything is written. Every feature has a unit and a one-line definition in the
-registry below, and the CSV holds `ward_id` and features only.
+registry below, and the CSV holds `ward_id`, `boundary_year` and the features only.
 
 The Earth Engine side of each group lives in its own module (`lights`, `landcover`, `ghsl`,
 `terrain`, `polygons`, `context`); this module only plans, runs and checks.
@@ -13,7 +13,7 @@ The Earth Engine side of each group lives in its own module (`lights`, `landcove
 import json
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -33,6 +33,8 @@ from wardpop.ee.upload import WardChunk
 
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/groups"
 COVERAGE_MIN = 0.98
+COVERAGE_MAX = 1.02  # valid area may pass ward area slightly (edge pixels)
+BOUNDARY_YEAR = 2020  # the uploaded ward assets are the 2020 wards
 
 
 class GroupError(Exception):
@@ -60,6 +62,9 @@ class Group:
     finalise: Callable[[pl.DataFrame], pl.DataFrame] = field(compare=False, repr=False)
     eecu_per_km2_guess: float = 0.05  # used only to project cost before the first batch
     coverage_column: str | None = "valid_area_m2"
+    # Constants the Earth Engine side depends on (thresholds, bins, bands). Recorded in meta;
+    # a test pins them to `version`, so changing one without a version bump fails.
+    settings: tuple[tuple[str, object], ...] = ()
 
     def key_hash(self) -> str:
         return short_hash(self.key, self.version, self.source, str(self.year), f"{self.scale_m:g}")
@@ -125,25 +130,33 @@ def plan_group(
     return batches
 
 
-def feature_schema(group: Group) -> pa.DataFrameSchema:
+def _feature_column(feature: Feature) -> pa.Column:
+    checks = [pa.Check(lambda s: s.lazyframe.select(pl.col(s.key).is_finite()))]
+    if feature.unit.startswith("share"):
+        checks.append(pa.Check.in_range(0.0, 1.0))
+    return pa.Column(pl.Float64, checks, nullable=feature.nullable)
+
+
+def feature_schema(name: str, features: Sequence[Feature]) -> pa.DataFrameSchema:
+    """`ward_id`, `boundary_year`, then the features: finite, shares within 0 to 1."""
     return pa.DataFrameSchema(
         {
             "ward_id": pa.Column(
                 pl.String, pa.Check.str_matches(schemas.WARD_ID_PATTERN), unique=True
             ),
-            **{
-                f.name: pa.Column(
-                    pl.Float64,
-                    pa.Check(lambda s: s.lazyframe.select(pl.col(s.key).is_finite())),
-                    nullable=f.nullable,
-                )
-                for f in group.features
-            },
+            "boundary_year": pa.Column(pl.Int16, pa.Check.isin([BOUNDARY_YEAR])),
+            **{f.name: _feature_column(f) for f in features},
         },
         strict=True,
         ordered=True,
-        name=group.key,
+        name=name,
     )
+
+
+def with_boundary_year(table: pl.DataFrame) -> pl.DataFrame:
+    """Put `boundary_year` right after `ward_id`, so the ward vintage travels with the rows."""
+    year = pl.lit(BOUNDARY_YEAR, dtype=pl.Int16).alias("boundary_year")
+    return table.select("ward_id", year, pl.exclude("ward_id"))
 
 
 def assemble_group(
@@ -173,15 +186,15 @@ def assemble_group(
         cover = raw.join(expected.select("ward_id", "area_km2"), on="ward_id").with_columns(
             (pl.col(group.coverage_column) / (pl.col("area_km2") * 1e6)).alias("_cover")
         )
-        low = cover.filter(pl.col("_cover") < COVERAGE_MIN)
-        if low.height:
+        off = cover.filter(~pl.col("_cover").is_between(COVERAGE_MIN, COVERAGE_MAX))
+        if off.height:
             raise GroupError(
-                f"{group.key} {province}: {low.height} wards under {COVERAGE_MIN:.0%} "
-                f"coverage, e.g. {low['ward_id'].to_list()[:5]}"
+                f"{group.key} {province}: {off.height} wards outside {COVERAGE_MIN:.0%} to "
+                f"{COVERAGE_MAX:.0%} coverage, e.g. {off['ward_id'].to_list()[:5]}"
             )
-    table = group.finalise(raw.sort("ward_id"))
+    table = with_boundary_year(group.finalise(raw.sort("ward_id")))
     try:
-        validated: pl.DataFrame = feature_schema(group).validate(table)
+        validated: pl.DataFrame = feature_schema(group.key, group.features).validate(table)
     except (pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
         raise GroupError(f"{group.key} {province} failed its schema: {err}") from err
     return validated

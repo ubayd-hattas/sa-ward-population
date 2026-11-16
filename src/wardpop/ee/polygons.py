@@ -64,13 +64,15 @@ GROUP = Group(
         Feature(
             "v3_area_median_m2",
             "m2",
-            "Median footprint area of the ward's V3 polygons; empty with no polygons",
+            "Median footprint area of the ward's V3 polygons (Earth Engine's histogram-based "
+            "estimate); empty with no polygons",
             nullable=True,
         ),
     ),
     finalise=finalise,
     coverage_column=None,
     eecu_per_km2_guess=0.1,
+    settings=(("confidence", CONFIDENCE), ("edges_m2", EDGES_M2)),
 )
 
 

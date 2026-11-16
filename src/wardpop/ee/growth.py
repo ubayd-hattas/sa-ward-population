@@ -2,15 +2,19 @@
 
 Only count and volume are used: T1.3 showed both are stable across reduction scales, while built
 area is not. The two runs must share every setting except the year (same method version,
-threshold and scale), or the difference would measure a method change, not growth.
+threshold and scale), or the difference would measure a method change, not growth. Both must be
+on the same ward vintage as the output (2020 wards).
 """
 
 import json
 from pathlib import Path
 
+import pandera.errors
 import polars as pl
 
-from wardpop.ee.groups import Feature
+from wardpop.ee.groups import BOUNDARY_YEAR, Feature, feature_schema, with_boundary_year
+
+LATER_YEAR, EARLIER_YEAR = 2022, 2016
 
 FEATURES = (
     Feature(
@@ -40,10 +44,11 @@ class GrowthError(ValueError):
     """The two extract runs are not comparable."""
 
 
-def _settings(meta_path: Path) -> dict[str, object]:
+def _settings(meta_path: Path, year: int) -> dict[str, object]:
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     params = dict(meta["params"])
-    params.pop("year")
+    if params.pop("year") != year:
+        raise GrowthError(f"{meta_path.name} is not the {year} extract")
     return {
         "params": params,
         "method_version": meta.get("method_version"),
@@ -51,12 +56,27 @@ def _settings(meta_path: Path) -> dict[str, object]:
     }
 
 
+def input_meta(*meta_paths: Path) -> dict[str, object]:
+    """What a locally derived table was built from, for its own meta file."""
+    inputs = {}
+    for path in meta_paths:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        inputs[path.name] = {
+            "created_utc": meta.get("created_utc"),
+            "method_version": meta.get("method_version"),
+        }
+    return {"inputs": inputs}
+
+
 def growth(
     later: pl.DataFrame, earlier: pl.DataFrame, later_meta: Path, earlier_meta: Path
 ) -> pl.DataFrame:
-    a, b = _settings(later_meta), _settings(earlier_meta)
+    a, b = _settings(later_meta, LATER_YEAR), _settings(earlier_meta, EARLIER_YEAR)
     if a != b or a["method_version"] is None:
         raise GrowthError(f"extract settings differ or lack a method version: {a} against {b}")
+    for table in (later, earlier):
+        if "boundary_year" in table.columns and set(table["boundary_year"]) != {BOUNDARY_YEAR}:
+            raise GrowthError(f"both extracts must be on {BOUNDARY_YEAR} wards")
     if set(later["ward_id"]) != set(earlier["ward_id"]):
         raise GrowthError("the two extracts cover different wards")
     both = later.select("ward_id", "building_count", "building_volume_m3").join(
@@ -69,7 +89,7 @@ def growth(
         how="inner",
         validate="1:1",
     )
-    return both.select(
+    table = both.select(
         "ward_id",
         "count_2016",
         "volume_2016_m3",
@@ -84,3 +104,10 @@ def growth(
         .otherwise(None)
         .alias("volume_ratio"),
     ).sort("ward_id")
+    try:
+        out: pl.DataFrame = feature_schema("growth_2016_2022", FEATURES).validate(
+            with_boundary_year(table)
+        )
+    except (pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
+        raise GrowthError(f"growth table failed its schema: {err}") from err
+    return out

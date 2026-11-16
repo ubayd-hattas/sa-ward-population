@@ -64,6 +64,7 @@ GROUP = Group(
     ),
     finalise=finalise,
     eecu_per_km2_guess=0.01,
+    settings=(("cell_m2", CELL_M2),),
 )
 
 

@@ -52,13 +52,14 @@ GROUP = Group(
     features=tuple(
         Feature(
             f"lc_{name}_share",
-            "share of ward area",
+            "share of WorldCover area",
             f"Share of the WorldCover 2021 area of the ward in class {', '.join(map(str, codes))}",
         )
         for name, codes in CLASSES.items()
     ),
     finalise=finalise,
     eecu_per_km2_guess=0.05,
+    settings=(("classes", CLASSES),),
 )
 
 

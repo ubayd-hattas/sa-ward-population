@@ -45,6 +45,7 @@ GROUP = Group(
     ),
     finalise=finalise,
     eecu_per_km2_guess=0.01,
+    settings=(("band", BAND),),
 )
 
 

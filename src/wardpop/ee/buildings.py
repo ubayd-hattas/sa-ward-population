@@ -38,10 +38,10 @@ from wardpop.ee.upload import WardChunk
 
 COVERAGE_TOLERANCE = 0.02  # valid-pixel area may differ from ward area by 2% (edge pixels)
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
-# Bump whenever `building_image`, the reducer or the exported properties change, so a
-# rerun cannot pick up a result made by older code.
 # The Western Cape run measured 0.14 to 0.18 EECU-seconds per km2 at 8 m (docs/ee-setup.md).
 EECU_PER_KM2_GUESS = 0.2
+# Bump whenever `building_image`, the reducer or the exported properties change, so a
+# rerun cannot pick up a result made by older code.
 METHOD_VERSION = "2"  # 2: coarser stored levels, threshold-free volume
 SUM_COLUMNS = ("building_count", "built_area_m2", "building_volume_m3", "valid_area_m2")
 ROW_COLUMNS = ("ward_id", *SUM_COLUMNS, "height_p90_m")
