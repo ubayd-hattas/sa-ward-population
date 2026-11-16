@@ -35,7 +35,7 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features", "folds"})
+IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features", "folds", "train"})
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
 crosswalk_app = typer.Typer(help=STAGES["crosswalk"], no_args_is_help=True, add_completion=False)
@@ -629,6 +629,48 @@ def folds(
         typer.echo(f"  {scheme}: {len(sizes)} folds, wards per fold {sizes}")
     typer.echo(f"  file SHA-256:    {hashes.file_sha256}")
     typer.echo(f"  content SHA-256: {hashes.content_sha256}")
+
+
+@app.command("train", help=STAGES["train"])
+def train(
+    model: Annotated[str, typer.Option(help="Only `baselines` so far.")] = "baselines",
+    scheme: Annotated[
+        str, typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold.")
+    ] = "pilot_wc",
+    write_results: Annotated[
+        bool, typer.Option(help="Replace this scheme's table in docs/results.md.")
+    ] = True,
+) -> None:
+    from wardpop.models.baselines import (
+        SCHEME_LABELS,
+        BaselineError,
+        replace_section,
+        results_markdown,
+        run_baselines,
+    )
+    from wardpop.validation.folds import FoldsError
+
+    if model != "baselines":
+        typer.echo(f"train: model {model!r} is not built yet. Only `baselines`.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        _, results, path = run_baselines(scheme)
+    except (BaselineError, FoldsError) as err:
+        typer.echo(_ascii(f"train stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    table = results_markdown(results)
+    typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
+    typer.echo(SCHEME_LABELS.get(scheme, scheme))
+    typer.echo(_ascii(table))
+    if write_results:
+        doc = config.REPO_ROOT / "docs" / "results.md"
+        try:
+            text = replace_section(doc.read_text(encoding="utf-8"), f"baselines:{scheme}", table)
+        except (BaselineError, FileNotFoundError) as err:
+            typer.echo(_ascii(f"results not written: {err}"), err=True)
+            raise typer.Exit(code=1) from None
+        doc.write_text(text, encoding="utf-8")
+        typer.echo("Updated docs/results.md")
 
 
 def _stub(stage: str) -> Callable[[], None]:
