@@ -47,8 +47,8 @@ by 0.5% to 3%. T1.3 checks scale stability properly and decides the presence thr
 
 Volume is the modelled building height times area, summed over the ward without a presence
 threshold (the height band is not zero outside buildings: on the test box, pixels with height
-above zero covered 533,000 m2 against 300,000 m2 of built area). The mean height is volume
-divided by built area.
+above zero covered 533,000 m2 against 300,000 m2 of built area). In version 2 the mean height
+was this volume divided by built area. Version 3 divides built volume instead (decision F5).
 
 ## Western Cape run, 15 November 2026 (method version 2, threshold 0.5, 8 m)
 
@@ -107,7 +107,7 @@ Monthly readings (task T0.9, Ubayd, on the first of each month):
 
 | Month | Log, batch (h) | Cloud Monitoring, batch (h) | Cloud Monitoring, online (h) | Read on |
 |---|---|---|---|---|
-| November 2026 | 62.04 on 16 Nov | not read yet | not read yet | |
+| November 2026 | 68.43 on 16 Nov (after T1.9) | not read yet | not read yet | |
 
 ## Earlier interactive checks
 

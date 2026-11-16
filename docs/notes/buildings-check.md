@@ -95,7 +95,8 @@ V3, not a probability.
 
 What the threshold does: a pixel counts as built when the model's confidence that it is part of
 a building, averaged over the 8 m pixel, is at least 0.5; built area is the area of those
-pixels. It changes built area, mean height (volume / built area) and the 90th-percentile height
+pixels. It changes built area, mean height (volume / built area in version 2, built volume /
+built area from version 3) and the 90th-percentile height
 (taken over built pixels). It does not change count or volume.
 
 **Open question for R1.** Built area at 8 m is unreliable in small-town and rural wards (point
