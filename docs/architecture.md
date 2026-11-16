@@ -2,7 +2,7 @@
 
 Written 15 November 2026. Working name: `sa-ward-population`. Python package: `wardpop`.
 
-**Amended at review R1, 16 November 2026.** `docs/decisions.md` wins where the two disagree. The crosswalk failed its test, so the release has no `estimate_informed`, `population_2011` or `negative_growth_flag` columns and `processed/census_history_on_2020wards.parquet` is never written (M8). Geometry files are published only with MDB's permission (L2, L5). The copy check covers public copy only (R9). The API is optional (C7).
+**Amended at review R1, 16 November 2026.** `docs/decisions.md` wins where the two disagree. The crosswalk failed its test, so the release has no `estimate_informed`, `population_2011` or `negative_growth_flag` columns and `processed/census_history_on_2020wards.parquet` is never written (M8). Geometry files are published only with MDB's permission (L2, L5). The copy check covers public copy only (W9). The API is optional (C7).
 
 ## Principles
 

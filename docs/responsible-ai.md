@@ -27,8 +27,8 @@ Other rules:
 - When the Census 2022 undercount is mentioned, cite the Post-enumeration Survey figure, give Stats SA's position and the published critique, and add no opinion.
 - Stats SA is credited as the source of every official figure shown, with the product name.
 - Official figures and model estimates never share a column, a series or a colour without a label. In data files the `kind` field separates them.
-- A CI check searches public copy for the phrases in the right-hand column. Public copy means `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post (decision R9).
-- Western Cape pilot results are published only as a pilot, with this sentence beside every table and on the ward page: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added." The pilot site is not indexed, not posted about and not linked from SA Data Hub until review R4 (decisions R4 and R5).
+- A CI check searches public copy for the phrases in the right-hand column. Public copy means `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post (decision W9).
+- Western Cape pilot results are published only as a pilot, with this sentence beside every table and on the ward page: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added." The pilot site is not indexed, not posted about and not linked from SA Data Hub until review R4 (decisions W4 and W5).
 
 ## Known limitations
 

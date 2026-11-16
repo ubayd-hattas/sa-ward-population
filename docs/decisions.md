@@ -27,8 +27,8 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | M9 | R1 | The crosswalk code, weights and test stay in the repo as a tested negative result and are reported as a finding. They feed no model. Any rerun with a changed rule is post hoc and labelled so. | An honest negative result is worth keeping. A tuned rerun is not a test. |
 | M10 | 15 Nov | Model: LightGBM, small trees, strong regularisation, about 30 random-search settings. Interpretation by SHAP on out-of-fold models and by ablation. | 4,468 rows is a small table. |
 | M11 | 15 Nov | Intervals: conformalized quantile regression, calibration split by district. Coverage is reported as measured, never as guaranteed. Target for the 90% interval: 88 to 92%. | Districts are not exchangeable, so the conformal guarantee does not hold. |
-| M12 | R1 | Pilot intervals: grouped split-conformal in log space with one width for all wards, calibrated on out-of-fold residuals from districts other than the one being covered. Western Cape pilot only. T4.1 replaces it. | Rule 9 needs an interval on every published number, and the full method is weeks away. |
-| M13 | R1 | The Western Cape pilot model uses LightGBM settings written into `config.py` before any population is joined, with no tuning, under leave-one-district-out over the 6 Western Cape groups. That scheme is a column in `folds.parquet`. | 406 rows in 6 groups cannot support a search without tuning on the test. |
+| M12 | R1 | Pilot intervals: grouped split-conformal in log space, one width per held-out district. For held-out district D, the calibration residuals come from an inner leave-one-district-out over the other five: each of them is predicted by a model trained on the remaining four. No model behind a calibration residual has seen D or the ward the residual belongs to. T3.0's out-of-fold residuals are not reused, because those models trained on D. Western Cape pilot only. T4.1 replaces it. | Rule 9 needs an interval on every published number, and the full method is weeks away. |
+| M13 | R1 | The Western Cape pilot model uses LightGBM settings written into `config.py` in task T2.2, before the first baseline or model is scored against population, with no tuning, under leave-one-district-out over the 6 Western Cape groups. That scheme is a column in `folds.parquet`. | 406 rows in 6 groups cannot support a search without tuning on the test. |
 | M14 | R1 | Feature groups for the national run are chosen by cost and prior reasoning. Western Cape model scores never decide what is extracted or kept. | `method.md` section 10: feature choices tuned on test-fold scores invalidate the results. Six groups are too few to judge anyway. |
 | M15 | R1 | Anything about the features or search space changed after seeing Western Cape pilot results is listed in `docs/notes/leakage-check.md`, and national metrics are also reported with the Western Cape left out. | The Western Cape is part of the national test. This keeps the pilot from quietly tuning it. |
 | M16 | 15 Nov | `estimate_constrained` is the estimate scaled so each municipality sums to its Census 2022 total. Simple proportional scaling. | For readers who need figures consistent with official municipal totals. |
@@ -84,19 +84,21 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | L7 | 15 Nov | Stats SA ward figures may be shown, credited to Stats SA with the product name and marked as the source for our own analysis. If the terms turn out stricter, those columns are dropped and the docs link to the source. | Stats SA reuse condition as read by Ubayd on 15 Nov. |
 | L8 | 15 Nov | The repo stays private until Ubayd says otherwise. | Rule 10. |
 
-## Framing
+## Framing and wording
+
+IDs start with W so they cannot be confused with review points R1 to R4.
 
 | ID | Date | Decision | Reason |
 |---|---|---|---|
-| R1 | 15 Nov | Wording follows `responsible-ai.md`: "model estimate", "areas where independent estimates differ", "compared with Stats SA's ward-level estimates". The phrases in that file's right-hand column are never used in public copy. | A difference shows two methods disagree. It does not show which is closer. |
-| R2 | 15 Nov | Every published estimate is shown with its interval. Official figures and model estimates never share a column, series or colour without a label. | Rule 9. |
-| R3 | 15 Nov | No ranking of places by size of difference. No leaderboard. Ward pages all look the same. | Political misuse. |
-| R4 | R1 | Western Cape pilot results may be published only as a pilot, with this sentence beside them: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added." | Six groups are too few for an accuracy claim, and Ubayd wants it live early. |
-| R5 | R1 | The pilot site is public but quiet until R4: `noindex`, no posts, no link from SA Data Hub. | It is a preview. The launch comes after R4. |
-| R6 | 15 Nov | The site is a SA Data Hub Labs project at `labs.sadatahub.tech`. SA Data Hub gets one link at launch and nothing else during the break. | Keeps modelled figures apart from sourced official ones. |
-| R7 | 15 Nov | Every page header says "Independent model estimate, not an official statistic". "2022" is in the title of every page and file. | So it cannot pass for a Stats SA product or a current figure. |
-| R8 | 15 Nov | A courtesy email to Stats SA before posting is Ubayd's decision. | Needs his explicit yes. |
-| R9 | R1 | The banned-phrase CI check covers public copy: `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post. Internal engineering docs are out of scope. | `responsible-ai.md` has to list the phrases in order to ban them. |
+| W1 | 15 Nov | Wording follows `responsible-ai.md`: "model estimate", "areas where independent estimates differ", "compared with Stats SA's ward-level estimates". The phrases in that file's right-hand column are never used in public copy. | A difference shows two methods disagree. It does not show which is closer. |
+| W2 | 15 Nov | Every published estimate is shown with its interval. Official figures and model estimates never share a column, series or colour without a label. | Rule 9. |
+| W3 | 15 Nov | No ranking of places by size of difference. No leaderboard. Ward pages all look the same. | Political misuse. |
+| W4 | R1 | Western Cape pilot results may be published only as a pilot, with this sentence beside them: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added." | Six groups are too few for an accuracy claim, and Ubayd wants it live early. |
+| W5 | R1 | The pilot site is public but quiet until R4: `noindex`, no posts, no link from SA Data Hub. | It is a preview. The launch comes after R4. |
+| W6 | 15 Nov | The site is a SA Data Hub Labs project at `labs.sadatahub.tech`. SA Data Hub gets one link at launch and nothing else during the break. | Keeps modelled figures apart from sourced official ones. |
+| W7 | 15 Nov | Every page header says "Independent model estimate, not an official statistic". "2022" is in the title of every page and file. | So it cannot pass for a Stats SA product or a current figure. |
+| W8 | 15 Nov | A courtesy email to Stats SA before posting is Ubayd's decision. | Needs his explicit yes. |
+| W9 | R1 | The banned-phrase CI check covers public copy: `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post. Internal engineering docs are out of scope. | `responsible-ai.md` has to list the phrases in order to ban them. |
 
 ## Compute and money
 
@@ -108,6 +110,7 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | C4 | 15 Nov | Work runs in province or district batches, every export is cached, and nothing is computed twice. | A failed task loses little. |
 | C5 | R1 | V3 polygon tasks are planned by wall-clock time. Their EECU is taken from the Cloud Monitoring reading (C2), not guessed. They run last in a month. | Tasks report about 0 EECU yet run 5 to 90 minutes. |
 | C6 | 15 Nov | Nothing that costs money. Laptop rules: Polars or DuckDB, GeoPandas only in `ingest/`, no stage holds more than the feature table. | R0 budget, 8 GB. |
+| C8 | R1 | No province outside the Western Cape is extracted until two things are written down: Ubayd's answer to open question O1 below, and the first Cloud Monitoring reading in `ee-setup.md` (task T0.9). | The November decision is his, and C2 and C5 mean nothing until the real meter has been read once. |
 | C7 | 15 Nov | Hosting is Vercel Hobby. The Python API is optional and is the first thing cut. Static files are the product. | A free tier can change. Static files survive. |
 
 ## Process
@@ -120,3 +123,12 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | P4 | R1 | Site data reaches the build without being committed. Ubayd runs every deploy from the laptop. | Rules 3 and 10. |
 | P5 | 15 Nov | One task per branch, conventional commits, never push to `main`. Every pipeline step ships with tests and a pandera schema. | CLAUDE.md. |
 | P6 | 15 Nov | Integration with SA Data Hub is by static versioned exports, reviewed by hand. No scheduled ingestion. | A bad run must not reach a live site. |
+
+## Open, waiting on Ubayd
+
+Write the answer and its date in the Decision column. Until then the default applies.
+
+| ID | Question | Default until answered | Decision |
+|---|---|---|---|
+| O1 | Start the national buildings 2022 extract in November, while the Western Cape slice is built? R1 recommends yes: about 39 to 42 hours of the November cap expire unused otherwise, and December then carries 88 to 111 hours instead of 46 to 73. | No national extraction. | |
+| O2 | May the Western Cape per-ward table be public before the launch review R4, labelled as a pilot and not indexed? | No. The public pilot shows results and charts only. The ward table sits behind the preview login. | |

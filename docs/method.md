@@ -2,7 +2,7 @@
 
 Written 15 November 2026. Read `data-sources.md` first. Every learning link below was checked on 15 November 2026 (task T0.4): each page or paper loaded and matches the description given. I read titles, authors and abstracts, not full texts.
 
-**Amended at review R1, 16 November 2026.** `docs/decisions.md` lists every standing decision and wins where the two disagree. What changed here: the crosswalk failed its test, so there is no census-informed model and no census history on 2020 wards (M8); baseline B0b was added (M7); the building features changed (F4, F5); pilot results may be shown as a pilot (R4).
+**Amended at review R1, 16 November 2026.** `docs/decisions.md` lists every standing decision and wins where the two disagree. What changed here: the crosswalk failed its test, so there is no census-informed model and no census history on 2020 wards (M8); baseline B0b was added (M7); the building features changed (F4, F5); pilot results may be shown as a pilot (W4).
 
 ## The question, stated honestly
 
@@ -132,7 +132,7 @@ In the other 4,349 wards, 2011 population is ordinary prior information, not lea
 
 Each is reported overall, per province and per settlement type. (The split by negative-growth flag was dropped with the crosswalk, decision M8.) R² on log density is never quoted: ward area alone explains about 92% of it (decision M7b).
 
-**Western Cape pilot.** 406 wards across 6 groups. That is enough to prove the pipeline works and too few groups to say anything reliable about model quality. No accuracy claim comes from the pilot. Its results may be published only as a pilot, under leave-one-district-out over the 6 groups, with the sentence in decision R4 beside them.
+**Western Cape pilot.** 406 wards across 6 groups. That is enough to prove the pipeline works and too few groups to say anything reliable about model quality. No accuracy claim comes from the pilot. Its results may be published only as a pilot, under leave-one-district-out over the 6 groups, with the sentence in decision W4 beside them.
 
 Learn: [Roberts et al. 2017, Ecography](https://doi.org/10.1111/ecog.02881), [scikit-learn GroupKFold](https://scikit-learn.org/stable/modules/cross_validation.html#group-k-fold).
 

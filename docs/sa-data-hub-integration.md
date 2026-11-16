@@ -2,6 +2,8 @@
 
 Written 15 November 2026. Design only. Nothing here is built before week 11.
 
+**Amended at review R1, 16 November 2026:** the Labs subdomain now arrives with the Western Cape pilot site in week 2 (task T5.2p), not in week 11. The pilot is not indexed and SA Data Hub does not link to it until review R4 (decisions W5 and W6 in `docs/decisions.md`). The rest of this design stands.
+
 ## Facts this is designed against
 
 The brief describes SA Data Hub as Next.js 14 with PostgreSQL on Neon and a fact and dimension model. The repo's own direction doc (`~/dev/hq/direction/sa-data-hub.md`, 11 November 2026) says otherwise, and I designed against that:

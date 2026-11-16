@@ -48,11 +48,11 @@ The source list is `method.md` section 10. These checks make each line of it con
 
 1. **Feature list against the allow-list.** Print the features the model actually used (from the saved run or its logged feature list, not from the registry) and compare with the registry's allow-list. Any column in the first and not the second is a blocker.
 2. **Forbidden content.** In the used feature list there is no population product, no census figure of any year, nothing computed from the 2022 target (age, sex or population-group breakdowns included), no `ward_id`, municipality, district or province code, no coordinate. Run `rg -n -i "worldpop|ghs_pop|persons_|dwellings_|household|population|muni_code|district_code|province" src/wardpop/features src/wardpop/models` and account for every hit.
-3. **Nothing fitted on all rows.** Read `models/baselines.py`, `models/gbm.py`, `models/tuning.py`, the interval code and `evaluate/typology.py`. Every ratio, median, scaler, threshold, imputation value and settlement-type cut is either computed inside a fold from training rows only, or is a constant written in `config.py` before population was joined. Check the git date of each such constant against the first commit that joined population.
+3. **Nothing fitted on all rows.** Read `models/baselines.py`, `models/gbm.py`, `models/tuning.py`, the interval code and `evaluate/typology.py`. Every ratio, median, scaler, threshold, imputation value and settlement-type cut is either computed inside a fold from training rows only, or is a constant that does not depend on the target. Check each constant's git date: the pilot model settings are committed before the first results table (T2.2, before T2.3); the national search space is committed before T3.2's first run; settlement-type cuts use building features only and are committed before any per-type error table exists. A constant changed after the table it affects existed is a blocker unless `leakage-check.md` lists it.
 4. **Nested tuning.** The search sees training-fold rows only. Inner folds are grouped by district. The test fold's rows and scores never reach the search. Confirm by reading the loop and by the test that covers it.
 5. **Selection after the fact.** Compare the git history of the feature registry, `config.py` search space and fold code with the dates in `docs/results.md` and `docs/notes/leakage-check.md`. Any change to features, search space or folds made after a results table existed must be listed in `leakage-check.md` with its reason (decision M15). An unlisted one is a blocker.
 6. **Out-of-fold, proven.** For every ward, the fold of its published prediction equals its fold in `folds.parquet`, and the model that made it was trained on no ward from that district. Check the code path and the test, then recompute one fold: retrain it from the saved settings and confirm the predictions match the stored ones.
-7. **Shuffled-target test.** A test trains the model on a target shuffled across wards and confirms its error falls back to about the B0b level. If the shuffled model still beats B0b clearly, something other than the features is carrying the answer. If the test is missing, that is a should-change at RP and a blocker at R2.
+7. **Shuffled-target test.** A test shuffles ward population across wards, recomputes density from the shuffled population and the true area, trains the model, and asserts that its median absolute percentage error is not more than 2 points below B0b's on the same folds. (Shuffling log density instead would land near B0, which proves nothing.) If the shuffled model beats B0b by more than that, something other than the features is carrying the answer. If the test is missing, that is a should-change at RP and a blocker at R2.
 8. **Vintages.** No join between ward tables of different `boundary_year`. `rg -n "join" src/wardpop` and check each join's keys. The crosswalk tables feed no model (decision M9).
 9. **The Western Cape pilot did not tune the national model.** National metrics are also reported with the Western Cape left out (M15). A large gap between the two is a note, with the numbers.
 
@@ -71,7 +71,7 @@ The source list is `method.md` section 10. These checks make each line of it con
 
 For the pilot intervals at RP and the full intervals at R3.
 
-1. **No shared district.** The rows used to calibrate an interval share no district with the wards it covers, and the residuals used for calibration are themselves out-of-fold. Read the code and its test. Recompute on the synthetic fixture where true coverage is known.
+1. **No shared district.** The rows used to calibrate an interval share no district with the wards it covers. The residuals used for calibration are out-of-fold, and no model that produced one was trained on the covered district. For the pilot that means an inner leave-one-district-out over the other five districts (decision M12); reusing the outer out-of-fold residuals fails this check. Read the code and its test. Recompute on the synthetic fixture where true coverage is known.
 2. **Coverage, recomputed.** With separate code, from the stored predictions: coverage of the 90% interval overall, by fold, by province and by settlement type, plus the 50% and 80% intervals where they exist. The 90% target is 88 to 92% overall. Outside that range is a should-change. Uneven coverage across groups is reported with its numbers, never averaged away.
 3. **Coverage is measured on rows that did not calibrate it.**
 4. **Width.** Median interval width as a percentage of the estimate is reported. A very wide interval is a finding to state, not to hide.
@@ -82,7 +82,7 @@ For the pilot intervals at RP and the full intervals at R3.
 
 ## D. Framing language
 
-1. **The CI copy check is green** and its scope matches decision R9. Open the test and confirm the phrase list equals the right-hand column of the wording table in `responsible-ai.md`.
+1. **The CI copy check is green** and its scope matches decision W9. Open the test and confirm the phrase list equals the right-hand column of the wording table in `responsible-ai.md`.
 2. **Read every public page and file by eye**, start to finish: each page of the site at phone and desktop width, `README.md`, and whichever of the model card, data card, report and blog post exist. For each:
    - every estimate has its interval beside it;
    - the header says "Independent model estimate, not an official statistic";
@@ -92,7 +92,7 @@ For the pilot intervals at RP and the full intervals at R3.
    - no page ranks places by the size of the difference;
    - no sentence says or implies which figure is closer to the truth.
 3. **Every number traces to a table.** Pick each figure quoted in copy and find it in `docs/results.md` or the release files. A number with no source is a blocker.
-4. **Pilot only (RP):** the pilot sentence from decision R4 is beside every results table and on the ward page. The site sends `noindex`. Nothing links to it from SA Data Hub.
+4. **Pilot only (RP):** the pilot sentence from decision W4 is beside every results table and on the ward page. The site sends `noindex`. Nothing links to it from SA Data Hub.
 5. **R4 only:** Ubayd has read the site as a ward councillor, a journalist and a Stats SA analyst would, and his notes are in `docs/review-notes/R4.md`. The "not for" list is on the method page and in the model card.
 
 ## E. Licence
@@ -111,6 +111,7 @@ For the pilot intervals at RP and the full intervals at R3.
 3. **Projection.** For any extraction still to run, the projected cost and the month it lands in, from the measured rates. No month is planned above 110.
 4. **No billing account** has been added to the project. Ask Ubayd to confirm, and record his answer.
 5. **Band freeze held** (decision F4): the buildings extract version and band list are the same for every province.
+6. **The gate held** (decision C8): no province outside the Western Cape was extracted before Ubayd's answer to O1 and the first Cloud Monitoring reading were written down. Compare the dates in the EECU log with the dates in `decisions.md` and `ee-setup.md`.
 
 ## G. Repo and pipeline hygiene
 
@@ -128,8 +129,8 @@ Beyond the sections above:
 
 1. **Items R1 could not see.** The data dictionary lists every column with unit, source and whether a model may use it. The version 2 `height_mean_m` and `lc_other_share` are not model features (F5, F6).
 2. **T1.9 did what F4 says.** The band list matches. The scale check covers the new bands and `height_p90_m` on the five T1.3 wards and the three wards named in `review-notes/R1.md`. Its numbers are in a note.
-3. **The pilot model was not tuned.** Its settings are in `config.py` at a commit dated before the first population join (M13).
-4. **The ward table is public only if intervals exist** for every row shown.
+3. **The pilot model was not tuned.** Its settings are in `config.py` from task T2.2, at a commit dated before the first results table, and have not changed since (M13).
+4. **The ward table is public only if intervals exist** for every row shown and `decisions.md` records Ubayd's yes to open question O2.
 5. **Deploy plan.** The public build has no geometry. The map exists only on localhost or behind Vercel Authentication. Ubayd's yes to deploy and to the DNS record is recorded.
 
 Go means: the pilot site may be deployed, quietly.
