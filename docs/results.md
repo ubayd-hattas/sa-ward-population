@@ -1,0 +1,73 @@
+# Results
+
+Independent model estimates of 2022 ward population, compared with Stats SA's ward-level
+estimates (Ward Level Small Area Population Estimates 2022, 2020 wards). Every row is computed
+from out-of-fold predictions on the folds in `data/processed/folds.parquet` (hashes in
+`docs/notes/leakage-check.md`). Metric definitions are in `method.md` section 4 and
+`src/wardpop/validation/metrics.py`. The tables between the comment markers are written by
+`uv run wardpop train`; do not edit them by hand.
+
+## Pilot
+
+Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They
+are not the project's accuracy and will change when the other provinces are added.
+
+### Baselines, pilot scheme (leave one Western Cape district out)
+
+`uv run wardpop train --model baselines --scheme pilot_wc`
+
+<!-- baselines:pilot_wc:start -->
+| Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| B0 | 406 | 99.2% | 4.082 | -2.701 | 2.2% | 5.2% | 8.9% | 25 | 98.9% |
+| B0b | 406 | 57.6% | 0.936 | -0.194 | 9.9% | 24.6% | 45.3% | 25 | 23.2% |
+| B1 | 406 | 39.5% | 0.563 | +0.027 | 15.3% | 32.5% | 64.3% | 25 | 31.0% |
+| B2_volume | 406 | 72.2% | 1.036 | -0.171 | 7.6% | 17.0% | 37.4% | 25 | 53.7% |
+| B2_volume_built | 406 | 72.8% | 1.049 | -0.181 | 6.7% | 17.0% | 35.5% | 25 | 46.9% |
+<!-- baselines:pilot_wc:end -->
+
+### Baselines, random 5-fold (Western Cape wards only, reference only)
+
+`uv run wardpop train --model baselines --scheme random_5fold`. The random folds are assigned
+over all 4,468 wards; only the 406 Western Cape wards have features, so each fold here holds
+about 81 of them.
+
+<!-- baselines:random_5fold:start -->
+| Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| B0 | 406 | 98.6% | 3.736 | -2.477 | 1.7% | 5.4% | 9.1% | 25 | 97.1% |
+| B0b | 406 | 46.5% | 0.835 | -0.212 | 13.5% | 31.5% | 53.4% | 25 | 20.5% |
+| B1 | 406 | 39.8% | 0.548 | +0.062 | 11.3% | 31.0% | 66.0% | 25 | 27.9% |
+| B2_volume | 406 | 48.6% | 0.742 | +0.002 | 8.9% | 24.9% | 50.7% | 25 | 46.7% |
+| B2_volume_built | 406 | 49.1% | 0.743 | +0.002 | 9.4% | 24.4% | 51.2% | 25 | 40.2% |
+<!-- baselines:random_5fold:end -->
+
+### What the pilot baseline tables show (16 November 2026)
+
+- On the pilot scheme, B1 (one people-per-building ratio) has the lowest median error, 39.5%,
+  against 57.6% for B0b. B0b is the floor the model must beat (decision M7). The best
+  baseline row, the one the model is compared with, is B1.
+- Both B2 rows do worse than B0b on the pilot scheme (72.2% and 72.8%) but close to it on
+  random folds (48.6% and 49.1%). A line fitted on log volume carries over poorly to a held-out
+  district. `docs/notes/pilot-eda.md` flagged why the Cape Town fold is hard: its wards hold
+  about four times the people of wards elsewhere in the province.
+- Random folds give lower errors than the pilot scheme for B0b and both B2 rows, as expected
+  when neighbours share a fold (method.md section 4). B1 is about the same under both.
+- B0 is far below every other row (median error 99.2%, mean signed log error -2.70): one
+  density for a province of large empty wards and small dense ones predicts almost nothing in
+  towns. It stays as the weak floor the method lists.
+- Six districts are too few for any of these numbers to be read as accuracy (decision W4).
+
+### How to read the baseline tables
+
+- **B0**: training-fold mean density (total people over total area) times ward area.
+- **B0b**: every ward gets the training-fold median ward population (decision M7).
+- **B1**: building count times training-fold people per building (one ratio; the
+  per-settlement-type variant waits for T3.5).
+- **B2**: least squares of log population on log(volume + 1 m³), once with unmasked volume
+  (`B2_volume`) and once with volume over built pixels (`B2_volume_built`), decision F15.
+- Error percentages compare the out-of-fold prediction with Stats SA's ward figure. A
+  difference shows the two disagree; it does not show which is closer.
+- Municipal error sums each municipality's out-of-fold ward predictions and compares the sum
+  with the summed Stats SA ward figures, which equal the Census 2022 municipal totals.
+- No R² is reported (decision M7b).

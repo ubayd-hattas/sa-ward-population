@@ -51,4 +51,8 @@ use the ward count per district, which needs no population.
 
 ## Changes after results existed
 
-None yet. No results table exists on 16 November 2026.
+The first results table (pilot baselines, task T2.3) was written on 16 November 2026, after the
+folds and the pilot settings were merged (PR #19). From here, any change to the features, the
+search space, the pilot settings or the folds is listed below with its reason.
+
+None yet.
