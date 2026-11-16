@@ -309,9 +309,10 @@ def ee_local_features(
 
     def read(name: str) -> pl.DataFrame:
         path = config.EE_DIR / name
-        if not path.is_file():
-            typer.echo(f"Missing {name}: run the extract for that year first.", err=True)
-            raise typer.Exit(code=2)
+        for needed in (path, path.with_suffix(".meta.json")):
+            if not needed.is_file():
+                typer.echo(f"Missing {needed.name}: run the extract for that year first.", err=True)
+                raise typer.Exit(code=2)
         return pl.read_csv(path, schema_overrides={"ward_id": pl.String})
 
     later, earlier = read(f"buildings_2022_{province}.csv"), read(f"buildings_2016_{province}.csv")

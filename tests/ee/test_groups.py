@@ -156,7 +156,8 @@ def test_share_outside_zero_to_one_fails(wards: pl.DataFrame) -> None:
 
 # The constants each group's Earth Engine side depends on, at its current version. A change to
 # a constant reuses old exports unless the version is bumped too, so this pin must be updated
-# with both: changing either one alone fails the test.
+# with both: changing either one alone fails the test. Editing a setting here also requires a
+# version bump, or old exports with the old setting are reused.
 PINNED: dict[str, tuple[str, dict[str, object]]] = {
     "lights_2022": ("1", {"band": "average_masked"}),
     "ghsl_2020": ("1", {"cell_m2": 10_000.0}),
@@ -164,17 +165,17 @@ PINNED: dict[str, tuple[str, dict[str, object]]] = {
     "landcover_2021": (
         "1",
         {
-            "classes": {
-                "tree": (10,),
-                "shrub": (20,),
-                "grass": (30,),
-                "crop": (40,),
-                "built": (50,),
-                "bare": (60,),
-                "water": (80,),
-                "wetland": (90, 95),
-                "other": (70, 100),
-            }
+            "classes": (
+                ("tree", (10,)),
+                ("shrub", (20,)),
+                ("grass", (30,)),
+                ("crop", (40,)),
+                ("built", (50,)),
+                ("bare", (60,)),
+                ("water", (80,)),
+                ("wetland", (90, 95)),
+                ("other", (70, 100)),
+            )
         },
     ),
     "v3_sizes": ("1", {"confidence": 0.70, "edges_m2": (20, 60, 150, 400)}),
@@ -270,10 +271,10 @@ def write_meta(path: Path, year: int, version: str | None = "2", scale: float = 
 def test_growth_needs_matching_runs(tmp_path: Path) -> None:
     later = pl.DataFrame(
         {"ward_id": WC[:2], "building_count": [12.0, 5.0], "building_volume_m3": [60.0, 5.0]}
-    )
+    ).with_columns(pl.lit(2020, dtype=pl.Int16).alias("boundary_year"))
     earlier = pl.DataFrame(
         {"ward_id": WC[:2], "building_count": [10.0, 0.0], "building_volume_m3": [50.0, 0.0]}
-    )
+    ).with_columns(pl.lit(2020, dtype=pl.Int16).alias("boundary_year"))
     a, b = write_meta(tmp_path / "a.json", 2022), write_meta(tmp_path / "b.json", 2016)
     out = growth(later, earlier, a, b)
     assert out.columns[:2] == ["ward_id", "boundary_year"]
@@ -288,6 +289,15 @@ def test_growth_needs_matching_runs(tmp_path: Path) -> None:
     on_2016_wards = earlier.with_columns(pl.lit(2016).alias("boundary_year"))
     with pytest.raises(GrowthError, match="2020 wards"):
         growth(later, on_2016_wards, a, b)
+    with pytest.raises(GrowthError, match="2020 wards"):
+        growth(later, earlier.drop("boundary_year"), a, b)  # vintage unknown
+
+
+def test_groups_and_batches_are_hashable(wards: pl.DataFrame) -> None:
+    for group in GROUPS.values():
+        hash(group)
+        for batch in plan_group(group, wards, "WC", chunk_province(wards, "WC")):
+            hash(batch)
 
 
 def test_registry_defines_every_feature() -> None:
@@ -403,3 +413,41 @@ def test_live_dense_distance() -> None:
 
     assert distance(18.47, -33.937) == 0
     assert distance(10.0, -40.0) is None  # about 800 km out in the Atlantic
+
+
+@LIVE
+@pytest.mark.parametrize("key", sorted(GROUPS))
+def test_live_client_path_reproduces_the_csv(key: str) -> None:
+    """The client's own export rows for one real ward match the value already written."""
+    import dataclasses
+
+    from wardpop.ee.client import initialise
+    from wardpop.ee.groups import feature_schema, with_boundary_year
+    from wardpop.wards import read_wards, ward_table_path
+
+    csv = config.EE_DIR / f"{key}_WC.csv"
+    if not ward_table_path(2020).is_file() or not csv.is_file():
+        pytest.skip("needs the 2020 ward table and the Western Cape CSV")
+    client = initialise(config.ee_project() or "")
+    wards = read_wards(2020)
+    batch = plan_group(GROUPS[key], wards, "WC", chunk_province(wards, "WC"))[0]  # Cape Town
+    areas = dict(wards.select("ward_id", "area_km2").iter_rows())
+    i = min(range(len(batch.ward_ids)), key=lambda j: areas[batch.ward_ids[j]])
+    one = dataclasses.replace(
+        batch, ward_ids=batch.ward_ids[i : i + 1], points=batch.points[i : i + 1]
+    )
+    row = client.group_table(one).first().getInfo()
+    assert row["geometry"]["type"] == "Point"
+    raw = pl.DataFrame(
+        [{c: row["properties"].get(c) for c in ("ward_id", *GROUPS[key].raw_columns)}],
+        schema={"ward_id": pl.String, **{c: pl.Float64 for c in GROUPS[key].raw_columns}},
+    )
+    got = feature_schema(key, GROUPS[key].features).validate(
+        with_boundary_year(GROUPS[key].finalise(raw))
+    )
+    want = pl.read_csv(csv, schema_overrides={"ward_id": pl.String}).filter(
+        pl.col("ward_id") == one.ward_ids[0]
+    )
+    for f in GROUPS[key].features:
+        a, b = got[f.name].item(), want[f.name].item()
+        assert (a is None and b is None) or a == pytest.approx(b, rel=1e-6, abs=1e-9), f.name

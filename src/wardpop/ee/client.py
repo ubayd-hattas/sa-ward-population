@@ -277,6 +277,16 @@ class RealEeClient:
 
     def start_group_export(self, batch: Any) -> str:
         """Reduce one feature group over one batch of wards and export the rows."""
+        task = ee.batch.Export.table.toAsset(
+            collection=self.group_table(batch),
+            description=batch.description,
+            assetId=self._abs(batch.output),
+        )
+        task.start()
+        return str(task.id)
+
+    def group_table(self, batch: Any) -> Any:
+        """The rows a group export writes: raw columns per ward, at a point inside the ward."""
         from wardpop.ee.feature_groups import MODULES
 
         group = batch.group
@@ -312,17 +322,12 @@ class RealEeClient:
         where = ee.Dictionary(
             {w: list(p) for w, p in zip(batch.ward_ids, batch.points, strict=True)}
         )
-        table = rows.map(
+        return rows.map(
             lambda f: ee.Feature(
                 ee.Geometry.Point(where.get(f.get("ward_id"))),
                 f.toDictionary(["ward_id", *group.raw_columns]),
             )
         )
-        task = ee.batch.Export.table.toAsset(
-            collection=table, description=batch.description, assetId=self._abs(batch.output)
-        )
-        task.start()
-        return str(task.id)
 
     def raster_sums(
         self,

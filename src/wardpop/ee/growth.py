@@ -75,7 +75,7 @@ def growth(
     if a != b or a["method_version"] is None:
         raise GrowthError(f"extract settings differ or lack a method version: {a} against {b}")
     for table in (later, earlier):
-        if "boundary_year" in table.columns and set(table["boundary_year"]) != {BOUNDARY_YEAR}:
+        if "boundary_year" not in table.columns or set(table["boundary_year"]) != {BOUNDARY_YEAR}:
             raise GrowthError(f"both extracts must be on {BOUNDARY_YEAR} wards")
     if set(later["ward_id"]) != set(earlier["ward_id"]):
         raise GrowthError("the two extracts cover different wards")

@@ -59,7 +59,7 @@ GROUP = Group(
     ),
     finalise=finalise,
     eecu_per_km2_guess=0.05,
-    settings=(("classes", CLASSES),),
+    settings=(("classes", tuple(CLASSES.items())),),  # a tuple keeps Group hashable
 )
 
 

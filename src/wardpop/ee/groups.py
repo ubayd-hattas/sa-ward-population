@@ -35,6 +35,7 @@ OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/groups"
 COVERAGE_MIN = 0.98
 COVERAGE_MAX = 1.02  # valid area may pass ward area slightly (edge pixels)
 BOUNDARY_YEAR = 2020  # the uploaded ward assets are the 2020 wards
+SHARE_SLACK = 1e-9  # floating-point room on the 0 to 1 range of shares
 
 
 class GroupError(Exception):
@@ -133,7 +134,7 @@ def plan_group(
 def _feature_column(feature: Feature) -> pa.Column:
     checks = [pa.Check(lambda s: s.lazyframe.select(pl.col(s.key).is_finite()))]
     if feature.unit.startswith("share"):
-        checks.append(pa.Check.in_range(0.0, 1.0))
+        checks.append(pa.Check.in_range(-SHARE_SLACK, 1.0 + SHARE_SLACK))
     return pa.Column(pl.Float64, checks, nullable=feature.nullable)
 
 
