@@ -126,11 +126,17 @@ IDs start with W so they cannot be confused with review points R1 to R4.
 | P5 | 15 Nov | One task per branch, conventional commits, never push to `main`. Every pipeline step ships with tests and a pandera schema. | CLAUDE.md. |
 | P6 | 15 Nov | Integration with SA Data Hub is by static versioned exports, reviewed by hand. No scheduled ingestion. | A bad run must not reach a live site. |
 
+## Answered questions
+
+Ubayd accepted the default answer for every open question on 16 November 2026. The defaults
+now stand as decisions.
+
+| ID | Question | Decision |
+|---|---|---|
+| O1 | Start the national buildings 2022 extract in November, while the Western Cape slice is built? | 16 Nov: no. No national extraction in November. The national 2022 extract starts on 1 December (T2.1b). Decision C8 is settled for November. |
+| O2 | May the Western Cape per-ward table be public before the launch review R4, labelled as a pilot and not indexed? | 16 Nov: no. The public pilot shows results and charts only. The ward table sits behind the preview login. |
+
 ## Open, waiting on Ubayd
 
-Write the answer and its date in the Decision column. Until then the default applies.
-
-| ID | Question | Default until answered | Decision |
-|---|---|---|---|
-| O1 | Start the national buildings 2022 extract in November, while the Western Cape slice is built? R1 recommends yes: about 39 to 42 hours of the November cap expire unused otherwise, and December then carries 88 to 111 hours instead of 46 to 73. | No national extraction. | |
-| O2 | May the Western Cape per-ward table be public before the launch review R4, labelled as a pilot and not indexed? | No. The public pilot shows results and charts only. The ward table sits behind the preview login. | |
+None at the moment. A new question goes in a table here with its default, and the default
+applies until Ubayd answers.
