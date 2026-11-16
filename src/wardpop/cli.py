@@ -35,7 +35,7 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee"})
+IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features"})
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
 crosswalk_app = typer.Typer(help=STAGES["crosswalk"], no_args_is_help=True, add_completion=False)
@@ -540,6 +540,30 @@ def _ward_table_for(year: int) -> "pl.DataFrame":
         typer.echo(f"No {year} ward table yet. Run `uv run wardpop ingest` first.", err=True)
         raise typer.Exit(code=2)
     return read_wards(year)
+
+
+@app.command("features", help=STAGES["features"])
+def features(
+    province: Annotated[
+        str, typer.Option(help="Province code. Only WC has feature tables yet.")
+    ] = "WC",
+    dictionary: Annotated[
+        bool, typer.Option(help="Only rewrite docs/data-dictionary.md from the registry.")
+    ] = False,
+) -> None:
+    from wardpop.features.build import FeaturesError, format_report, run_features
+    from wardpop.features.dictionary import write_dictionary
+
+    if dictionary:
+        path = write_dictionary()
+        typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
+        return
+    try:
+        table, path = run_features(province)
+    except FeaturesError as err:
+        typer.echo(_ascii(f"features stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(format_report(table, path, root=config.REPO_ROOT))
 
 
 def _stub(stage: str) -> Callable[[], None]:
