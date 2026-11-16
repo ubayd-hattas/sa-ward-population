@@ -193,3 +193,25 @@ FOLDS = pa.DataFrameSchema(
     ordered=True,
     name="folds",
 )
+
+
+# Out-of-fold baseline predictions (task T2.3). One row per ward and baseline.
+BASELINE_PREDICTIONS = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(
+            pl.String,
+            pa.Check.isin(["district_5fold", "province_lopo", "random_5fold", "pilot_wc"]),
+        ),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "baseline": pa.Column(
+            pl.String, pa.Check.isin(["B0", "B0b", "B1", "B2_volume", "B2_volume_built"])
+        ),
+        "predicted": pa.Column(pl.Float64, pa.Check.ge(0)),
+    },
+    strict=True,
+    ordered=True,
+    unique=["ward_id", "baseline"],
+    name="baseline_predictions",
+)
