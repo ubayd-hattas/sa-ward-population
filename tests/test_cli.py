@@ -142,3 +142,12 @@ def test_check_scale_stops_when_the_runs_cover_different_wards(ee_dir: Path) -> 
     assert result.exit_code == 1
     assert "different wards" in result.output
     assert not (ee_dir / "scale-check-2016_WC_s16.json").exists()
+
+
+def test_folds_needs_the_ward_table_first(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "interim")
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "processed")
+    result = runner.invoke(app, ["folds"])
+    assert result.exit_code == 2
+    assert "wardpop ingest" in result.output
+    assert not (tmp_path / "processed").exists()
