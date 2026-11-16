@@ -44,9 +44,11 @@ about 81 of them.
 
 ### What the pilot baseline tables show (16 November 2026)
 
-- On the pilot scheme, B1 (one people-per-building ratio) has the lowest median error, 39.5%,
-  against 57.6% for B0b. B0b is the floor the model must beat (decision M7). The best
-  baseline row, the one the model is compared with, is B1.
+- The best baseline depends on the level. At ward level B1 (one people-per-building ratio)
+  has the lowest median error on the pilot scheme, 39.5%, against 57.6% for B0b. At municipal
+  level B0b is lowest, 23.2% against 31.0% for B1 (random folds: 20.5% against 27.9%). The
+  model is compared with the best baseline for each metric (decision M7b): B1 for ward-level
+  error, B0b for municipal error. B0b stays the floor (decision M7).
 - Both B2 rows do worse than B0b on the pilot scheme (72.2% and 72.8%) but close to it on
   random folds (48.6% and 49.1%). A line fitted on log volume carries over poorly to a held-out
   district. `docs/notes/pilot-eda.md` flagged why the Cape Town fold is hard: its wards hold
