@@ -157,6 +157,7 @@ def ee_extract(
     """Building count, built area, height and volume per ward, as one CSV per province."""
     import ee
 
+    from wardpop.ee.budget import BudgetError
     from wardpop.ee.buildings import BuildingParams, ExtractError, extract_province
     from wardpop.ee.client import EeSetupError
     from wardpop.ee.tasks import EeTaskError
@@ -193,7 +194,7 @@ def ee_extract(
             districts=district,
             echo=typer.echo,
         )
-    except (ExtractError, EeTaskError, EeSetupError, ee.EEException) as err:
+    except (ExtractError, EeTaskError, EeSetupError, BudgetError, ee.EEException) as err:
         typer.echo(_ascii(client.scrub(f"extract stopped: {err}")), err=True)
         raise typer.Exit(code=1) from None
     if csv_path is not None:
@@ -239,6 +240,101 @@ def ee_check_buildings() -> None:
         )
     typer.echo(f"Best presence threshold at 8 m: {result['best_threshold_8m']}")
     typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}")
+
+
+@ee_app.command("group")
+def ee_group(
+    group: Annotated[str, typer.Option(help="Feature group key, for example lights_2022.")],
+    province: Annotated[str, typer.Option(help="Province code, for example WC.")],
+    district: Annotated[
+        list[str] | None, typer.Option(help="Run only these districts (a pilot); no CSV.")
+    ] = None,
+) -> None:
+    """Extract one feature group for a province: one CSV per group (T1.4)."""
+    import ee
+
+    from wardpop.ee.budget import BudgetError
+    from wardpop.ee.client import EeSetupError
+    from wardpop.ee.feature_groups import GROUPS
+    from wardpop.ee.groups import GroupError, extract_group
+    from wardpop.ee.tasks import EeTaskError
+    from wardpop.ee.upload import UploadError, chunk_province
+
+    if group not in GROUPS:
+        typer.echo(f"Unknown group {group!r}; choose from {sorted(GROUPS)}", err=True)
+        raise typer.Exit(code=2)
+    wards = _ward_table()
+    try:
+        chunks = chunk_province(wards, province)
+    except UploadError as err:
+        typer.echo(_ascii(str(err)), err=True)
+        raise typer.Exit(code=2) from None
+    client = _ee_client("group")
+    try:
+        if any(not client.asset_exists(c.asset) for c in chunks):
+            typer.echo(
+                f"Run `uv run wardpop ee upload-wards --province {province}` first.", err=True
+            )
+            raise typer.Exit(code=2)
+        path = extract_group(
+            client,
+            GROUPS[group],
+            wards,
+            province,
+            chunks,
+            config.EE_DIR,
+            config.EE_DIR / "eecu-log.csv",
+            districts=district,
+            echo=typer.echo,
+        )
+    except (GroupError, EeTaskError, EeSetupError, BudgetError, ee.EEException) as err:
+        typer.echo(_ascii(client.scrub(f"group stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
+    if path is not None:
+        typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
+
+
+@ee_app.command("local-features")
+def ee_local_features(
+    province: Annotated[str, typer.Option(help="Province code, for example WC.")],
+) -> None:
+    """Growth 2016 to 2022 and local context (area, built share) from existing CSVs."""
+    import json
+    from datetime import UTC, datetime
+
+    import polars as pl
+
+    from wardpop.ee.context import LocalContextError, local_context
+    from wardpop.ee.growth import GrowthError, growth, input_meta
+
+    def read(name: str) -> pl.DataFrame:
+        path = config.EE_DIR / name
+        for needed in (path, path.with_suffix(".meta.json")):
+            if not needed.is_file():
+                typer.echo(f"Missing {needed.name}: run the extract for that year first.", err=True)
+                raise typer.Exit(code=2)
+        return pl.read_csv(path, schema_overrides={"ward_id": pl.String})
+
+    later, earlier = read(f"buildings_2022_{province}.csv"), read(f"buildings_2016_{province}.csv")
+    later_meta = config.EE_DIR / f"buildings_2022_{province}.meta.json"
+    earlier_meta = config.EE_DIR / f"buildings_2016_{province}.meta.json"
+    try:
+        table = growth(later, earlier, later_meta, earlier_meta)
+        local = local_context(_ward_table(), later, province)
+    except (GrowthError, LocalContextError) as err:
+        typer.echo(_ascii(f"local features stopped: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+    created = datetime.now(UTC).isoformat(timespec="seconds")
+    for name, frame, inputs in (
+        (f"growth_2016_2022_{province}", table, input_meta(later_meta, earlier_meta)),
+        (f"context_local_{province}", local, input_meta(later_meta)),
+    ):
+        frame.write_csv(config.EE_DIR / f"{name}.csv")
+        meta = {"created_utc": created, **inputs}
+        (config.EE_DIR / f"{name}.meta.json").write_text(
+            json.dumps(meta, indent=2), encoding="utf-8"
+        )
+    typer.echo(f"Wrote growth_2016_2022_{province}.csv and context_local_{province}.csv")
 
 
 @crosswalk_app.command("cut")

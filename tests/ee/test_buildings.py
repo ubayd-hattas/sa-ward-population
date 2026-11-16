@@ -236,3 +236,23 @@ def test_whole_numbers_first_do_not_truncate_later_floats(wards: pl.DataFrame) -
     rows[3].pop("height_p90_m")  # Earth Engine may drop empty properties
     table = assemble(rows, wards, "WC", PARAMS)
     assert table.filter(pl.col("ward_id") == "19100002")["built_area_m2"].item() == 9.7
+
+
+def test_budget_guard_stops_before_any_export(
+    fake: FakeEe, wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    from datetime import UTC, datetime
+
+    from wardpop.ee.budget import BudgetError
+
+    log = tmp_path / "log.csv"
+    chunks = upload_province(fake, wards, "WC", log, echo=quiet, sleep=nosleep)
+    started = len(fake.started)
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    with log.open("a", encoding="utf-8") as f:
+        f.write(f"{now},spent,spent,COMPLETED,{120 * 3600}\n")  # the month's cap is used up
+    with pytest.raises(BudgetError):
+        extract_province(
+            fake, wards, "WC", chunks, PARAMS, tmp_path / "ee", log, echo=quiet, sleep=nosleep
+        )
+    assert len(fake.started) == started  # no building export was started

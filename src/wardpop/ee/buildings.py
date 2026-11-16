@@ -20,7 +20,7 @@ Every reduction states `crs` and `scale`. The presence threshold is provisional:
 import json
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -32,11 +32,14 @@ import polars as pl
 import shapely
 
 from wardpop import config, schemas
+from wardpop.ee.budget import check_budget
 from wardpop.ee.tasks import ExportOutcome, TaskClient, run_export, short_hash
 from wardpop.ee.upload import WardChunk
 
 COVERAGE_TOLERANCE = 0.02  # valid-pixel area may differ from ward area by 2% (edge pixels)
 OUTPUT_FOLDER = f"{config.EE_ASSET_FOLDER}/buildings"
+# The Western Cape run measured 0.14 to 0.18 EECU-seconds per km2 at 8 m (docs/ee-setup.md).
+EECU_PER_KM2_GUESS = 0.2
 # Bump whenever `building_image`, the reducer or the exported properties change, so a
 # rerun cannot pick up a result made by older code.
 METHOD_VERSION = "2"  # 2: coarser stored levels, threshold-free volume
@@ -188,8 +191,13 @@ def assemble(
     return validated
 
 
+class HasWards(Protocol):
+    @property
+    def ward_ids(self) -> tuple[str, ...]: ...
+
+
 def eecu_projection(
-    batches: list[Batch], outcomes: list[ExportOutcome], wards: pl.DataFrame
+    batches: Sequence[HasWards], outcomes: list[ExportOutcome], wards: pl.DataFrame
 ) -> list[str]:
     """EECU of the batches that ran now, per km2, and scaled to every ward in the table.
 
@@ -205,7 +213,7 @@ def eecu_projection(
     national = seconds / area * float(wards["area_km2"].sum())
     return [
         f"EECU: {seconds:,.0f} s ({seconds / 3600:.2f} h) for {area:,.0f} km2 "
-        f"({seconds / area:.2f} s per km2)",
+        f"({seconds / area:.4f} s per km2)",
         f"Projected for all {wards.height:,} wards at this rate: {national / 3600:.1f} EECU-hours "
         "for this feature group",
     ]
@@ -247,6 +255,10 @@ def extract_province(
         if unknown:
             raise ExtractError(f"{province}: no districts {sorted(unknown)}")
         batches = [b for b in batches if b.district in districts]
+    ids = [w for b in batches for w in b.ward_ids]
+    km2 = float(wards.filter(pl.col("ward_id").is_in(ids))["area_km2"].sum())
+    used = check_budget(log_path, km2 * EECU_PER_KM2_GUESS / 3600)
+    echo(f"{province}: {km2:,.0f} km2 to extract; month so far {used:.1f} EECU-hours")
     client.ensure_folder(config.EE_ASSET_FOLDER)
     client.ensure_folder(OUTPUT_FOLDER)
     outcomes: list[ExportOutcome] = []
@@ -281,6 +293,7 @@ def extract_province(
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "source": config.BUILDINGS_TEMPORAL_ID,
+        "method_version": METHOD_VERSION,
         "params": asdict(params),
         "presence_threshold_status": "provisional, decided in T1.3",
         "batches": [
