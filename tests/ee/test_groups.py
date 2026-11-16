@@ -154,8 +154,9 @@ def test_share_outside_zero_to_one_fails(wards: pl.DataFrame) -> None:
         assemble_group(GROUPS["ghsl_2020"], rows, wards, "WC")
 
 
-# The constants each group's Earth Engine side depends on, at the version that used them. A
-# change to a constant reuses old exports unless the version is bumped too: update both here.
+# The constants each group's Earth Engine side depends on, at its current version. A change to
+# a constant reuses old exports unless the version is bumped too, so this pin must be updated
+# with both: changing either one alone fails the test.
 PINNED: dict[str, tuple[str, dict[str, object]]] = {
     "lights_2022": ("1", {"band": "average_masked"}),
     "ghsl_2020": ("1", {"cell_m2": 10_000.0}),
@@ -187,9 +188,10 @@ PINNED: dict[str, tuple[str, dict[str, object]]] = {
 def test_settings_are_pinned_to_their_version() -> None:
     assert set(PINNED) == set(GROUPS)
     for key, group in GROUPS.items():
-        version, settings = PINNED[key]
-        if dict(group.settings) != settings:
-            assert group.version != version, f"{key}: settings changed, bump its version"
+        assert (group.version, dict(group.settings)) == PINNED[key], (
+            f"{key}: settings or version changed; bump the version with any settings change, "
+            "then update PINNED"
+        )
 
 
 def frame(**cols: list[float]) -> pl.DataFrame:
