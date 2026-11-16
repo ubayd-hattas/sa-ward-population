@@ -55,6 +55,7 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | F14 | R1 | The 2021-buildings sensitivity run covers the Western Cape only. | A national rerun costs about 47 EECU-hours for one sensitivity row. |
 | F15 | R1 | Baseline B2 is run once with `building_volume_m3` and once with `building_volume_built_m3`. Both rows are reported. | Each volume is weak in different places. Reporting both avoids picking one after seeing scores. |
 | F16 | R1 | Derived features (per km² versions, volume per building) are computed on the laptop in the features stage from scale-stable columns. | No Earth Engine cost, and trees do not learn ratios easily. |
+| F17 | 16 Nov | `presence_area_m2` is scale-stable (at most 0.11% between 2 and 16 m on eight wards, mark 1%). `building_volume_built_m3` and `height_p90_m` move with scale and are 8 m quantities, like built area. The buildings band list is frozen at version 3. | T1.9 scale check, `docs/notes/buildings-check.md`. Marks written before the run. |
 
 ## Data
 

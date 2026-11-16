@@ -70,6 +70,33 @@ feature group.
 EECU used this month (November 2026), from the log: 18.65 h, of which 13.6 h was the failed
 first run with the 0.5 m method.
 
+## Western Cape run, 16 November 2026 (method version 3, threshold 0.5, 8 m)
+
+Task T1.9 (decision F4). Same image and reducer as version 2, with two more bands
+(`building_volume_built_m3`, `presence_area_m2`). Cape Town ran alone first, against a stop
+mark of 581 EECU-seconds (1.3 times its version 2 cost).
+
+| Batch | Wards | EECU-seconds | Version 2 | Ratio |
+|---|---|---|---|---|
+| CPT (run first) | 116 | 545 | 447 | 1.22 |
+| DC1 | 47 | 5,908 | 4,535 | 1.30 |
+| DC2 | 101 | 3,839 | 3,006 | 1.28 |
+| DC3 | 40 | 2,190 | 1,703 | 1.29 |
+| DC4 | 87 | 3,573 | 3,014 | 1.19 |
+| DC5 | 15 | 6,951 | 5,451 | 1.28 |
+| Total | 406 | 23,006 (6.39 h) | 18,157 (5.04 h) | 1.27 |
+
+Result: `data/interim/ee/buildings_2022_WC.csv` at version 3, 406 rows, no empty values. The
+version 2 file is kept beside it as `buildings_2022_WC.v2.csv` (git-ignored).
+
+At the Western Cape version 3 rate (0.178 EECU-seconds per km²), the 2022 buildings extract for
+all 4,468 wards projects to about 60 EECU-hours, against about 47 at version 2. The plan's 42 to
+55 hours for the other eight provinces scales to about 53 to 70.
+
+EECU logged this month after this run: 68.43 h (62.04 before it).
+
+The interactive band check (`wardpop ee check-bands`, eight wards, 2 to 16 m) is not in the log.
+
 ## What the quota counts (read 16 November 2026)
 
 The [noncommercial tiers page](https://developers.google.com/earth-engine/guides/noncommercial_tiers) says the monthly quota covers batch and online use together. Over the limit, work still runs but slower and with fewer workers. Our EECU log records batch tasks only, so its total is a floor. Interactive checks and live tests are not in it, and V3 polygon tasks report about 0 while running for 5 to 90 minutes.
