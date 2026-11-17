@@ -104,7 +104,7 @@ All three portal pages say "No License Provided. Request permission to use". The
 - **Internal use** (analysis, feature extraction, a private repo) is a reasonable reading of free download from a public portal, and the project proceeds on that footing.
 - **Publishing needs MDB permission.** The release map (`wards.pmtiles`, `wards_simplified.geojson`) republishes ward geometry, and so does any public notebook or figure that draws ward boundaries. Until permission is given, nothing built from MDB polygons is published. The raw shapefiles are never committed, and they stay in `data/raw/`.
 - **Fallbacks if MDB says no or does not answer:** publish tables only, without geometry (ward codes, estimates, intervals), and let users join to MDB's own download; or draw the map from Stats SA's published ward images only for the write-up. A public map without ward polygons is not possible.
-- Task T0.7 for Ubayd: send the email drafted in `docs/mdb-permission-email.md`. His call to send it.
+- Task T0.7: Ubayd sent the permission email (reported 17 November 2026). Follow-up due 30 November 2026. Decision L5 sets the 11 January 2027 cut-off.
 
 Parsing rules for the SuperWEB exports, all confirmed on the files:
 

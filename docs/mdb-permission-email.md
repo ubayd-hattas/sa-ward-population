@@ -1,6 +1,6 @@
 # Draft email to the Municipal Demarcation Board
 
-Task T0.7 (Ubayd). Draft only: nothing has been sent. Check the contact address on the [MDB website](https://www.demarcation.org.za/) before sending, and edit anything that is not true or not how you would say it.
+Task T0.7 (Ubayd). Sent by Ubayd, who reported it on 17 November 2026 (exact send date not recorded). Follow up on 30 November 2026 if MDB has not answered. The draft below was the starting point; what was sent may differ. Check the contact address on the [MDB website](https://www.demarcation.org.za/) before sending, and edit anything that is not true or not how you would say it.
 
 **To:** the MDB contact for GIS or data requests (find the current address on the MDB site or the open data portal)
 **Subject:** Request for permission to use ward boundary data in a public, non-commercial project
