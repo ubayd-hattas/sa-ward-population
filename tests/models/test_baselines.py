@@ -154,6 +154,6 @@ def test_replace_section() -> None:
 
 
 def test_train_refuses_a_model_that_does_not_exist_yet() -> None:
-    result = CliRunner().invoke(app, ["train", "--model", "gbm"])
+    result = CliRunner().invoke(app, ["train", "--model", "xgboost"])
     assert result.exit_code == 2
     assert "not built yet" in result.output

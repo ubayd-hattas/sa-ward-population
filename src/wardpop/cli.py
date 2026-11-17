@@ -633,13 +633,14 @@ def folds(
 
 @app.command("train", help=STAGES["train"])
 def train(
-    model: Annotated[str, typer.Option(help="Only `baselines` so far.")] = "baselines",
+    model: Annotated[str, typer.Option(help="`baselines` or `gbm` (pilot model).")] = "baselines",
     scheme: Annotated[
         str, typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold.")
     ] = "pilot_wc",
     write_results: Annotated[
         bool, typer.Option(help="Replace this scheme's table in docs/results.md.")
     ] = True,
+    track: Annotated[bool, typer.Option(help="Log the model run to MLflow (mlruns/).")] = True,
 ) -> None:
     from wardpop.models.baselines import (
         SCHEME_LABELS,
@@ -650,22 +651,34 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    if model != "baselines":
-        typer.echo(f"train: model {model!r} is not built yet. Only `baselines`.", err=True)
+    if model not in ("baselines", "gbm"):
+        typer.echo(f"train: model {model!r} is not built yet. Use `baselines` or `gbm`.", err=True)
         raise typer.Exit(code=2)
+    extra = ""
     try:
-        _, results, path = run_baselines(scheme)
+        if model == "baselines":
+            _, results, path = run_baselines(scheme)
+            key, table = f"baselines:{scheme}", results_markdown(results)
+        else:
+            from wardpop.models.gbm import ModelError, run_model, shuffled_check_line
+
+            try:
+                results, meta, path = run_model(scheme, track=track)
+            except ModelError as err:
+                raise BaselineError(str(err)) from err
+            extra = shuffled_check_line(meta["shuffled_target_check"])  # type: ignore[arg-type]
+            key, table = f"model:{scheme}", results_markdown(results, label="Method")
     except (BaselineError, FoldsError) as err:
         typer.echo(_ascii(f"train stopped: {err}"), err=True)
         raise typer.Exit(code=2) from None
-    table = results_markdown(results)
+    body = "\n\n".join(part for part in (table, extra) if part)
     typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
     typer.echo(SCHEME_LABELS.get(scheme, scheme))
-    typer.echo(_ascii(table))
+    typer.echo(_ascii(body))
     if write_results:
         doc = config.REPO_ROOT / "docs" / "results.md"
         try:
-            text = replace_section(doc.read_text(encoding="utf-8"), f"baselines:{scheme}", table)
+            text = replace_section(doc.read_text(encoding="utf-8"), key, body)
         except (BaselineError, FileNotFoundError) as err:
             typer.echo(_ascii(f"results not written: {err}"), err=True)
             raise typer.Exit(code=1) from None
