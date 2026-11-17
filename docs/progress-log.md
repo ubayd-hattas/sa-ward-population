@@ -24,3 +24,5 @@ One line per finished task: date, task, PR, result.
 - 2026-11-16, T2.2 review follow-up: reviewer agent found no blockers; fixed folds written before the 52-group check and `pilot_wc` not tied to the Western Cape. PR #19 merged after CI green.
 - 2026-11-16, T2.3 pilot baselines, [PR #20](https://github.com/ubayd-hattas/sa-ward-population/pull/20): `wardpop train --model baselines` on the pilot and random schemes. Pilot median abs. error: B1 39.5%, B0b 57.6%, B2 72.2% and 72.8%, B0 99.2%. Leakage test on held-out folds. B0b and B1 recomputed independently, exact match.
 - 2026-11-16, baseline definitions recorded (M20) and results.md corrected: B1 is the best baseline at ward level, B0b at municipal level. Docs only.
+- 2026-11-17, T0.7 MDB permission email: sent by Ubayd (reported 17 Nov, exact date not recorded). Follow-up due 30 Nov.
+- 2026-11-17, T3.1 random against spatial notebook: skipped by Ubayd, no notebook written.
