@@ -9,6 +9,7 @@ dependencies = [
     "earthengine-api>=1.7.52",
     "geopandas>=1.2.0",
     "lightgbm>=4.7.0",
+    "mlflow>=3.18.0",
     "openpyxl>=3.1.5",
     "pandera[polars]>=0.36.0",
     "polars>=2.1.0",
