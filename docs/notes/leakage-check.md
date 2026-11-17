@@ -62,7 +62,7 @@ Each line of `method.md` section 10, checked for the Western Cape pilot model
 | Settings or feature choices tuned on test-fold scores | None | Pilot settings committed in 15890a3 (16 Nov 16:55), before the first baseline table (T2.3, about 17:12 the same day), and unchanged since. No search was run. The allow-list was fixed in abf2bd3 (T1.6, 16 Nov 15:32). The T1.7 look at population is disclosed above. |
 | Calibration data from the covered district | Not yet | No intervals until T4.0 (decision M12). |
 | Published estimates in-sample | None | Every prediction is out-of-fold, and its stored fold equals its fold in `folds.parquet`. Separate code in the scratchpad (pyarrow and LightGBM only) retrained fold 0 of the pilot scheme from the settings in the meta file and matched all 116 stored predictions exactly; it also recomputed the headline median error (32.0228%). |
-| Wrong ID or boundary year in a join | None | Features, population, folds and wards join on `ward_id` and `boundary_year` with one-to-one validation; a missing population or municipality stops the run. |
+| Wrong ID or boundary year in a join | None | Features, population and folds join on `ward_id` and `boundary_year`; the municipality code comes from the 2020 ward table on `ward_id` (every table here is 2020). Every join is validated one-to-one, and a missing population or municipality stops the run. |
 | Ward vintages joined by code | None | Every table here is on the 2020 wards. |
 | A census figure among the features | None | As in the first row. |
 | Negative-growth flag or anything from the 2022 target as a feature | None | Dropped at R1 (M8). Nothing derived from population is on the allow-list. |
@@ -80,7 +80,8 @@ median error below B0b.
 | Random 5-fold | 54.9% | 46.1% | pass |
 
 A test plants the shuffled population in a feature column and checks that the same function
-then fails, so the check can fail.
+then fails, so the check can fail. Passing is necessary, not proof: the check catches a target that
+reaches the model, not every form of leakage.
 
 **How the first real fit happened.** The first real pilot fit was not started on purpose. An
 older test (`test_train_refuses_a_model_that_does_not_exist_yet`) called `wardpop train --model
@@ -88,6 +89,11 @@ gbm` to mean "a model that does not exist". Once gbm existed, that test ran the 
 during the full test run on 17 November 2026 and wrote the pilot-scheme table. The code it ran
 was the code committed in this PR, with the settings unchanged. Those numbers are the ones
 reported, and no fit was repeated. The test now uses a model name that will never exist.
+
+After review, `train --model gbm` exits non-zero when the shuffled check fails, the baseline meta
+records a hash of `baselines.py` that the model run compares (so the stored baselines must be
+rerun once before the next model run), and predictions are written only after tracking. None of
+this changes a prediction or a setting; no fit was repeated.
 
 MLflow runs: `212c39d85d9b4471b81d013338f996d1` (pilot scheme) and
 `b62298b6c62247f7b049dc96a5ead1c5` (random 5-fold), LightGBM 4.7.0.

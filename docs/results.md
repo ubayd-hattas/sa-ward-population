@@ -63,7 +63,8 @@ Shuffled-target check passes: on shuffled ward populations the model's median er
   against 39.5%). Neighbouring wards in the training folds make a random score look better
   than the method does on a district it has not seen (method.md section 4).
 - The shuffled-target check passes on both schemes: with populations shuffled across wards the
-  model does worse than B0b, so its score does not come from something other than the features.
+  model does worse than B0b. That rules out the target reaching the model; it does not prove
+  there is no other leak (see `docs/notes/leakage-check.md`).
 - These are pilot figures from 6 districts (decision W4). The model has no intervals yet; the
   pilot intervals come with T4.0.
 
