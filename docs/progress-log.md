@@ -26,3 +26,4 @@ One line per finished task: date, task, PR, result.
 - 2026-11-16, baseline definitions recorded (M20) and results.md corrected: B1 is the best baseline at ward level, B0b at municipal level. Docs only.
 - 2026-11-17, T0.7 MDB permission email: sent by Ubayd (reported 17 Nov, exact date not recorded). Follow-up due 30 Nov.
 - 2026-11-17, T3.1 random against spatial notebook: skipped by Ubayd, no notebook written.
+- 2026-11-17, T3.0 pilot model: buildings-only LightGBM, out-of-fold on 406 WC wards. Pilot scheme median abs. error 32.0% (B1 39.5%), municipal 14.4% (B0b 23.2%); RMSE log density 0.611 against B1's 0.563. Random folds 22.7%. Shuffled-target check passes on both schemes. Fold 0 retrained independently, exact match. First real fit was run by a stale test; recorded in leakage-check.md. Added mlflow.

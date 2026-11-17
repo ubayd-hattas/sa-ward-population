@@ -215,3 +215,22 @@ BASELINE_PREDICTIONS = pa.DataFrameSchema(
     unique=["ward_id", "baseline"],
     name="baseline_predictions",
 )
+
+
+# Out-of-fold model predictions (task T3.0). One row per ward.
+MODEL_PREDICTIONS = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(
+            pl.String,
+            pa.Check.isin(["district_5fold", "province_lopo", "random_5fold", "pilot_wc"]),
+        ),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "model": pa.Column(pl.String, pa.Check.isin(["LightGBM"])),
+        "predicted": pa.Column(pl.Float64, pa.Check.gt(0)),
+    },
+    strict=True,
+    ordered=True,
+    name="model_predictions",
+)

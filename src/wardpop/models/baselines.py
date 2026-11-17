@@ -145,7 +145,12 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def load_table(scheme: str) -> pl.DataFrame:
+def code_sha256() -> str:
+    """Hash of this file, so stored baseline rows can be matched to the code that made them."""
+    return _sha256(Path(__file__))
+
+
+def load_table(scheme: str, columns: tuple[str, ...] = INPUT_COLUMNS) -> pl.DataFrame:
     """Features, population, the scheme's folds and the municipality, one row per ward.
 
     Only wards with a feature row and a fold in the scheme are kept. The municipality is for
@@ -160,9 +165,7 @@ def load_table(scheme: str) -> pl.DataFrame:
         if not path.is_file():
             raise BaselineError(f"missing {path.name}: run the features and ingest stages first")
     keys = ["ward_id", "boundary_year"]
-    features = pl.read_parquet(config.PROCESSED_DIR / "features.parquet").select(
-        *keys, *INPUT_COLUMNS
-    )
+    features = pl.read_parquet(config.PROCESSED_DIR / "features.parquet").select(*keys, *columns)
     population = pl.read_parquet(config.INTERIM_DIR / POPULATION_FILE).select(*keys, TARGET)
     folds = read_folds().select(*keys, scheme)
     wards = pl.read_parquet(ward_table_path(2020), columns=["ward_id", "muni_code"])
@@ -180,8 +183,10 @@ def load_table(scheme: str) -> pl.DataFrame:
     return kept
 
 
-def score(table: pl.DataFrame, predictions: pl.DataFrame) -> pl.DataFrame:
-    """One row of metrics per baseline, from out-of-fold predictions only."""
+def score(
+    table: pl.DataFrame, predictions: pl.DataFrame, names: tuple[str, ...] = BASELINES
+) -> pl.DataFrame:
+    """One row of metrics per method in `names` (column `baseline`), out-of-fold only."""
     joined = predictions.join(
         table.select("ward_id", "muni_code", pl.col(TARGET).alias("actual")),
         on="ward_id",
@@ -189,7 +194,7 @@ def score(table: pl.DataFrame, predictions: pl.DataFrame) -> pl.DataFrame:
         validate="m:1",
     )
     rows = []
-    for name in BASELINES:
+    for name in names:
         part = joined.filter(pl.col("baseline") == name)
         if part.height == 0:
             continue
@@ -205,10 +210,10 @@ def score(table: pl.DataFrame, predictions: pl.DataFrame) -> pl.DataFrame:
     return pl.DataFrame(rows).select(RESULT_COLUMNS)
 
 
-def results_markdown(results: pl.DataFrame) -> str:
+def results_markdown(results: pl.DataFrame, label: str = "Baseline") -> str:
     """The results as a Markdown table."""
     lines = [
-        "| Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error "
+        f"| {label} | Wards | Median abs. % error | RMSE log density | Mean signed log error "
         "| Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
@@ -258,6 +263,7 @@ def run_baselines(scheme: str) -> tuple[pl.DataFrame, pl.DataFrame, Path]:
         "folds_content_sha256": hashes.content_sha256,
         "features_sha256": _sha256(config.PROCESSED_DIR / "features.parquet"),
         "population_sha256": _sha256(config.INTERIM_DIR / POPULATION_FILE),
+        "baselines_code_sha256": code_sha256(),
         "results": results.to_dicts(),
     }
     path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

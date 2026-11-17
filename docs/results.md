@@ -12,6 +12,62 @@ from out-of-fold predictions on the folds in `data/processed/folds.parquet` (has
 Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They
 are not the project's accuracy and will change when the other provinces are added.
 
+### Pilot model beside the baselines, pilot scheme
+
+`uv run wardpop train --model gbm --scheme pilot_wc`. Buildings-only LightGBM with the fixed
+pilot settings (decision M13), out-of-fold for every ward, same folds and data hashes as the
+baseline rows (checked by the run).
+
+<!-- model:pilot_wc:start -->
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 406 | 32.0% | 0.611 | -0.135 | 16.5% | 40.1% | 70.4% | 25 | 14.4% |
+| B0 | 406 | 99.2% | 4.082 | -2.701 | 2.2% | 5.2% | 8.9% | 25 | 98.9% |
+| B0b | 406 | 57.6% | 0.936 | -0.194 | 9.9% | 24.6% | 45.3% | 25 | 23.2% |
+| B1 | 406 | 39.5% | 0.563 | +0.027 | 15.3% | 32.5% | 64.3% | 25 | 31.0% |
+| B2_volume | 406 | 72.2% | 1.036 | -0.171 | 7.6% | 17.0% | 37.4% | 25 | 53.7% |
+| B2_volume_built | 406 | 72.8% | 1.049 | -0.181 | 6.7% | 17.0% | 35.5% | 25 | 46.9% |
+
+Shuffled-target check passes: on shuffled ward populations the model's median error is 55.5% against 46.5% for B0b on the same folds (mark: the model may not be more than 2 points lower).
+<!-- model:pilot_wc:end -->
+
+### Pilot model beside the baselines, random 5-fold (reference only)
+
+`uv run wardpop train --model gbm --scheme random_5fold`.
+
+<!-- model:random_5fold:start -->
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 406 | 22.7% | 0.424 | +0.032 | 22.4% | 54.2% | 82.5% | 25 | 12.5% |
+| B0 | 406 | 98.6% | 3.736 | -2.477 | 1.7% | 5.4% | 9.1% | 25 | 97.1% |
+| B0b | 406 | 46.5% | 0.835 | -0.212 | 13.5% | 31.5% | 53.4% | 25 | 20.5% |
+| B1 | 406 | 39.8% | 0.548 | +0.062 | 11.3% | 31.0% | 66.0% | 25 | 27.9% |
+| B2_volume | 406 | 48.6% | 0.742 | +0.002 | 8.9% | 24.9% | 50.7% | 25 | 46.7% |
+| B2_volume_built | 406 | 49.1% | 0.743 | +0.002 | 9.4% | 24.4% | 51.2% | 25 | 40.2% |
+
+Shuffled-target check passes: on shuffled ward populations the model's median error is 54.9% against 46.1% for B0b on the same folds (mark: the model may not be more than 2 points lower).
+<!-- model:random_5fold:end -->
+
+### What the pilot model table shows (17 November 2026)
+
+- On the pilot scheme the model's median error is 32.0%, against 39.5% for B1, the best
+  baseline at ward level: 7.5 points lower. At municipal level it is 14.4%, against 23.2% for
+  B0b, the best baseline there: 8.8 points lower (decision M20).
+- On RMSE of log density B1 is lower: 0.563 against the model's 0.611. The model's typical
+  ward is closer, but it has more large misses on the log scale. That is reported, not
+  explained away.
+- The model runs low overall: mean signed log error -0.135 on the pilot scheme, against +0.032
+  on random folds.
+- Random folds give 22.7% against 32.0% on the pilot scheme. Holding out a whole district costs
+  the model 9.3 points, B0b 11.1 and the two B2 rows about 24, while B1 barely moves (39.8%
+  against 39.5%). Neighbouring wards in the training folds make a random score look better
+  than the method does on a district it has not seen (method.md section 4).
+- The shuffled-target check passes on both schemes: with populations shuffled across wards the
+  model does worse than B0b. That rules out the target reaching the model; it does not prove
+  there is no other leak (see `docs/notes/leakage-check.md`).
+- These are pilot figures from 6 districts (decision W4). The model has no intervals yet; the
+  pilot intervals come with T4.0.
+
 ### Baselines, pilot scheme (leave one Western Cape district out)
 
 `uv run wardpop train --model baselines --scheme pilot_wc`
