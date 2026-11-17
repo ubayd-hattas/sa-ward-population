@@ -168,7 +168,9 @@ def run_model(scheme: str, track: bool = True) -> tuple[pl.DataFrame, dict[str, 
         "features_sha256": baselines._sha256(config.PROCESSED_DIR / "features.parquet"),
         "population_sha256": baselines._sha256(config.INTERIM_DIR / baselines.POPULATION_FILE),
     }
-    stored = _baseline_predictions(scheme, hashes)
+    stored = _baseline_predictions(
+        scheme, {**hashes, "baselines_code_sha256": baselines.code_sha256()}
+    )
 
     predictions, used = out_of_fold(table, scheme)
     if used != list(MODEL_FEATURES):
@@ -189,10 +191,6 @@ def run_model(scheme: str, track: bool = True) -> tuple[pl.DataFrame, dict[str, 
     results = baselines.score(table, combined, names=(MODEL_NAME, *baselines.BASELINES))
     check = shuffled_target_check(table, scheme)
 
-    out_dir = config.PROCESSED_DIR / "predictions"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"gbm_{scheme}.parquet"
-    validated.write_parquet(path)
     meta: dict[str, object] = {
         "written": datetime.date.today().isoformat(),
         "scheme": scheme,
@@ -223,6 +221,11 @@ def run_model(scheme: str, track: bool = True) -> tuple[pl.DataFrame, dict[str, 
                 "results": {"rows": results.to_dicts()},
             },
         )
+    # Written only after tracking succeeded, so predictions and meta never disagree.
+    out_dir = config.PROCESSED_DIR / "predictions"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"gbm_{scheme}.parquet"
+    validated.write_parquet(path)
     path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return results, meta, path
 

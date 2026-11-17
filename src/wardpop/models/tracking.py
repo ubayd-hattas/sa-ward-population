@@ -14,6 +14,12 @@ from wardpop import config
 EXPERIMENT = "wardpop"
 
 
+def disable_telemetry() -> None:
+    """Switch MLflow's usage telemetry off. Must run before `import mlflow`."""
+    os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
+    os.environ["DO_NOT_TRACK"] = "true"
+
+
 def tracking_dir() -> Path:
     return config.REPO_ROOT / "mlruns"
 
@@ -27,8 +33,7 @@ def log_run(
     directory: Path | None = None,
 ) -> str:
     """Log one run and return its run ID. `documents` are saved as JSON artifacts."""
-    os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
-    os.environ["DO_NOT_TRACK"] = "true"
+    disable_telemetry()
     import mlflow
 
     root = tracking_dir() if directory is None else directory

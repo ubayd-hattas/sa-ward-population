@@ -145,6 +145,11 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def code_sha256() -> str:
+    """Hash of this file, so stored baseline rows can be matched to the code that made them."""
+    return _sha256(Path(__file__))
+
+
 def load_table(scheme: str, columns: tuple[str, ...] = INPUT_COLUMNS) -> pl.DataFrame:
     """Features, population, the scheme's folds and the municipality, one row per ward.
 
@@ -258,6 +263,7 @@ def run_baselines(scheme: str) -> tuple[pl.DataFrame, pl.DataFrame, Path]:
         "folds_content_sha256": hashes.content_sha256,
         "features_sha256": _sha256(config.PROCESSED_DIR / "features.parquet"),
         "population_sha256": _sha256(config.INTERIM_DIR / POPULATION_FILE),
+        "baselines_code_sha256": code_sha256(),
         "results": results.to_dicts(),
     }
     path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

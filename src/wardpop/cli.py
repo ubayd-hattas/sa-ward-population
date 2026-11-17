@@ -684,6 +684,9 @@ def train(
             raise typer.Exit(code=1) from None
         doc.write_text(text, encoding="utf-8")
         typer.echo("Updated docs/results.md")
+    if model == "gbm" and not meta["shuffled_target_check"]["passes"]:  # type: ignore[index]
+        typer.echo("train: the shuffled-target check FAILED. Stop and report (P3).", err=True)
+        raise typer.Exit(code=1)
 
 
 def _stub(stage: str) -> Callable[[], None]:

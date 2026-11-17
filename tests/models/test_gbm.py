@@ -2,15 +2,19 @@
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 import pytest
+from typer.testing import CliRunner
 
 from wardpop import config, schemas
+from wardpop.cli import app
 from wardpop.ee.feature_groups import MODEL_FEATURES
-from wardpop.models import gbm
+from wardpop.models import baselines, gbm
 from wardpop.models.tracking import log_run
 
 
@@ -149,7 +153,7 @@ def test_stale_baselines_are_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         gbm._baseline_predictions("pilot_wc", {"folds_content_sha256": "new"})
 
 
-def test_tracking_logs_a_run_without_telemetry(tmp_path: Path) -> None:
+def test_tracking_logs_a_run(tmp_path: Path) -> None:
     run_id = log_run(
         run_name="test",
         params={"num_leaves": 8},
@@ -160,4 +164,144 @@ def test_tracking_logs_a_run_without_telemetry(tmp_path: Path) -> None:
     )
     assert len(run_id) == 32
     assert (tmp_path / "mlruns" / "mlflow.db").is_file()
-    assert os.environ["MLFLOW_DISABLE_TELEMETRY"] == "true"
+
+
+# Variables that make MLflow switch telemetry off by themselves (mlflow/telemetry/utils.py).
+_CI_VARIABLES = (
+    "PYTEST_CURRENT_TEST",
+    "GITHUB_ACTIONS",
+    "CI",
+    "CIRCLECI",
+    "GITLAB_CI",
+    "JENKINS_URL",
+    "TRAVIS",
+    "TF_BUILD",
+    "BITBUCKET_BUILD_NUMBER",
+    "CODEBUILD_BUILD_ARN",
+    "BUILDKITE",
+    "TEAMCITY_VERSION",
+    "CLOUD_RUN_EXECUTION",
+    "RUNBOT_HOST_URL",
+    "RUNBOT_BUILD_NAME",
+    "RUNBOT_WORKER_ID",
+    "MLFLOW_DISABLE_TELEMETRY",
+    "DO_NOT_TRACK",
+)
+
+
+def test_our_switch_keeps_mlflow_telemetry_off_outside_pytest_and_ci() -> None:
+    """In a clean process (no pytest or CI variables, which switch telemetry off by
+    themselves), importing tracking, calling our switch, then importing mlflow must leave
+    MLflow without a telemetry client. If `import mlflow` ever ran before the switch, the
+    client would already exist and this fails. There is deliberately no control run with
+    telemetry on: importing mlflow that way can contact MLflow's telemetry service."""
+    env = {k: v for k, v in os.environ.items() if k not in _CI_VARIABLES}
+    code = "; ".join(
+        (
+            "from wardpop.models import tracking",
+            "tracking.disable_telemetry()",
+            "import mlflow",
+            "from mlflow.telemetry import get_telemetry_client",
+            "print(get_telemetry_client() is None)",
+        )
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip().splitlines()[-1] == "True"
+
+
+# run_model and `wardpop train --model gbm`, on synthetic files ----------------------------
+
+
+@pytest.fixture
+def pilot_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> pl.DataFrame:
+    """A synthetic pilot setup: table, fake data files, matching stored baselines."""
+    from wardpop.validation import folds as folds_module
+    from wardpop.validation.folds import FoldHashes
+
+    table = _table().rename({"fold": "pilot_wc"})
+    processed, interim = tmp_path / "data" / "processed", tmp_path / "data" / "interim"
+    (processed / "predictions").mkdir(parents=True)
+    interim.mkdir(parents=True)
+    (processed / "features.parquet").write_bytes(b"features")
+    (interim / baselines.POPULATION_FILE).write_bytes(b"population")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "results.md").write_text(
+        "x\n<!-- model:pilot_wc:start -->\n<!-- model:pilot_wc:end -->\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(config, "PROCESSED_DIR", processed)
+    monkeypatch.setattr(config, "INTERIM_DIR", interim)
+    monkeypatch.setattr(baselines, "load_table", lambda scheme, columns: table)
+    fake = FoldHashes(file_sha256="f" * 64, content_sha256="c" * 64)
+    monkeypatch.setattr(folds_module, "fold_hashes", lambda path: fake)
+
+    stored = baselines.out_of_fold(table, "pilot_wc")
+    stored.write_parquet(processed / "predictions" / "baselines_pilot_wc.parquet")
+    meta = {
+        "folds_file_sha256": fake.file_sha256,
+        "folds_content_sha256": fake.content_sha256,
+        "features_sha256": baselines._sha256(processed / "features.parquet"),
+        "population_sha256": baselines._sha256(interim / baselines.POPULATION_FILE),
+        "baselines_code_sha256": baselines.code_sha256(),
+    }
+    (processed / "predictions" / "baselines_pilot_wc.meta.json").write_text(
+        json.dumps(meta), encoding="utf-8"
+    )
+    return table
+
+
+def test_run_model_writes_predictions_meta_and_scores(pilot_files: pl.DataFrame) -> None:
+    results, meta, path = gbm.run_model("pilot_wc", track=False)
+    assert path.is_file() and path.with_suffix(".meta.json").is_file()
+    assert results["baseline"].to_list() == ["LightGBM", *baselines.BASELINES]
+    assert meta["features_used"] == list(MODEL_FEATURES)
+    assert meta["shuffled_target_check"]["passes"] is True  # type: ignore[index]
+    assert pl.read_parquet(path).height == pilot_files.height
+
+
+def test_run_model_stops_if_the_booster_saw_other_features(
+    pilot_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = gbm.out_of_fold
+    monkeypatch.setattr(
+        gbm, "out_of_fold", lambda table, scheme: (real(table, scheme)[0], ["ward_id"])
+    )
+    with pytest.raises(gbm.ModelError, match="allow-list"):
+        gbm.run_model("pilot_wc", track=False)
+    assert not (config.PROCESSED_DIR / "predictions" / "gbm_pilot_wc.parquet").exists()
+
+
+def test_run_model_refuses_baselines_from_other_code(pilot_files: pl.DataFrame) -> None:
+    meta_path = config.PROCESSED_DIR / "predictions" / "baselines_pilot_wc.meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["baselines_code_sha256"] = "older"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(gbm.ModelError, match="baselines_code_sha256"):
+        gbm.run_model("pilot_wc", track=False)
+
+
+def test_train_gbm_writes_the_results_section(pilot_files: pl.DataFrame) -> None:
+    result = CliRunner().invoke(app, ["train", "--model", "gbm", "--no-track"])
+    assert result.exit_code == 0, result.output
+    doc = (config.REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert "| LightGBM | 160 |" in doc
+    assert "Shuffled-target check passes" in doc
+
+
+def test_train_gbm_exits_non_zero_when_the_shuffled_check_fails(
+    pilot_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failing = {
+        "model_median_abs_pct_error": 0.1,
+        "b0b_median_abs_pct_error": 0.5,
+        "margin": 0.02,
+        "passes": False,
+    }
+    monkeypatch.setattr(gbm, "shuffled_target_check", lambda table, scheme: failing)
+    result = CliRunner().invoke(app, ["train", "--model", "gbm", "--no-track"])
+    assert result.exit_code == 1
+    assert "FAILED" in result.output
+    doc = (config.REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert "Shuffled-target check FAILS" in doc
