@@ -156,18 +156,23 @@ def _baseline_predictions(scheme: str, hashes: Mapping[str, str]) -> pl.DataFram
     return pl.read_parquet(path)
 
 
-def run_model(scheme: str, track: bool = True) -> tuple[pl.DataFrame, dict[str, object], Path]:
-    """Train out-of-fold, score beside the baselines, run the shuffled check, write and log."""
+def data_hashes() -> dict[str, str]:
+    """SHA-256 of the folds, features and population files a run reads."""
     from wardpop.validation.folds import fold_hashes, folds_path
 
-    table = baselines.load_table(scheme, columns=MODEL_FEATURES)
     folds = fold_hashes(folds_path())
-    hashes = {
+    return {
         "folds_file_sha256": folds.file_sha256,
         "folds_content_sha256": folds.content_sha256,
         "features_sha256": baselines._sha256(config.PROCESSED_DIR / "features.parquet"),
         "population_sha256": baselines._sha256(config.INTERIM_DIR / baselines.POPULATION_FILE),
     }
+
+
+def run_model(scheme: str, track: bool = True) -> tuple[pl.DataFrame, dict[str, object], Path]:
+    """Train out-of-fold, score beside the baselines, run the shuffled check, write and log."""
+    table = baselines.load_table(scheme, columns=MODEL_FEATURES)
+    hashes = data_hashes()
     stored = _baseline_predictions(
         scheme, {**hashes, "baselines_code_sha256": baselines.code_sha256()}
     )
