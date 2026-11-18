@@ -73,10 +73,12 @@ def _districts(table: pl.DataFrame) -> pl.DataFrame:
 def test_rank_by_hand() -> None:
     assert conformal.conformal_rank(19) == 18  # 20 x 0.9 = 18
     assert conformal.conformal_rank(24) == 23  # 25 x 0.9 = 22.5, rounded up
-    assert conformal.conformal_rank(29) == 27  # 30 x 0.9 = 27 exactly, despite float error
+    assert conformal.conformal_rank(29) == 27  # 30 x 0.9 = 27
     assert conformal.conformal_rank(10) == 10  # 11 x 0.9 = 9.9
     assert conformal.conformal_rank(9) == 9  # the fewest scores that give a finite 90% width
     assert conformal.conformal_rank(4, level=0.8) == 4
+    # 100 x 0.55 is 55.00000000000001 in floating point; the slack keeps the rank at 55.
+    assert conformal.conformal_rank(99, level=0.55) == 55
 
 
 def test_too_few_scores_for_a_finite_width_are_refused() -> None:
@@ -228,28 +230,25 @@ def test_intervals_by_hand() -> None:
         conformal.attach_intervals(estimates, widths.head(1))
 
 
-def test_coverage_by_hand_with_the_boundary_included() -> None:
+def test_coverage_by_hand_with_both_boundaries_included() -> None:
+    ids = ["10000001", "10000002", "10000003", "10000004", "10000005"]
     estimates = pl.DataFrame(
-        {
-            "ward_id": ["10000001", "10000002", "10000003", "10000004"],
-            "fold": [0, 0, 1, 1],
-            "predicted": [100.0, 100.0, 100.0, 100.0],
-        }
+        {"ward_id": ids, "fold": [0, 0, 0, 1, 1], "predicted": [100.0] * 5}
     ).with_columns(pl.col("fold").cast(pl.Int8))
     widths = pl.DataFrame(
         {"fold": [0, 1], "calibration_wards": [2, 2], "width_log": [math.log(2), math.log(2)]}
     ).with_columns(pl.col("fold").cast(pl.Int8))
     intervals = conformal.attach_intervals(estimates, widths)
-    high = intervals["interval_high"][3]
-    actual = pl.DataFrame(
-        {"ward_id": intervals["ward_id"], "population": [120.0, 40.0, 300.0, high]}
-    )
-    districts = pl.DataFrame(
-        {"ward_id": intervals["ward_id"], "district_code": ["DC1", "DC1", "DC2", "DC2"]}
-    )
+    low = dict(zip(intervals["ward_id"], intervals["interval_low"], strict=True))
+    high = dict(zip(intervals["ward_id"], intervals["interval_high"], strict=True))
+    # Inside, below, exactly at low (covered), above, exactly at high (covered).
+    figure = {ids[0]: 120.0, ids[1]: 40.0, ids[2]: low[ids[2]], ids[3]: 300.0}
+    figure[ids[4]] = high[ids[4]]
+    actual = pl.DataFrame({"ward_id": ids, "population": [figure[w] for w in ids]})
+    districts = pl.DataFrame({"ward_id": ids, "district_code": ["DC1"] * 3 + ["DC2"] * 2})
     table = conformal.coverage_table(intervals, actual, widths, districts)
     assert table["district_code"].to_list() == ["DC1", "DC2", "All"]
-    assert table["coverage"].to_list() == [0.5, 0.5, 0.5]
+    assert table["coverage"].to_list() == pytest.approx([2 / 3, 1 / 2, 3 / 5])
     assert table["below"].to_list() == [1, 0, 1]
     assert table["above"].to_list() == [0, 1, 1]
     assert table["median_width_pct"].to_list() == pytest.approx([1.5, 1.5, 1.5])  # 2 - 1/2
@@ -354,6 +353,9 @@ def test_run_writes_an_interval_for_every_ward(pilot_files: pl.DataFrame) -> Non
     assert (scores["fold"] != scores["calibrates_fold"]).all()
     assert scores.height == 5 * sum(RUN_SIZES)  # every ward calibrates the five other folds
     assert meta["level"] == 0.9
+    assert meta["estimates_sha256"] == baselines._sha256(
+        config.PROCESSED_DIR / "predictions" / "gbm_pilot_wc.parquet"
+    )
     assert coverage["district_code"].to_list()[-1] == "All"
 
 
@@ -375,7 +377,7 @@ def test_run_refuses_estimates_the_code_does_not_reproduce(pilot_files: pl.DataF
     assert not (path.parent / "intervals_pilot_wc.parquet").exists()
 
 
-def test_run_refuses_other_schemes() -> None:
+def test_run_refuses_other_schemes(pilot_files: pl.DataFrame) -> None:
     with pytest.raises(conformal.ConformalError, match="pilot_wc scheme only"):
         conformal.run_intervals("random_5fold", track=False)
 

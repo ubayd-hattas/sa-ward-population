@@ -19,13 +19,12 @@ T3.0's own out-of-fold residuals are not used. There, the model that predicted d
 trained on D, so a width built from those residuals would rest on models that saw the district
 it covers (decision M12, review checklist C1).
 
-The rank rule gives at least 90% coverage when the calibration wards and the covered wards
-are exchangeable: drawn alike, in any order. Districts are not (decision M11). A held-out
-district can differ from all five that calibrate it, so coverage is measured on held-out
-districts and reported as measured.
-
-The inner models train on four districts and the estimate's model on five. The calibration
-scores therefore come from slightly weaker models than the estimate, which errs wide.
+The rank rule gives at least 90% coverage when the calibration and covered wards are
+exchangeable (drawn alike, in any order) and scored by the same model. Neither holds exactly
+here. Districts are not exchangeable (decision M11): a held-out district can differ from all
+five that calibrate it, so coverage is measured on held-out districts and reported as
+measured. And the inner models train on four districts while the estimate's model trains on
+five, so the calibration scores come from slightly weaker models, which errs wide.
 """
 
 import datetime
@@ -48,7 +47,9 @@ from wardpop.validation.metrics import log_errors
 LEVEL = 0.90
 COVERAGE_TARGET = (0.88, 0.92)
 SCHEME = "pilot_wc"  # Western Cape pilot only; T4.1 replaces these intervals (M12)
-_RANK_SLACK = 1e-9  # so (n + 1) x 0.9 that is a whole number in exact arithmetic stays one
+# So a (n + 1) x level that is whole in exact arithmetic stays whole: 100 x 0.55 comes out as
+# 55.00000000000001. At 0.9 this never happens below n = 2,000; it guards other levels.
+_RANK_SLACK = 1e-9
 
 Predictor = Callable[[pl.DataFrame], list[float]]
 Fitter = Callable[[pl.DataFrame], Predictor]
@@ -161,7 +162,11 @@ def calibrate(
 def attach_intervals(estimates: pl.DataFrame, widths: pl.DataFrame) -> pl.DataFrame:
     """Add `width_log`, `interval_low` and `interval_high` to `ward_id`, `fold`, `predicted`."""
     joined = estimates.join(
-        widths.select("fold", "width_log"), on="fold", how="left", validate="m:1"
+        widths.select("fold", "width_log"),
+        on="fold",
+        how="left",
+        validate="m:1",
+        maintain_order="left",
     )
     if joined["width_log"].null_count():
         raise ConformalError(f"{joined['width_log'].null_count()} wards have no width")
@@ -367,6 +372,10 @@ def run_intervals(
         "params": dict(config.PILOT_LGBM_PARAMS),
         "rounds": config.PILOT_LGBM_ROUNDS,
         **hashes,
+        "estimates_sha256": baselines._sha256(
+            config.PROCESSED_DIR / "predictions" / f"gbm_{scheme}.parquet"
+        ),
+        "conformal_code_sha256": baselines._sha256(Path(__file__)),
         "widths": widths.to_dicts(),
         "coverage": coverage.to_dicts(),
     }

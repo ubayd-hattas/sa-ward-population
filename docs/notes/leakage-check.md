@@ -104,7 +104,8 @@ Grouped split-conformal in log space, decision M12, with the rules in decision M
 `models/conformal.py`, run by `uv run wardpop train --model intervals`.
 
 **Order of events.** The rules, the 90% level and the 88 to 92% target were written into
-`conformal.py` and decision M22 and merged before any run on real figures. The session that
+`conformal.py` and decision M22 and merged in PR #24 before any run on real figures. The
+first real run must not start before that merge. The session that
 wrote them ran in a cloud container with no data at all (`data/` held only the manifest), so
 every debugging run was on synthetic wards. The first real run happens on the laptop after the
 merge and is recorded as it comes out, whatever the coverage.
@@ -129,12 +130,16 @@ merge and is recorded as it comes out, whatever the coverage.
 - With the real pilot model on six alike synthetic districts, measured coverage is 92.1%,
   slightly wide, as expected from inner models trained on four districts instead of five.
 - Positive control: one synthetic district given three times the people its buildings
-  suggest drops to 20% coverage, with almost every miss above the interval, and the other
+  suggest drops to 20% coverage, with all 72 of its misses above the interval, and the other
   five get wider intervals because its large scores enter their calibration.
 
 Each test was checked against a deliberate fault: dropping the + 1 from the rank rule,
-training inner models on the covered district, a level of 80%, and an exclusive boundary each
-make at least one of them fail.
+training inner models on the covered district, a level of 80%, and an exclusive boundary at
+either end each make at least one of them fail. The PR's reviewer agent repeated these and
+found the lower boundary untested at first; that test was added before the merge.
+
+The meta file also records the SHA-256 of the T3.0 estimates file and of `conformal.py`, so
+a later stage can tell when the intervals are older than the estimates they surround.
 
 ## Changes after results existed
 

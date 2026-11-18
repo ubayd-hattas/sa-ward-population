@@ -53,11 +53,11 @@ Shuffled-target check passes: on shuffled ward populations the model's median er
 `uv run wardpop train --model intervals`. Each ward's 90% interval runs from its model
 estimate divided by a factor to the estimate multiplied by the same factor. Each district gets
 one factor, set only from the other five districts: each of those five is predicted by a model
-trained on the remaining four, and the factor is the log error that about 90% of those wards
-stay within (split-conformal rank rule, decision M22). No model behind a district's factor was
-trained on that district, and the estimate inside the interval is the out-of-fold LightGBM
-estimate above. The rules and the 88 to 92% target (decision M11) were fixed on 18 November
-2026, before the first run on real figures.
+trained on the remaining four, and the factor is exp of the log error that about 90% of those
+wards stay within (split-conformal rank rule, decision M22). No model behind a district's
+factor was trained on that district, and the estimate inside the interval is the out-of-fold
+LightGBM estimate above. The rules (decision M22) were fixed on 18 November 2026, before the
+first run on real figures. The coverage target, 88 to 92%, is decision M11 from 15 November.
 
 <!-- intervals:pilot_wc:start -->
 Not run on real figures yet. `uv run wardpop train --model intervals` writes this table.
