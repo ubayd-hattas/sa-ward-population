@@ -60,7 +60,7 @@ Each line of `method.md` section 10, checked for the Western Cape pilot model
 | A statistic computed on all rows before splitting | None | Every baseline number and every LightGBM model is fitted inside the fold loop on training rows. There is no scaler or imputation: LightGBM handles empty values itself, per tree. The derived features (F16) are per-ward ratios, not fitted values. Tests: multiplying one fold's population by 100 leaves that fold's own predictions unchanged, for every baseline and for the model. |
 | One district on both sides of a split | None | Folds come only from `folds.parquet` (hashes above), checked by `check_folds` on every read. Each run records the folds hashes; baselines and model share them, and the model run refuses baselines from other data. |
 | Settings or feature choices tuned on test-fold scores | None | Pilot settings committed in 15890a3 (16 Nov 16:55), before the first baseline table (T2.3, about 17:12 the same day), and unchanged since. No search was run. The allow-list was fixed in abf2bd3 (T1.6, 16 Nov 15:32). The T1.7 look at population is disclosed above. |
-| Calibration data from the covered district | Not yet | No intervals until T4.0 (decision M12). |
+| Calibration data from the covered district | None (T4.0) | Each district's width comes from an inner leave-one-district-out over the other five, and every inner model trains on four districts: neither the covered one nor the one it predicts. T3.0's out-of-fold residuals are never read. Tests: `test_calibration_never_trains_on_the_covered_or_the_predicted_district` (a stand-in model records every training set), `test_a_districts_own_population_never_moves_its_width` (the real pilot model; multiplying a district's population by 100 leaves its width and every score behind it unchanged), and the calibration file's schema refuses a ward that calibrates its own fold. See the T4.0 section below. |
 | Published estimates in-sample | None | Every prediction is out-of-fold, and its stored fold equals its fold in `folds.parquet`. Separate code in the scratchpad (pyarrow and LightGBM only) retrained fold 0 of the pilot scheme from the settings in the meta file and matched all 116 stored predictions exactly; it also recomputed the headline median error (32.0228%). |
 | Wrong ID or boundary year in a join | None | Features, population and folds join on `ward_id` and `boundary_year`; the municipality code comes from the 2020 ward table on `ward_id` (every table here is 2020). Every join is validated one-to-one, and a missing population or municipality stops the run. |
 | Ward vintages joined by code | None | Every table here is on the 2020 wards. |
@@ -97,6 +97,44 @@ this changes a prediction or a setting; no fit was repeated.
 
 MLflow runs: `212c39d85d9b4471b81d013338f996d1` (pilot scheme) and
 `b62298b6c62247f7b049dc96a5ead1c5` (random 5-fold), LightGBM 4.7.0.
+
+## Pilot intervals (T4.0, 18 November 2026)
+
+Grouped split-conformal in log space, decision M12, with the rules in decision M22. Code:
+`models/conformal.py`, run by `uv run wardpop train --model intervals`.
+
+**Order of events.** The rules, the 90% level and the 88 to 92% target were written into
+`conformal.py` and decision M22 and merged before any run on real figures. The session that
+wrote them ran in a cloud container with no data at all (`data/` held only the manifest), so
+every debugging run was on synthetic wards. The first real run happens on the laptop after the
+merge and is recorded as it comes out, whatever the coverage.
+
+**What the run checks before it computes a width.**
+
+- The stored T3.0 estimates (`gbm_pilot_wc.parquet`) must come from the same folds, features
+  and population files (hashes in their meta file), and the code must reproduce every one of
+  them, to a relative difference of 1e-9, with `config.PILOT_LGBM_PARAMS` unchanged. Otherwise
+  it stops and writes nothing.
+- 30 inner models (6 covered districts times 5 predicted districts), each trained on 4
+  districts. The calibration file `intervals_pilot_wc_calibration.parquet` keeps every score
+  with the ward's own fold and the fold it calibrates, so a reviewer can recompute each width.
+
+**Tests where the true coverage is known** (`tests/models/test_conformal.py`, synthetic only):
+
+- With exchangeable scores, coverage is exactly k / (n + 1). A 20,000-draw simulation
+  matches it for n = 19 (0.90) and n = 24 (0.92; the rule without the + 1 would give 0.88).
+- With a model that predicts the true median, scores are the noise itself, so each width's
+  true coverage is known in closed form. All six synthetic districts land between 88.9% and
+  91.4%, and each width is within 12% of the ideal 1.645 standard deviations.
+- With the real pilot model on six alike synthetic districts, measured coverage is 92.1%,
+  slightly wide, as expected from inner models trained on four districts instead of five.
+- Positive control: one synthetic district given three times the people its buildings
+  suggest drops to 20% coverage, with almost every miss above the interval, and the other
+  five get wider intervals because its large scores enter their calibration.
+
+Each test was checked against a deliberate fault: dropping the + 1 from the rank rule,
+training inner models on the covered district, a level of 80%, and an exclusive boundary each
+make at least one of them fail.
 
 ## Changes after results existed
 
