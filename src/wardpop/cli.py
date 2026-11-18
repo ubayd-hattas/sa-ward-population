@@ -633,7 +633,10 @@ def folds(
 
 @app.command("train", help=STAGES["train"])
 def train(
-    model: Annotated[str, typer.Option(help="`baselines` or `gbm` (pilot model).")] = "baselines",
+    model: Annotated[
+        str,
+        typer.Option(help="`baselines`, `gbm` (pilot model) or `intervals` (pilot intervals)."),
+    ] = "baselines",
     scheme: Annotated[
         str, typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold.")
     ] = "pilot_wc",
@@ -651,14 +654,34 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    if model not in ("baselines", "gbm"):
-        typer.echo(f"train: model {model!r} is not built yet. Use `baselines` or `gbm`.", err=True)
+    if model not in ("baselines", "gbm", "intervals"):
+        typer.echo(
+            f"train: model {model!r} is not built yet. Use `baselines`, `gbm` or `intervals`.",
+            err=True,
+        )
         raise typer.Exit(code=2)
     extra = ""
+    coverage_inside = True
     try:
         if model == "baselines":
             _, results, path = run_baselines(scheme)
             key, table = f"baselines:{scheme}", results_markdown(results)
+        elif model == "intervals":
+            from wardpop.models.conformal import (
+                COVERAGE_TARGET,
+                ConformalError,
+                coverage_markdown,
+                run_intervals,
+            )
+            from wardpop.models.gbm import ModelError
+
+            try:
+                coverage, _, path = run_intervals(scheme, track=track)
+            except (ConformalError, ModelError) as err:
+                raise BaselineError(str(err)) from err
+            overall = float(coverage.filter(coverage["fold"].is_null())["coverage"][0])
+            coverage_inside = COVERAGE_TARGET[0] <= overall <= COVERAGE_TARGET[1]
+            key, table = f"intervals:{scheme}", coverage_markdown(coverage)
         else:
             from wardpop.models.gbm import ModelError, run_model, shuffled_check_line
 
@@ -687,6 +710,13 @@ def train(
     if model == "gbm" and not meta["shuffled_target_check"]["passes"]:  # type: ignore[index]
         typer.echo("train: the shuffled-target check FAILED. Stop and report (P3).", err=True)
         raise typer.Exit(code=1)
+    if not coverage_inside:
+        low, high = (round(100 * v) for v in COVERAGE_TARGET)
+        typer.echo(
+            f"train: overall coverage is outside the {low} to {high}% target. Recorded as is "
+            "(P3); review checklist C2 treats it as a should-change.",
+            err=True,
+        )
 
 
 def _stub(stage: str) -> Callable[[], None]:

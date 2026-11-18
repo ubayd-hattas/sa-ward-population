@@ -234,3 +234,58 @@ MODEL_PREDICTIONS = pa.DataFrameSchema(
     ordered=True,
     name="model_predictions",
 )
+
+
+def _row_check(expression: pl.Expr, error: str) -> pa.Check:
+    """A check across columns of the same row."""
+    return pa.Check(lambda data: data.lazyframe.select(expression), error=error)
+
+
+# Pilot prediction intervals (task T4.0, decision M12). One row per Western Cape ward: the
+# T3.0 estimate, its fold, the fold's width in log space and the interval it gives.
+MODEL_INTERVALS = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["pilot_wc"])),
+        "fold": _fold(6),
+        "model": pa.Column(pl.String, pa.Check.isin(["LightGBM"])),
+        "level": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(1)]),
+        "predicted": pa.Column(pl.Float64, pa.Check.gt(0)),
+        "width_log": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "interval_low": pa.Column(pl.Float64, pa.Check.gt(0)),
+        "interval_high": pa.Column(pl.Float64, pa.Check.lt(float("inf"))),
+    },
+    checks=[
+        _row_check(pl.col("interval_low") <= pl.col("predicted"), "low is at most the estimate"),
+        _row_check(pl.col("predicted") <= pl.col("interval_high"), "the estimate is at most high"),
+    ],
+    strict=True,
+    ordered=True,
+    name="model_intervals",
+)
+
+
+# The calibration scores behind the pilot widths (task T4.0). One row per ward and covered
+# fold: the ward's own fold, the fold whose width it helps set, the inner model's prediction
+# and the score |ln(actual) - ln(predicted)|. A ward never calibrates its own fold.
+CALIBRATION_SCORES = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["pilot_wc"])),
+        "fold": _fold(6),
+        "calibrates_fold": _fold(6),
+        "predicted": pa.Column(pl.Float64, pa.Check.gt(0)),
+        "score": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            pl.col("fold") != pl.col("calibrates_fold"), "a ward never calibrates its own fold"
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id", "calibrates_fold"],
+    name="calibration_scores",
+)
