@@ -35,7 +35,9 @@ STAGES: dict[str, str] = {
 }
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
-IMPLEMENTED: frozenset[str] = frozenset({"ingest", "crosswalk", "ee", "features", "folds", "train"})
+IMPLEMENTED: frozenset[str] = frozenset(
+    {"ingest", "crosswalk", "ee", "features", "folds", "train", "export"}
+)
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
 crosswalk_app = typer.Typer(help=STAGES["crosswalk"], no_args_is_help=True, add_completion=False)
@@ -717,6 +719,28 @@ def train(
             "(P3); review checklist C2 treats it as a should-change.",
             err=True,
         )
+
+
+@app.command("export", help=STAGES["export"])
+def export(
+    pilot: Annotated[
+        bool,
+        typer.Option(help="Write data/release/pilot-<version>/ from the Western Cape pilot runs."),
+    ] = False,
+) -> None:
+    if not pilot:
+        typer.echo("export: only `--pilot` is built so far; the full release is not implemented")
+        return
+    import pandera.errors
+
+    from wardpop.export.pilot import ExportError, write_pilot
+
+    try:
+        out = write_pilot()
+    except (ExportError, pandera.errors.SchemaError) as err:
+        typer.echo(_ascii(f"export stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}/ (4 files, checked)")
 
 
 def _stub(stage: str) -> Callable[[], None]:
