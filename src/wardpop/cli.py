@@ -729,8 +729,11 @@ def export(
     ] = False,
 ) -> None:
     if not pilot:
-        typer.echo("export: only `--pilot` is built so far; the full release is not implemented")
-        return
+        typer.echo(
+            "export: only `--pilot` is built so far; the full release is not implemented",
+            err=True,
+        )
+        raise typer.Exit(code=2)
     import pandera.errors
 
     from wardpop.export.pilot import ExportError, write_pilot

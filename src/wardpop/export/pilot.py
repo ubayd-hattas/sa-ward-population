@@ -2,7 +2,7 @@
 
 `wardpop export --pilot` writes four files to `data/release/pilot-<version>/`:
 
-- `ward_estimates.json`: one record per pilot ward, keyed by ward code, with the model
+- `private/ward_estimates.json`: one record per pilot ward, keyed by ward code, with the model
   estimate, its 90% interval and Stats SA's figure in separate, labelled fields.
 - `results.json`: the pilot tables from `docs/results.md`, read from the stored run files.
 - `manifest.json`: SHA-256 of each file written and of each input read, and the date.
@@ -50,7 +50,13 @@ STATSSA_SOURCE = (
     "Stats SA, Ward Level Small Area Population Estimates 2022 (2020 wards). Shown for "
     "comparison. It is not a model output."
 )
-FILES = ("ward_estimates.json", "results.json", "manifest.json", "schema.json")
+BOUNDARY_YEAR = 2020
+# The ward table is behind the preview login (decision O2), so it goes in a subfolder that a
+# plain copy of the release folder into a public directory is easy to leave out (decision P7).
+PRIVATE_DIR = "private"
+WARD_FILE = f"{PRIVATE_DIR}/ward_estimates.json"
+PUBLIC_FILES = ("results.json", "manifest.json", "schema.json")
+FILES = (WARD_FILE, *PUBLIC_FILES)
 DATA_HASH_KEYS = (
     "folds_file_sha256",
     "folds_content_sha256",
@@ -76,6 +82,7 @@ def release_dir() -> Path:
 WARD_ESTIMATES_FRAME = pa.DataFrameSchema(
     {
         "ward_code": pa.Column(pl.String, pa.Check.str_matches(schemas.WARD_ID_PATTERN)),
+        "boundary_year": pa.Column(pl.Int16, pa.Check.isin([BOUNDARY_YEAR])),
         "ward_number": pa.Column(pl.Int16, pa.Check.in_range(1, 999)),
         "municipality_code": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
         "municipality_name": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
@@ -114,13 +121,22 @@ def ward_estimates(
     municipalities: pl.DataFrame,
     model_version: str,
 ) -> pl.DataFrame:
-    """One row per interval ward. `wards` is read without its geometry column."""
+    """One row per interval ward. `wards` is read without its geometry column.
+
+    Every ward input must be on 2020 boundaries, and wards are joined on code and boundary year
+    together (hard rule 5).
+    """
+    for name, frame in (("intervals", intervals), ("population", population), ("wards", wards)):
+        years = frame["boundary_year"].unique().to_list()
+        if years != [BOUNDARY_YEAR]:
+            raise ExportError(f"{name} boundary_year is {years}, expected [{BOUNDARY_YEAR}]")
+    keys = ["ward_id", "boundary_year"]
     joined = (
-        intervals.select("ward_id", "predicted", "interval_low", "interval_high")
-        .join(population.select("ward_id", "population"), on="ward_id", how="left", validate="1:1")
+        intervals.select(*keys, "predicted", "interval_low", "interval_high")
+        .join(population.select(*keys, "population"), on=keys, how="left", validate="1:1")
         .join(
-            wards.select("ward_id", "ward_no", "muni_code", "district_code"),
-            on="ward_id",
+            wards.select(*keys, "ward_no", "muni_code", "district_code"),
+            on=keys,
             how="left",
             validate="1:1",
         )
@@ -142,6 +158,7 @@ def ward_estimates(
         rows.append(
             {
                 "ward_code": r["ward_id"],
+                "boundary_year": r["boundary_year"],
                 "ward_number": r["ward_no"],
                 "municipality_code": r["muni_code"],
                 "municipality_name": r["muni_name"],
@@ -159,7 +176,11 @@ def ward_estimates(
         )
     frame = pl.DataFrame(
         rows,
-        schema_overrides={"ward_number": pl.Int16, "difference_pct": pl.Float64},
+        schema_overrides={
+            "ward_number": pl.Int16,
+            "boundary_year": pl.Int16,
+            "difference_pct": pl.Float64,
+        },
     )
     validated: pl.DataFrame = WARD_ESTIMATES_FRAME.validate(frame)
     return validated
@@ -186,7 +207,7 @@ def _method_rows(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def results_tables(predictions_dir: Path) -> dict[str, Any]:
+def results_tables(predictions_dir: Path, population_path: Path) -> dict[str, Any]:
     """The pilot tables, from the stored meta files, after checking they belong together."""
     baselines = _read_meta(predictions_dir / f"baselines_{SCHEME}.meta.json")
     model = _read_meta(predictions_dir / f"gbm_{SCHEME}.meta.json")
@@ -196,11 +217,11 @@ def results_tables(predictions_dir: Path) -> dict[str, Any]:
         if meta["scheme"] != SCHEME:
             raise ExportError(f"the {name} run is for {meta['scheme']}, not {SCHEME}")
     for key in DATA_HASH_KEYS:
-        values = {m.get(key) for m in (model, interval_meta, random)}
+        values = {m.get(key) for m in (model, interval_meta, random, baselines)}
         if len(values) != 1 or None in values:
             raise ExportError(f"the stored runs were made from different data ({key})")
-    if baselines.get("folds_file_sha256") != model["folds_file_sha256"]:
-        raise ExportError("the baselines were made from different folds than the model")
+    if _sha256(population_path) != model["population_sha256"]:
+        raise ExportError(f"{population_path.name} is not the file the stored runs were made from")
     gbm_path = predictions_dir / f"gbm_{SCHEME}.parquet"
     if interval_meta["estimates_sha256"] != _sha256(gbm_path):
         raise ExportError("the intervals were made from other model predictions than are stored")
@@ -308,7 +329,7 @@ def _array(items: dict[str, Any]) -> dict[str, Any]:
 
 def _header_schema() -> dict[str, Any]:
     return {
-        "title": _str("Names the product and says 2022.", pattern="2022"),
+        "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
         "estimate_year": {"const": ESTIMATE_YEAR, "description": "Year the figures describe."},
         "pilot": {"const": True, "description": "Always true in this release."},
         "pilot_notice": _str("The sentence that stands beside these figures.", const=PILOT_NOTICE),
@@ -323,6 +344,10 @@ def build_schema() -> dict[str, Any]:
             "ward_code": _str(
                 "2020 ward code, 8 digits, a string.", pattern=schemas.WARD_ID_PATTERN
             ),
+            "boundary_year": {
+                "const": BOUNDARY_YEAR,
+                "description": "Ward boundary vintage. Codes are never joined across vintages.",
+            },
             "ward_number": _int("Ward number inside its municipality.", 1),
             "municipality_code": _str("Municipality code, for example CPT.", minLength=1),
             "municipality_name": _str("Municipality name.", minLength=1),
@@ -347,8 +372,8 @@ def build_schema() -> dict[str, Any]:
     ward_file = _object(
         {
             **_header_schema(),
-            "statssa_source": _str("Source and product name of statssa_figure."),
-            "wards": _array(ward),
+            "statssa_source": _str("Source and product name of statssa_figure.", minLength=1),
+            "wards": {**_array(ward), "minItems": 1},
         }
     )
     metrics = {
@@ -407,10 +432,14 @@ def build_schema() -> dict[str, Any]:
     }
     manifest_file = _object(
         {
-            "title": _str("Names the product and says 2022.", pattern="2022"),
+            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
             "model_version": _str("Release name.", minLength=1),
             "written": _str("Date written, YYYY-MM-DD.", pattern=r"^\d{4}-\d{2}-\d{2}$"),
-            "files": {**hashes, "description": "SHA-256 of each other file in this release."},
+            "files": {**hashes, "description": "SHA-256 of each other public file."},
+            "private_files": {
+                **hashes,
+                "description": "SHA-256 of files that stay behind the preview login (O2).",
+            },
             "inputs": {**hashes, "description": "SHA-256 of each stored input read."},
         }
     )
@@ -419,11 +448,13 @@ def build_schema() -> dict[str, Any]:
         "description": (
             "One JSON Schema per file, using the keywords type, properties, required, "
             "additionalProperties, items, const, enum, pattern, minLength, minimum and "
-            "minProperties. All figures describe 2022. No geometry."
+            "minProperties and minItems. All figures describe 2022. No geometry. Cross-field "
+            "rules (low <= estimate <= high, unique ward codes, difference = estimate - "
+            "statssa_figure) are enforced by pandera before writing, not by check_release."
         ),
         "estimate_year": ESTIMATE_YEAR,
         "files": {
-            "ward_estimates.json": ward_file,
+            WARD_FILE: ward_file,
             "results.json": results_file,
             "manifest.json": manifest_file,
         },
@@ -472,8 +503,10 @@ def schema_errors(value: Any, schema: Mapping[str, Any], path: str = "$") -> lis
     if isinstance(value, str):
         if "minLength" in schema and len(value) < schema["minLength"]:
             errors.append(f"{path}: shorter than {schema['minLength']}")
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
             errors.append(f"{path}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, list) and "minItems" in schema and len(value) < schema["minItems"]:
+        errors.append(f"{path}: fewer than {schema['minItems']} items")
     if isinstance(value, list) and "items" in schema:
         for i, item in enumerate(value):
             errors.extend(schema_errors(item, schema["items"], f"{path}[{i}]"))
@@ -509,7 +542,10 @@ def check_release(directory: Path) -> list[str]:
 
 
 def _dump(document: Mapping[str, Any]) -> str:
-    return json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    try:
+        return json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    except ValueError as err:
+        raise ExportError(f"a value cannot be written as JSON: {err}") from err
 
 
 def write_pilot(
@@ -534,7 +570,7 @@ def write_pilot(
         if not path.is_file():
             raise ExportError(f"missing {path.name}: run the stage that writes it first")
 
-    tables = results_tables(predictions)
+    tables = results_tables(predictions, population_path)
     intervals: pl.DataFrame = schemas.MODEL_INTERVALS.validate(pl.read_parquet(intervals_path))
     stored = pl.read_parquet(model_path).select("ward_id", "predicted").sort("ward_id")
     same = intervals.select("ward_id", "predicted").sort("ward_id")
@@ -545,17 +581,17 @@ def write_pilot(
 
     # Geometry never leaves the file: only these four attribute columns are read.
     wards = pl.read_parquet(
-        wards_path, columns=["ward_id", "ward_no", "muni_code", "district_code"]
+        wards_path, columns=["ward_id", "boundary_year", "ward_no", "muni_code", "district_code"]
     )
     table = ward_estimates(
         intervals,
-        pl.read_parquet(population_path, columns=["ward_id", "population"]),
+        pl.read_parquet(population_path, columns=["ward_id", "boundary_year", "population"]),
         wards,
         pl.read_parquet(municipal_path, columns=["muni_code", "muni_name"]),
         version,
     )
     contents = {
-        "ward_estimates.json": _dump(
+        WARD_FILE: _dump(
             {**_header(version), "statssa_source": STATSSA_SOURCE, "wards": table.to_dicts()}
         ),
         "results.json": _dump(results_document(tables, version)),
@@ -584,6 +620,10 @@ def write_pilot(
         "files": {
             name: hashlib.sha256(text.encode("utf-8")).hexdigest()
             for name, text in sorted(contents.items())
+            if name != WARD_FILE
+        },
+        "private_files": {
+            WARD_FILE: hashlib.sha256(contents[WARD_FILE].encode("utf-8")).hexdigest()
         },
         "inputs": inputs,
     }
@@ -598,7 +638,7 @@ def write_pilot(
     ]
     if errors:
         raise ExportError("the files break their schema:\n" + "\n".join(errors[:10]))
-    out.mkdir(parents=True, exist_ok=True)
+    (out / PRIVATE_DIR).mkdir(parents=True, exist_ok=True)
     for name in FILES:
         (out / name).write_bytes(contents[name].encode("utf-8"))
     return out

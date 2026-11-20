@@ -17,6 +17,7 @@ from wardpop.export import pilot
 
 runner = CliRunner()
 N = 12
+WARD = "private/ward_estimates.json"
 WARD_IDS = [f"1{i:07d}" for i in range(N)]
 HASHES = {
     "folds_file_sha256": "a" * 64,
@@ -122,28 +123,37 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
     )
     intervals.write_parquet(predictions / "intervals_pilot_wc.parquet")
 
+    pl.DataFrame(
+        {
+            "ward_id": WARD_IDS,
+            "boundary_year": pl.Series([2020] * N, dtype=pl.Int16),
+            "population": [_predicted(i) * 1.1 + 0.4 for i in range(N)],
+        }
+    ).write_parquet(interim / "ward_population_2022.parquet")
+    population_sha = hashlib.sha256((interim / "ward_population_2022.parquet").read_bytes())
+    hashes = {**HASHES, "population_sha256": population_sha.hexdigest()}
     estimates_sha = hashlib.sha256((predictions / "gbm_pilot_wc.parquet").read_bytes()).hexdigest()
     _write_json(
         predictions / "gbm_pilot_wc.meta.json",
-        {"scheme": "pilot_wc", **HASHES, "results": _results(["LightGBM", "B0b", "B1"])},
+        {"scheme": "pilot_wc", **hashes, "results": _results(["LightGBM", "B0b", "B1"])},
     )
     _write_json(
         predictions / "gbm_random_5fold.meta.json",
         {
             "scheme": "random_5fold",
-            **HASHES,
+            **hashes,
             "results": _results(["LightGBM", "B0b", "B1"], scale=0.7),
         },
     )
     _write_json(
         predictions / "baselines_pilot_wc.meta.json",
-        {"scheme": "pilot_wc", **HASHES, "results": _results(["B0b", "B1"])},
+        {"scheme": "pilot_wc", **hashes, "results": _results(["B0b", "B1"])},
     )
     _write_json(
         predictions / "intervals_pilot_wc.meta.json",
         {
             "scheme": "pilot_wc",
-            **HASHES,
+            **hashes,
             "level": 0.9,
             "coverage_target": [0.88, 0.92],
             "estimates_sha256": estimates_sha,
@@ -151,16 +161,11 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
         },
     )
 
-    pl.DataFrame(
-        {
-            "ward_id": WARD_IDS,
-            "population": [_predicted(i) * 1.1 + 0.4 for i in range(N)],
-        }
-    ).write_parquet(interim / "ward_population_2022.parquet")
     # The ward table here has a geometry column to prove the export never reads it.
     pl.DataFrame(
         {
             "ward_id": WARD_IDS,
+            "boundary_year": pl.Series([2020] * N, dtype=pl.Int16),
             "ward_no": pl.Series([i % 4 + 1 for i in range(N)], dtype=pl.Int16),
             "muni_code": [f"M{i // 4}" for i in range(N)],
             "district_code": [f"D{i // 4}" for i in range(N)],
@@ -180,6 +185,20 @@ def _write(tmp_path: Path, inputs: tuple[Path, Path]) -> Path:
         interim_dir=inputs[1],
         today=datetime.date(2026, 11, 20),
     )
+
+
+def _all_files(out: Path) -> list[str]:
+    return [p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()]
+
+
+def _repoint_population(inputs: tuple[Path, Path]) -> None:
+    """After a test rewrites the population file, make the stored runs name the new file."""
+    digest = hashlib.sha256((inputs[1] / "ward_population_2022.parquet").read_bytes()).hexdigest()
+    for name in ("gbm_pilot_wc", "gbm_random_5fold", "baselines_pilot_wc", "intervals_pilot_wc"):
+        meta = inputs[0] / "predictions" / f"{name}.meta.json"
+        document = json.loads(meta.read_text(encoding="utf-8"))
+        document["population_sha256"] = digest
+        _write_json(meta, document)
 
 
 def _load(out: Path, name: str) -> Any:
@@ -211,13 +230,20 @@ def test_bad_intervals_are_refused(low: float, estimate: float, high: float) -> 
 
 def test_files_are_written_and_fit_their_schema(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out = _write(tmp_path, inputs)
-    assert sorted(p.name for p in out.iterdir()) == sorted(pilot.FILES)
+    assert sorted(p.name for p in out.iterdir()) == [
+        "manifest.json",
+        "private",
+        "results.json",
+        "schema.json",
+    ]
+    assert [p.name for p in (out / "private").iterdir()] == ["ward_estimates.json"]
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
     assert pilot.check_release(out) == []
 
 
 def test_ward_records(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out = _write(tmp_path, inputs)
-    document = _load(out, "ward_estimates.json")
+    document = _load(out, WARD)
     assert document["pilot"] is True
     assert document["estimate_year"] == 2022
     assert "2022" in document["title"]
@@ -247,13 +273,13 @@ def test_ward_records(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
 
 def test_no_geometry_anywhere(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out = _write(tmp_path, inputs)
-    for path in out.iterdir():
+    for path in (out / name for name in pilot.FILES):
         text = path.read_text(encoding="utf-8")
         assert "SECRET-POLYGON-BYTES" not in text
         assert "coordinates" not in text.lower()
         if path.name != "schema.json":  # the schema's description says "No geometry."
             assert "geometry" not in text.lower()
-    ward = _load(out, "schema.json")["files"]["ward_estimates.json"]["properties"]["wards"]
+    ward = _load(out, "schema.json")["files"][WARD]["properties"]["wards"]
     assert "geometry" not in ward["items"]["properties"]
 
 
@@ -277,8 +303,9 @@ def test_manifest_hashes_match_the_files(tmp_path: Path, inputs: tuple[Path, Pat
     out = _write(tmp_path, inputs)
     manifest = _load(out, "manifest.json")
     assert manifest["written"] == "2026-11-20"
-    assert sorted(manifest["files"]) == ["results.json", "schema.json", "ward_estimates.json"]
-    for name, digest in manifest["files"].items():
+    assert sorted(manifest["files"]) == ["results.json", "schema.json"]
+    assert list(manifest["private_files"]) == [WARD]
+    for name, digest in {**manifest["files"], **manifest["private_files"]}.items():
         assert hashlib.sha256((out / name).read_bytes()).hexdigest() == digest
     assert "wards_2020.parquet" in manifest["inputs"]
     assert "intervals_pilot_wc.parquet" in manifest["inputs"]
@@ -291,9 +318,9 @@ def test_manifest_hashes_match_the_files(tmp_path: Path, inputs: tuple[Path, Pat
 
 def test_output_is_reproducible(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     first = _write(tmp_path, inputs)
-    before = {p.name: p.read_bytes() for p in first.iterdir()}
+    before = {n: (first / n).read_bytes() for n in pilot.FILES}
     second = _write(tmp_path, inputs)
-    assert {p.name: p.read_bytes() for p in second.iterdir()} == before
+    assert {n: (second / n).read_bytes() for n in pilot.FILES} == before
 
 
 # The schema checker ------------------------------------------------------------------------
@@ -301,8 +328,8 @@ def test_output_is_reproducible(tmp_path: Path, inputs: tuple[Path, Path]) -> No
 
 def test_schema_catches_broken_files(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out = _write(tmp_path, inputs)
-    schema = _load(out, "schema.json")["files"]["ward_estimates.json"]
-    document = _load(out, "ward_estimates.json")
+    schema = _load(out, "schema.json")["files"][WARD]
+    document = _load(out, WARD)
     assert pilot.schema_errors(document, schema) == []
 
     def broken(change: dict[str, Any]) -> list[str]:
@@ -331,12 +358,12 @@ def test_schema_catches_broken_files(tmp_path: Path, inputs: tuple[Path, Path]) 
 def test_schema_descriptions_say_2022() -> None:
     schema = pilot.build_schema()
     assert "2022" in schema["title"]
-    assert "2022" in schema["files"]["ward_estimates.json"]["properties"]["title"]["pattern"]
+    assert "2022" in schema["files"][WARD]["properties"]["title"]["pattern"]
     assert (
         "2022"
-        in schema["files"]["ward_estimates.json"]["properties"]["wards"]["items"]["properties"][
-            "estimate"
-        ]["description"]
+        in schema["files"][WARD]["properties"]["wards"]["items"]["properties"]["estimate"][
+            "description"
+        ]
     )
 
 
@@ -381,10 +408,15 @@ def test_ward_without_a_municipality_name_is_refused(
 def test_ward_without_a_stats_sa_figure_is_refused(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
-    pl.DataFrame({"ward_id": WARD_IDS[:-1], "population": [1000.0] * (N - 1)}).write_parquet(
-        inputs[1] / "ward_population_2022.parquet"
-    )
-    with pytest.raises(pilot.ExportError, match="population"):
+    pl.DataFrame(
+        {
+            "ward_id": WARD_IDS[:-1],
+            "boundary_year": pl.Series([2020] * (N - 1), dtype=pl.Int16),
+            "population": [1000.0] * (N - 1),
+        }
+    ).write_parquet(inputs[1] / "ward_population_2022.parquet")
+    _repoint_population(inputs)
+    with pytest.raises(pilot.ExportError, match="have no population"):
         _write(tmp_path, inputs)
 
 
@@ -427,7 +459,95 @@ def test_export_command_reports_a_missing_input(
     assert "export stopped" in result.output
 
 
-def test_export_without_pilot_is_not_built() -> None:
+# Boundary year (hard rule 5), hashes, private folder, stricter checks ------------------------
+
+
+def test_every_record_carries_boundary_year_2020(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    out = _write(tmp_path, inputs)
+    assert {w["boundary_year"] for w in _load(out, WARD)["wards"]} == {2020}
+    schema = _load(out, "schema.json")["files"][WARD]["properties"]["wards"]["items"]
+    assert schema["properties"]["boundary_year"]["const"] == 2020
+    document = _load(out, WARD)
+    document["wards"][0]["boundary_year"] = 2016
+    assert pilot.schema_errors(document, _load(out, "schema.json")["files"][WARD]) != []
+    del document["wards"][0]["boundary_year"]
+    assert pilot.schema_errors(document, _load(out, "schema.json")["files"][WARD]) != []
+
+
+@pytest.mark.parametrize("file", ["ward_population_2022.parquet", "wards_2020.parquet"])
+def test_a_ward_input_from_another_vintage_is_refused(
+    tmp_path: Path, inputs: tuple[Path, Path], file: str
+) -> None:
+    path = inputs[1] / file
+    frame = pl.read_parquet(path).with_columns(pl.lit(2016, dtype=pl.Int16).alias("boundary_year"))
+    frame.write_parquet(path)
+    _repoint_population(inputs)
+    with pytest.raises(pilot.ExportError, match="boundary_year"):
+        _write(tmp_path, inputs)
+
+
+def test_a_changed_population_file_is_refused(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    path = inputs[1] / "ward_population_2022.parquet"
+    pl.read_parquet(path).with_columns(pl.col("population") + 1).write_parquet(path)
+    with pytest.raises(pilot.ExportError, match="not the file the stored runs"):
+        _write(tmp_path, inputs)
+    assert not (tmp_path / "out").exists()
+
+
+def test_baselines_from_other_data_are_refused(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    meta = inputs[0] / "predictions" / "baselines_pilot_wc.meta.json"
+    document = json.loads(meta.read_text(encoding="utf-8"))
+    document["features_sha256"] = "e" * 64
+    _write_json(meta, document)
+    with pytest.raises(pilot.ExportError, match="different data"):
+        _write(tmp_path, inputs)
+
+
+def test_the_ward_table_is_listed_as_private(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    out = _write(tmp_path, inputs)
+    manifest = _load(out, "manifest.json")
+    assert WARD not in manifest["files"]
+    assert WARD in manifest["private_files"]
+    # Everything outside private/ is safe to copy to a public folder.
+    for path in out.iterdir():
+        if path.is_file():
+            assert WARD_IDS[0] not in path.read_text(encoding="utf-8")
+
+
+def test_anchored_patterns_must_match_the_whole_string(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")["files"][WARD]
+    document = _load(out, WARD)
+    document["wards"][0]["ward_code"] = document["wards"][0]["ward_code"] + "\n"
+    assert pilot.schema_errors(document, schema) != []
+
+
+def test_empty_ward_list_and_empty_source_fail_the_schema(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")["files"][WARD]
+    document = _load(out, WARD)
+    assert pilot.schema_errors({**document, "wards": []}, schema) != []
+    assert pilot.schema_errors({**document, "statssa_source": ""}, schema) != []
+
+
+def test_schema_description_names_the_rules_it_does_not_check(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    description = _load(_write(tmp_path, inputs), "schema.json")["description"]
+    assert "pandera" in description
+    assert "not by check_release" in description
+
+
+def test_a_value_json_cannot_hold_is_an_export_error() -> None:
+    with pytest.raises(pilot.ExportError, match="cannot be written"):
+        pilot._dump({"x": float("nan")})
+
+
+def test_export_without_pilot_exits_2() -> None:
     result = runner.invoke(app, ["export"])
-    assert result.exit_code == 0
+    assert result.exit_code == 2
     assert "--pilot" in result.output
