@@ -67,15 +67,19 @@ def public_files(root: Path) -> list[Path]:
     return files
 
 
-def find_banned(files: list[Path], phrases: list[str]) -> list[str]:
-    """One 'file:line: phrase' entry per hit. Whole words, any case."""
+def find_banned(files: list[Path], phrases: list[str], root: Path | None = None) -> list[str]:
+    """One 'path:line: phrase' entry per hit. Whole words, any case.
+
+    The path is relative to `root` when given, else the bare file name.
+    """
     patterns = [(p, re.compile(rf"\b{re.escape(p)}\b", re.IGNORECASE)) for p in phrases]
     hits: list[str] = []
     for file in files:
         text = file.read_text(encoding="utf-8")
+        shown = file.relative_to(root).as_posix() if root else file.name
         for number, line in enumerate(text.splitlines(), start=1):
             hits.extend(
-                f"{file.name}:{number}: {phrase}"
+                f"{shown}:{number}: {phrase}"
                 for phrase, pattern in patterns
                 if pattern.search(line)
             )
@@ -93,7 +97,8 @@ def test_phrase_list_is_read_from_the_wording_table() -> None:
 
 def test_public_copy_has_no_banned_phrase() -> None:
     phrases = banned_phrases(WORDING_FILE.read_text(encoding="utf-8"))
-    assert find_banned(public_files(ROOT), phrases) == []
+    assert phrases, "no banned phrases were read from the wording table"
+    assert find_banned(public_files(ROOT), phrases, ROOT) == []
 
 
 def test_scanner_catches_a_banned_phrase(tmp_path: Path) -> None:
@@ -122,6 +127,8 @@ def test_web_directory_is_scanned(tmp_path: Path) -> None:
     ignored.parent.mkdir(parents=True)
     ignored.write_text("wrong", encoding="utf-8")
     assert public_files(tmp_path) == [page]
+    phrases = banned_phrases(WORDING_FILE.read_text(encoding="utf-8"))
+    assert find_banned(public_files(tmp_path), phrases, tmp_path) == ["web/app/page.tsx:1: wrong"]
 
 
 @pytest.mark.parametrize("word", ["wrong", "replacement"])
