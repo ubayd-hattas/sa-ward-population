@@ -131,6 +131,7 @@ IDs start with W so they cannot be confused with review points R1 to R4.
 | P4 | R1 | Site data reaches the build without being committed. Ubayd runs every deploy from the laptop. | Rules 3 and 10. |
 | P5 | 15 Nov | One task per branch, conventional commits, never push to `main`. Every pipeline step ships with tests and a pandera schema. | CLAUDE.md. |
 | P6 | 15 Nov | Integration with SA Data Hub is by static versioned exports, reviewed by hand. No scheduled ingestion. | A bad run must not reach a live site. |
+| P7 | 20 Nov | The pilot export writes the ward table to `private/ward_estimates.json` inside the release folder. Public files (`results.json`, `manifest.json`, `schema.json`) stay at the top level, and the manifest lists the ward file under `private_files`. | O2 keeps the ward table behind the preview login, so a plain copy of the release folder into `web/public` must not publish it. |
 
 ## Answered questions
 
