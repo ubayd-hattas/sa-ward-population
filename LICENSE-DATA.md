@@ -10,16 +10,16 @@ These are independent model estimates. They are not official statistics and are 
 
 ## What stays under Stats SA's terms
 
-Figures taken or reworked from Statistics South Africa (the reference population per ward, Census 2011 figures carried onto 2020 wards, and anything derived directly from them) are not ours to license. They stay under Stats SA's terms of use. As found in Stats SA publications, those terms require crediting Stats SA as the source, identifying the result as independent processing by the user, and obtaining prior written permission before selling the data or any reprocessed version of it. The exact wording is still to be read on the Stats SA site (task T0.6).
+Figures taken or reworked from Statistics South Africa (the reference population per ward, Census 2011 figures carried onto 2020 wards, and anything derived directly from them) are not ours to license. They stay under Stats SA's terms of use. As found in Stats SA publications, those terms require crediting Stats SA as the source, identifying the result as independent processing by the user, and obtaining prior written permission before selling the data or any reprocessed version of it. The wording below is Ubayd's reading of the Stats SA copyright page and is still to be checked against it by hand.
 
 If those terms turn out to be stricter than expected, the Stats SA-derived columns are dropped from the release files and the docs link to the source instead.
 
 ## Attribution
 
-TODO (task T0.4 and T0.6): add the required attribution line and licence for each input after the terms have been read, at least for:
+Each input below is credited as the source. Licences and terms are the ones recorded in `docs/data-sources.md` (read 15 November 2026). Nothing here adds terms beyond those.
 
-- Statistics South Africa (ward-level estimates, Census 2011 and 2022)
-- Google Open Buildings (CC BY 4.0)
-- VIIRS night-time lights (Earth Observation Group, Colorado School of Mines)
-- ESA WorldCover (CC BY 4.0)
-- European Commission JRC GHSL (acknowledgement required)
+- **Statistics South Africa.** To be checked by Ubayd against the Stats SA copyright page (https://www.statssa.gov.za/?page_id=425) before release. Recorded reading: Stats SA is the source of the ward-level figures ("Ward Level Small Area Population Estimates, 2022", and Census 2011 figures); the analysis is this project's own independent processing; the Stats SA data and any reprocessed version of it may not be sold without Stats SA's prior written permission. Stats SA terms apply to these figures, not CC BY-NC 4.0 (decisions L1 and L7).
+- **Google Open Buildings.** Open Buildings 2.5D Temporal v1 and Open Buildings V3 polygons, by Google Research. Used under CC BY 4.0 (decision L6): https://creativecommons.org/licenses/by/4.0/
+- **VIIRS night-time lights.** VIIRS annual night lights V2.2 (`NOAA/VIIRS/DNB/ANNUAL_V22`), Earth Observation Group, Colorado School of Mines. The Earth Engine catalog describes it as free for public use. No attribution wording has been recorded beyond naming the source.
+- **ESA WorldCover.** ESA WorldCover v200 (2021), European Space Agency. Used under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+- **European Commission JRC GHSL.** Global Human Settlement Layer built-up surface and volume, R2023A, European Commission Joint Research Centre. Reuse is allowed with acknowledgement, so the JRC GHSL is acknowledged as the source.
