@@ -60,7 +60,21 @@ LightGBM estimate above. The rules (decision M22) were fixed on 18 November 2026
 first run on real figures. The coverage target, 88 to 92%, is decision M11 from 15 November.
 
 <!-- intervals:pilot_wc:start -->
-Not run on real figures yet. `uv run wardpop train --model intervals` writes this table.
+| District | Fold | Wards | Calibration wards | Interval, times the estimate | Coverage of the 90% interval | Below the interval | Above the interval | Median width, % of the estimate |
+|---|---|---|---|---|---|---|---|---|
+| CPT | 0 | 116 | 290 | 0.52 to 1.92 | 46.6% | 0 | 62 | 140% |
+| DC1 | 1 | 47 | 359 | 0.33 to 3.02 | 95.7% | 2 | 0 | 269% |
+| DC2 | 2 | 101 | 305 | 0.32 to 3.13 | 99.0% | 1 | 0 | 281% |
+| DC3 | 3 | 40 | 366 | 0.32 to 3.10 | 100.0% | 0 | 0 | 278% |
+| DC4 | 4 | 87 | 319 | 0.28 to 3.54 | 100.0% | 0 | 0 | 326% |
+| DC5 | 5 | 15 | 391 | 0.36 to 2.74 | 60.0% | 6 | 0 | 238% |
+| All |  | 406 |  |  | 82.5% | 9 | 62 | 278% |
+
+Coverage of the 90% interval over all 406 wards is 82.5%, outside the 88 to 92% target (decision M11). It was measured in held-out districts: each district's width comes only from the other five, through models that never saw it. Per-district coverage has no mark of its own (decision M22).
+
+With 6 districts these coverage figures are rough. Any two districts share 4 of their 5 calibration districts, and in the smallest district (15 wards) one ward moves coverage by 6.7 points.
+
+The interval covers model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself.
 <!-- intervals:pilot_wc:end -->
 
 ### What the pilot model table shows (17 November 2026)
