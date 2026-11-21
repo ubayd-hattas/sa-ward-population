@@ -152,7 +152,7 @@ export default function ResultsPage() {
           description={errorDescription}
           bars={errorBars}
           axisMax={errorAxisMax}
-          axisLabel="Median absolute % error (lower is closer)"
+          axisLabel="Lower means a smaller gap to the Stats SA figure"
         />
         <figcaption className="mt-2 text-caption text-muted">
           Median ward error against Stats SA&rsquo;s ward-level estimates, leaving one district
