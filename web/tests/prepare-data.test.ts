@@ -93,23 +93,57 @@ describe('prepareData', () => {
     expect(fs.existsSync(path.join(dest, 'ward_estimates.json'))).toBe(false)
   })
 
-  it('refuses a results file that holds a ward list or geometry', () => {
-    for (const bad of [
-      { wards: [{ ward_code: '19100001' }] },
-      { shape: { geometry: {} } },
-      { shape: { coordinates: [1, 2] } },
-    ]) {
-      const source = path.join(work, `release-${Object.keys(bad)[0]}-${Math.random()}`)
-      writeRelease(source, bad)
-      expect(() =>
-        prepareData({
-          sourceDir: source,
-          fixtureDir: FIXTURE_DIR,
-          destDir: path.join(work, 'dest'),
-          useFixture: false,
-        }),
-      ).toThrow(PrepareDataError)
+  const refusedCases: [string, Record<string, unknown>][] = [
+    ['a list of wards', { wards: [{ population: 5 }] }],
+    ['a ward_code key', { row: { ward_code: 'x' } }],
+    ['a ward_id key', { row: { ward_id: 'x' } }],
+    ['a key in other case, Ward_Code', { Ward_Code: 'x' }],
+    ['a camelCase key, wardCode', { row: { wardCode: 'x' } }],
+    ['a geometry key', { shape: { geometry: {} } }],
+    ['a coordinates key', { shape: { coordinates: [1, 2] } }],
+    ['an 8-digit key', { '19100001': 5 }],
+    ['an 8-digit string value', { note: 'see 19100001 for detail' }],
+    ['a WKT POLYGON string', { shape: 'POLYGON ((0 0, 1 1, 1 0, 0 0))' }],
+    ['a WKT MULTIPOLYGON string', { shape: ' multipolygon (((0 0, 1 1, 1 0, 0 0)))' }],
+  ]
+
+  it.each(refusedCases)('refuses a results file with %s', (_label, bad) => {
+    const source = path.join(work, 'release')
+    writeRelease(source, bad)
+    expect(() =>
+      prepareData({
+        sourceDir: source,
+        fixtureDir: FIXTURE_DIR,
+        destDir: path.join(work, 'dest'),
+        useFixture: false,
+      }),
+    ).toThrow(PrepareDataError)
+    expect(fs.existsSync(path.join(work, 'dest'))).toBe(false)
+  })
+
+  it('removes private_files wherever it is nested, in either file', () => {
+    const source = path.join(work, 'release')
+    writeRelease(source, { a: { b: [{ private_files: { 'private/ward_estimates.json': 'h' } }] } })
+    const dest = path.join(work, 'dest')
+    prepareData({ sourceDir: source, fixtureDir: FIXTURE_DIR, destDir: dest, useFixture: false })
+    for (const name of ['results.json', 'manifest.json']) {
+      const text = fs.readFileSync(path.join(dest, name), 'utf-8')
+      expect(text).not.toContain('private_files')
+      expect(text).not.toContain('ward_estimates')
     }
+  })
+
+  it('does not mistake a file hash for a ward code', () => {
+    const source = path.join(work, 'release')
+    writeRelease(source, { hash: 'ab12345678cd'.repeat(5).slice(0, 64) })
+    expect(() =>
+      prepareData({
+        sourceDir: source,
+        fixtureDir: FIXTURE_DIR,
+        destDir: path.join(work, 'dest'),
+        useFixture: false,
+      }),
+    ).not.toThrow()
   })
 
   it('accepts a wards count, which results.json uses for wards scored', () => {

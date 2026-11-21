@@ -9,8 +9,9 @@ import path from 'node:path'
 
 export const PUBLIC_FILES = ['results.json', 'manifest.json']
 export const DEFAULT_RELEASE_DIR = '../data/release/pilot-0.1.0'
-// `wards` is also a count in results.json (wards scored), so it is only refused as a list.
-const FORBIDDEN_KEYS = new Set(['ward_code', 'geometry', 'coordinates'])
+// Compared after normaliseKey. `wards` is also a count in results.json (wards scored), so it is
+// only refused as a list.
+const FORBIDDEN_KEYS = new Set(['wardcode', 'wardid', 'geometry', 'coordinates'])
 
 export class PrepareDataError extends Error {
   constructor(message) {
@@ -35,22 +36,65 @@ function assertNotPrivate(candidate, label) {
   }
 }
 
-function findForbiddenKey(value, trail = '$') {
+// Case and punctuation are ignored, so Ward_Code, wardCode and ward-code are all the same key.
+function normaliseKey(key) {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+const EIGHT_DIGITS = /\b\d{8}\b/
+const WKT_GEOMETRY = /^\s*(multi)?polygon\b/i
+
+/** Why a key or string value must not reach the public site, or null when it is fine. */
+function whyForbidden(key, item) {
+  if (FORBIDDEN_KEYS.has(normaliseKey(key))) return 'is a ward or geometry key'
+  if (normaliseKey(key) === 'wards' && Array.isArray(item)) return 'is a list of wards'
+  if (EIGHT_DIGITS.test(key)) return 'looks like a ward code'
+  return null
+}
+
+function whyForbiddenValue(item) {
+  if (typeof item !== 'string') return null
+  if (EIGHT_DIGITS.test(item)) return 'holds something that looks like a ward code'
+  if (WKT_GEOMETRY.test(item)) return 'holds a WKT polygon'
+  return null
+}
+
+function findForbidden(value, trail = '$') {
   if (Array.isArray(value)) {
     for (const [i, item] of value.entries()) {
-      const found = findForbiddenKey(item, `${trail}[${i}]`)
+      const found = findForbidden(item, `${trail}[${i}]`)
       if (found) return found
     }
   } else if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
-      if (FORBIDDEN_KEYS.has(key) || (key === 'wards' && Array.isArray(item))) {
-        return `${trail}.${key}`
-      }
-      const found = findForbiddenKey(item, `${trail}.${key}`)
+      const reason = whyForbidden(key, item)
+      if (reason) return `${trail}.${key} ${reason}`
+      const found = findForbidden(item, `${trail}.${key}`)
       if (found) return found
     }
+  } else {
+    const reason = whyForbiddenValue(value)
+    if (reason) return `${trail} ${reason}`
   }
   return null
+}
+
+/** Remove every `private_files` key, at any depth. Returns how many were removed. */
+function stripPrivateFiles(value) {
+  let removed = 0
+  if (Array.isArray(value)) {
+    for (const item of value) removed += stripPrivateFiles(item)
+  } else if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) {
+      if (normaliseKey(key) === 'privatefiles') {
+        delete value[key]
+        removed += 1
+      } else {
+        removed += stripPrivateFiles(value[key])
+      }
+    }
+  }
+  return removed
 }
 
 /**
@@ -87,20 +131,16 @@ export function prepareData({ sourceDir, fixtureDir, destDir, useFixture }) {
     } catch (error) {
       throw new PrepareDataError(`${name} is not valid JSON: ${error.message}`)
     }
-    const bad = findForbiddenKey(parsed)
+    // The manifest names the private ward file and its hash. The public copy leaves that out,
+    // wherever it sits. It goes before the scan, because the private file name is not a fault.
+    const stripped = stripPrivateFiles(parsed)
+    const bad = findForbidden(parsed)
     if (bad) {
       throw new PrepareDataError(
-        `${name} has a ${bad.split('.').pop()} key at ${bad}. The public site takes no ward ` +
-          'table and no geometry (decisions L2, O2).',
+        `${name}: ${bad}. The public site takes no ward table and no geometry (decisions L2, O2).`,
       )
     }
-    if (name === 'manifest.json' && parsed && typeof parsed === 'object') {
-      // The manifest names the private ward file and its hash. The public copy leaves that out.
-      delete parsed.private_files
-      contents.set(name, JSON.stringify(parsed, null, 2) + '\n')
-    } else {
-      contents.set(name, text)
-    }
+    contents.set(name, stripped > 0 ? JSON.stringify(parsed, null, 2) + '\n' : text)
   }
 
   // Start from an empty folder so an old file never lingers in the build.
