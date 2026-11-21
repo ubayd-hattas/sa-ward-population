@@ -1,0 +1,14 @@
+// Runs after every `next build` (the npm "postbuild" script). Fails the build when out/ holds
+// anything private.
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { checkOut } from './check-out-lib.mjs'
+
+const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'out')
+const errors = checkOut(outDir)
+if (errors.length > 0) {
+  console.error('check-out: the build folder is not clean:')
+  for (const error of errors) console.error(`  ${error}`)
+  process.exit(1)
+}
+console.log('check-out: out/ holds no private path, ward key, geometry key or extra data file')

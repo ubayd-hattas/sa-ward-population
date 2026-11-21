@@ -1,0 +1,15 @@
+{
+  "title": "Independent model estimate of 2022 ward population, Western Cape pilot: manifest (synthetic test fixture)",
+  "model_version": "synthetic-fixture",
+  "written": "2026-01-01",
+  "files": {
+    "results.json": "0000000000000000000000000000000000000000000000000000000000000000",
+    "schema.json": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "private_files": {
+    "private/ward_estimates.json": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "inputs": {
+    "synthetic_input.parquet": "3333333333333333333333333333333333333333333333333333333333333333"
+  }
+}
