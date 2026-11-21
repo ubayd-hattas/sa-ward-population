@@ -1,0 +1,80 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { factorRange, percent, signed } from '../src/lib/format'
+import { DataError, parseResults } from '../src/lib/results'
+import { compareWithBest, summariseCoverage } from '../src/lib/summary'
+
+const fixture: unknown = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, '..', 'fixtures', 'pilot-synthetic', 'results.json'),
+    'utf-8',
+  ),
+)
+
+function copy(): Record<string, unknown> {
+  return structuredClone(fixture) as Record<string, unknown>
+}
+
+describe('parseResults', () => {
+  it('reads the synthetic fixture', () => {
+    const results = parseResults(fixture)
+    expect(results.model_version).toBe('synthetic-fixture')
+    expect(results.coverage_by_district.length).toBe(7)
+    expect(results.coverage_target).toEqual([0.88, 0.92])
+  })
+
+  it('names the missing field when a table is not a list', () => {
+    const bad = copy()
+    bad.baselines = 'none'
+    expect(() => parseResults(bad)).toThrow(/baselines/)
+  })
+
+  it('names the field when a number is missing', () => {
+    const bad = copy()
+    bad.baselines = [{ method: 'B0' }]
+    expect(() => parseResults(bad)).toThrow(DataError)
+  })
+
+  it('refuses a file that does not say 2022', () => {
+    const bad = copy()
+    bad.estimate_year = 2023
+    expect(() => parseResults(bad)).toThrow(/2022/)
+  })
+
+  it('refuses an empty pilot notice', () => {
+    const bad = copy()
+    bad.pilot_notice = ''
+    expect(() => parseResults(bad)).toThrow(/pilot_notice/)
+  })
+})
+
+describe('summaries', () => {
+  const results = parseResults(fixture)
+
+  it('compares the model with the best baseline for each metric', () => {
+    const ward = compareWithBest(results, 'median_abs_pct_error')
+    expect(ward?.best.method).toBe('B1')
+    expect(ward?.modelLower).toBe(true)
+    const rmse = compareWithBest(results, 'rmse_log_density')
+    expect(rmse?.best.method).toBe('B1')
+    expect(rmse?.modelLower).toBe(false)
+  })
+
+  it('finds the overall row and whether it is inside the target', () => {
+    const coverage = summariseCoverage(results)
+    expect(coverage.overall?.wards).toBe(400)
+    expect(coverage.insideTarget).toBe(false)
+    expect(coverage.smallest?.district_code).toBe('BB5')
+  })
+})
+
+describe('format', () => {
+  it('formats fractions, signs and factor ranges', () => {
+    expect(percent(0.32)).toBe('32.0%')
+    expect(signed(-0.1347)).toBe('-0.135')
+    expect(signed(0.027)).toBe('+0.027')
+    expect(factorRange(0.6523694)).toBe('0.52 to 1.92')
+    expect(factorRange(null)).toBe('not applicable')
+  })
+})
