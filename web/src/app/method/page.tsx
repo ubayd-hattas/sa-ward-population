@@ -108,7 +108,8 @@ export default function MethodPage() {
             <p>
               The shortfall is the model&rsquo;s, not the place&rsquo;s. Cape Town&rsquo;s coverage
               was {percent(coverage.cityRow.coverage)}. Its wards hold about 3.6 to 6 times the
-              people of wards in the other districts, so when it is held out the model has seen
+              people of wards in the other districts (medians of Stats SA&rsquo;s ward-level small area
+              population estimates, 2022), so when it is held out the model has seen
               nothing like them. This is the likely reason, and it was not tested separately.
             </p>
           )}
