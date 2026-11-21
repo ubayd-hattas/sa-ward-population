@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
+// @ts-expect-error plain JavaScript module without type declarations
+import { checkOut } from '../scripts/check-out-lib.mjs'
 
 const WEB = path.join(__dirname, '..')
 const OUT = path.join(WEB, 'out')
@@ -128,29 +130,9 @@ describe('results page, from the synthetic fixture', () => {
 })
 
 describe('the out folder holds nothing private', () => {
-  it('has no file called ward_estimates and no private path', () => {
-    for (const file of allFiles) {
-      const relative = path.relative(OUT, file).replaceAll('\\', '/')
-      expect(relative).not.toMatch(/ward_estimates/i)
-      expect(relative.split('/').map((p) => p.toLowerCase())).not.toContain('private')
-    }
-  })
-
-  it('has no geometry or coordinates key and no ward code key in any text file', () => {
-    const textual = /\.(html|json|txt|js|css|map)$/
-    for (const file of allFiles.filter((f) => textual.test(f))) {
-      const text = fs.readFileSync(file, 'utf-8')
-      const relative = path.relative(OUT, file)
-      expect(text, relative).not.toMatch(/"(geometry|coordinates|ward_code)"\s*:/)
-      expect(text, relative).not.toMatch(/ward_estimates/)
-    }
-  })
-
-  it('copies exactly two data files', () => {
-    const data = allFiles
-      .map((f) => path.relative(OUT, f).replaceAll('\\', '/'))
-      .filter((f) => f.startsWith('data/'))
-      .sort()
-    expect(data).toEqual(['data/manifest.json', 'data/results.json'])
+  // The same check `npm run build` runs as its postbuild step (scripts/check-out.mjs): no
+  // private path, no ward_estimates, no ward, geometry or coordinates key, exactly two data files.
+  it('passes the postbuild check', () => {
+    expect(checkOut(OUT)).toEqual([])
   })
 })

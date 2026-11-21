@@ -8,6 +8,7 @@
     "prebuild": "node scripts/prepare-data.mjs",
     "dev": "npm run prepare-data && next dev",
     "build": "next build",
+    "postbuild": "node scripts/check-out.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
