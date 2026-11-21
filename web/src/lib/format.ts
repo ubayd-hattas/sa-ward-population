@@ -49,6 +49,13 @@ export function shortMethodName(code: string): string {
   return SHORT_NAMES[code] ?? code
 }
 
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+
+/** Small whole numbers in words ("six"), larger ones as digits. */
+export function numberWord(n: number): string {
+  return NUMBER_WORDS[n] ?? String(n)
+}
+
 export function districtName(code: string): string {
   if (code === 'All') return 'All pilot wards'
   if (code === 'CPT') return 'CPT (Cape Town)'

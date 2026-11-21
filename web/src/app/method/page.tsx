@@ -92,7 +92,7 @@ export default function MethodPage() {
         because districts are not interchangeable.
       </p>
 
-      <h2>Where the intervals fell short</h2>
+      <h2>Where the intervals fall short: Cape Town</h2>
       {coverage.overall ? (
         <>
           <p data-coverage-statement className="font-semibold">
@@ -104,10 +104,10 @@ export default function MethodPage() {
           </p>
           {coverage.cityRow && (
             <p>
-              Cape Town is the weak district: its coverage was {percent(coverage.cityRow.coverage)}
-              . Its wards are about four times the size of wards elsewhere in the province, so
-              when it is held out the model has seen nothing like them. This is the likely
-              reason, and it was not tested separately.
+              The shortfall is the model&rsquo;s, not the place&rsquo;s. Cape Town&rsquo;s coverage
+              was {percent(coverage.cityRow.coverage)}. Its wards hold about 3.6 to 6 times the
+              people of wards in the other districts, so when it is held out the model has seen
+              nothing like them. This is the likely reason, and it was not tested separately.
             </p>
           )}
           {others && (

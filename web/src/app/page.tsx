@@ -8,6 +8,7 @@ import {
   districtName,
   factorRange,
   methodName,
+  numberWord,
   percent,
   shortMethodName,
   signed,
@@ -73,7 +74,9 @@ export default function ResultsPage() {
 
       <h2>How to read these numbers</h2>
       <ul>
-        {results.notes.map((note) => (
+        {results.notes
+          .filter((note) => !note.startsWith('Percentages are fractions'))
+          .map((note) => (
           <li key={note}>{note}</li>
         ))}
         <li>
@@ -149,7 +152,7 @@ export default function ResultsPage() {
           description={errorDescription}
           bars={errorBars}
           axisMax={errorAxisMax}
-          axisLabel="Median absolute percentage error (lower is closer to Stats SA)"
+          axisLabel="Median absolute % error (lower is closer)"
         />
         <figcaption className="mt-2 text-caption text-muted">
           Median ward error against Stats SA&rsquo;s ward-level estimates, leaving one district
@@ -282,17 +285,23 @@ export default function ResultsPage() {
 
       {coverage.cityRow && (
         <>
-          <h3>Why Cape Town is the weak district</h3>
+          <h3>Where the intervals fall short: Cape Town</h3>
           <p>
-            Cape Town&rsquo;s coverage is {percent(coverage.cityRow.coverage)}, far under the
-            others. Of its {coverage.cityRow.wards} wards, {coverage.cityRow.above} have a Stats
+            Cape Town&rsquo;s coverage is {percent(coverage.cityRow.coverage)}
+            {coverage.districts.every(
+              (r) => r === coverage.cityRow || r.coverage > (coverage.cityRow?.coverage ?? 0),
+            )
+              ? `, the lowest of the ${numberWord(coverage.districts.length)} districts`
+              : ''}
+            . The shortfall is the model&rsquo;s, not the place&rsquo;s. Of its{' '}
+            {coverage.cityRow.wards} wards, {coverage.cityRow.above} have a Stats
             SA figure above the interval and {coverage.cityRow.below} below, so the model estimates
             there run low.
           </p>
           <p>
-            The likely reason is size. Cape Town&rsquo;s wards hold about four times the people of
-            wards elsewhere in the Western Cape (a median of 36,410, against 6,014 to 10,012 in
-            the other districts). When Cape Town is held out, the model has never seen wards
+            The likely reason is size. Cape Town&rsquo;s wards hold about 3.6 to 6 times the
+            people of wards elsewhere in the Western Cape (a median of 36,410, against 6,014 to
+            10,012 in the other districts). When Cape Town is held out, the model has never seen wards
             that large, and an interval width set from the other districts is too narrow for
             it. This is the explanation from the project&rsquo;s data notes. It was not tested
             separately.

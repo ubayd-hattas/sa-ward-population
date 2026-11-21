@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PilotNotice } from '@/components/PilotNotice'
 import { SiteNav } from '@/components/SiteNav'
@@ -33,7 +34,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </p>
           <div className="container-page py-4">
             <p className="font-display text-h3">
-              Ward population, 2022: a Western Cape pilot
+              <Link href="/" className="hover:underline">
+                Ward population, 2022: a Western Cape pilot
+              </Link>
             </p>
             <SiteNav />
           </div>

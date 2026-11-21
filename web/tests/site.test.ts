@@ -111,6 +111,24 @@ describe('results page, from the synthetic fixture', () => {
     expect(html).toContain('scope="col"')
   })
 
+  it('draws chart text at 12px or more when the chart is 360px wide', () => {
+    const html = results()
+    expect(html).toContain('viewBox="0 0 360 ')
+    const sizes = [...html.matchAll(/<text[^>]*font-size="(\d+(?:\.\d+)?)"/g)].map((m) => Number(m[1]))
+    expect(sizes.length).toBeGreaterThan(10)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12)
+  })
+
+  it('links the site name to the home page and drops the percentages note', () => {
+    const html = results()
+    expect(html).toMatch(/<a [^>]*href="\/"[^>]*>Ward population, 2022: a Western Cape pilot<\/a>/)
+    expect(html).not.toContain('Percentages are fractions')
+  })
+
+  it('says the Cape Town figure is the lowest of the six districts', () => {
+    expect(results()).toContain('the lowest of the six districts')
+  })
+
   it('states plainly whether coverage met the target, from the data', () => {
     const html = results()
     expect(html).toContain('Coverage over all 400 wards is 83.0%')
@@ -121,7 +139,7 @@ describe('results page, from the synthetic fixture', () => {
     const html = results()
     expect(html).toContain('With 6 districts these coverage figures are rough')
     expect(html).toContain('share 4 of their 5 calibration districts')
-    expect(html).toContain('Why Cape Town is the weak district')
+    expect(html).toContain('Where the intervals fall short: Cape Town')
   })
 
   it('shows an interval factor with every coverage row', () => {

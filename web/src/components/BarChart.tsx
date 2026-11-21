@@ -65,7 +65,7 @@ export function BarChart({ id, title, description, bars, axisMax, band, axisLabe
             className="fill-gold-400"
             fillOpacity={0.45}
           />
-          <text x={x(band.to)} y={TOP - 12} textAnchor="end" className="fill-ink" fontSize={11}>
+          <text x={x(band.to)} y={TOP - 12} textAnchor="end" className="fill-ink" fontSize={13}>
             {band.label}
           </text>
         </g>
@@ -86,7 +86,7 @@ export function BarChart({ id, title, description, bars, axisMax, band, axisLabe
             y={plotBottom + 15}
             textAnchor="middle"
             className="fill-muted"
-            fontSize={11}
+            fontSize={13}
           >
             {Math.round(tick * 100)}%
           </text>
@@ -103,7 +103,7 @@ export function BarChart({ id, title, description, bars, axisMax, band, axisLabe
               y={y + BAR_H / 2 + 4}
               textAnchor="end"
               className="fill-ink"
-              fontSize={12}
+              fontSize={13}
             >
               {bar.label}
             </text>
@@ -114,7 +114,7 @@ export function BarChart({ id, title, description, bars, axisMax, band, axisLabe
               height={BAR_H}
               className={bar.emphasis ? 'fill-accent' : 'fill-muted'}
             />
-            <text x={PLOT_X + width + 4} y={y + BAR_H / 2 + 4} className="fill-ink" fontSize={12}>
+            <text x={PLOT_X + width + 4} y={y + BAR_H / 2 + 4} className="fill-ink" fontSize={13}>
               {percentText(bar.value)}
             </text>
           </g>
@@ -126,7 +126,7 @@ export function BarChart({ id, title, description, bars, axisMax, band, axisLabe
         y={plotBottom + 36}
         textAnchor="middle"
         className="fill-muted"
-        fontSize={11}
+        fontSize={13}
       >
         {axisLabel}
       </text>
