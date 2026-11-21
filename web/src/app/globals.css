@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Keyboard focus is always visible. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Editorial tokens copied from SA Data Hub (web/TOKENS.md). Light is the only theme here. */
+  :root {
+    --paper: #faf9f6;
+    --subtle: #f2f0ea;
+    --ink: #1b1b19;
+    --muted: #595853;
+    --rule: #e3e1da;
+    --brand-green: #198e70;
+    --accent: #0f6e56;
+    --good: #1d5fa8;
+    --bad: #b42318;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-paper font-sans text-body text-ink antialiased;
+  }
+}
+
+@layer components {
+  .container-page {
+    @apply mx-auto max-w-4xl px-4 sm:px-6;
+  }
+
+  .link {
+    @apply text-accent underline underline-offset-2 hover:no-underline;
+  }
+
+  .prose-page p {
+    @apply mb-4;
+  }
+
+  .prose-page ul {
+    @apply mb-4 list-disc space-y-2 pl-6;
+  }
+
+  .prose-page h2 {
+    @apply mb-3 mt-10 font-display text-h2 text-ink;
+  }
+
+  .prose-page h3 {
+    @apply mb-2 mt-6 font-display text-h3 text-ink;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
