@@ -74,6 +74,13 @@ describe('built pages', () => {
     }
   })
 
+  it('lets the SRTM DOI wrap so the about page does not scroll sideways on a phone', () => {
+    const about = pages.find((p) => p.name === 'about/index.html')?.html ?? ''
+    const doi = about.match(/<span class="([^"]*)">doi:10\.5067\/MEASURES\/SRTM\/SRTMGL1\.003<\/span>/)
+    expect(doi, 'DOI is in its own span').not.toBeNull()
+    expect(doi?.[1]).toContain('overflow-wrap:anywhere')
+  })
+
   it('has 2022 in every title', () => {
     for (const page of pages) {
       const title = page.html.match(/<title>([^<]*)<\/title>/)

@@ -86,7 +86,8 @@ export default function AboutPage() {
           Research Centre.
         </li>
         <li>
-          <strong>SRTM terrain</strong>, NASA JPL (2013), doi:10.5067/MEASURES/SRTM/SRTMGL1.003.
+          <strong>SRTM terrain</strong>, NASA JPL (2013),{' '}
+          <span className="[overflow-wrap:anywhere]">doi:10.5067/MEASURES/SRTM/SRTMGL1.003</span>.
         </li>
       </ul>
 
