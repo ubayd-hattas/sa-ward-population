@@ -53,7 +53,7 @@ export default function MethodPage() {
         </li>
         <li>
           The model is LightGBM with small trees and fixed settings chosen before any score was
-          seen. There was no tuning, because six districts are too few to tune on without
+          seen. There was no tuning, because a pilot this small is too few to tune on without
           fooling ourselves.
         </li>
       </ul>
@@ -86,7 +86,7 @@ export default function MethodPage() {
       <h2>How the intervals are made</h2>
       <p>
         Each {level}% interval multiplies and divides the estimate by one factor per district. The
-        factor is set from model errors on the other five districts, each predicted by a model
+        factor is set from model errors on the other districts, each predicted by a model
         trained without it. The interval covers model error only. It does not cover uncertainty in
         Stats SA&rsquo;s figures or in the census. Its coverage is measured, not guaranteed,
         because districts are not interchangeable.
@@ -132,7 +132,7 @@ export default function MethodPage() {
       <h2>Limits</h2>
       <ul>
         <li>
-          <strong>Pilot only.</strong> Six districts are too few for an accuracy claim. These
+          <strong>Pilot only.</strong> The pilot has too few districts for an accuracy claim. These
           figures show the pipeline works and will change when other provinces are added.
         </li>
         <li>

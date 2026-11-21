@@ -117,7 +117,8 @@ describe('results page, from the synthetic fixture', () => {
 
   it('shows the six-district caveat and the Cape Town section', () => {
     const html = results()
-    expect(html).toContain('Six districts are too few')
+    expect(html).toContain('With 6 districts these coverage figures are rough')
+    expect(html).toContain('share 4 of their 5 calibration districts')
     expect(html).toContain('Why Cape Town is the weak district')
   })
 

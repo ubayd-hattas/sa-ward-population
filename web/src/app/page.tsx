@@ -270,10 +270,11 @@ export default function ResultsPage() {
         </figcaption>
       </figure>
 
-      <h3>Six districts are too few for firm conclusions</h3>
+      <h3>Few districts, so rough figures</h3>
       <p>
-        With 6 districts these coverage figures are rough. Any two districts share 4 of their 5
-        calibration districts.
+        With {coverage.districts.length} districts these coverage figures are rough. Any two
+        districts share {Math.max(coverage.districts.length - 2, 0)} of their{' '}
+        {Math.max(coverage.districts.length - 1, 0)} calibration districts.
         {coverage.smallest && coverage.onWardPoints !== null
           ? ` In the smallest district, ${coverage.smallest.district_code} with ${coverage.smallest.wards} wards, one ward moves coverage by ${coverage.onWardPoints.toFixed(1)} points.`
           : ''}
@@ -291,8 +292,8 @@ export default function ResultsPage() {
           <p>
             The likely reason is size. Cape Town&rsquo;s wards hold about four times the people of
             wards elsewhere in the Western Cape (a median of 36,410, against 6,014 to 10,012 in
-            the other five districts). When Cape Town is held out, the model has never seen wards
-            that large, and an interval width set from the other five districts is too narrow for
+            the other districts). When Cape Town is held out, the model has never seen wards
+            that large, and an interval width set from the other districts is too narrow for
             it. This is the explanation from the project&rsquo;s data notes. It was not tested
             separately.
           </p>
