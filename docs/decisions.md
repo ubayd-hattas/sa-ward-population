@@ -106,6 +106,7 @@ IDs start with W so they cannot be confused with review points R1 to R4.
 | W7 | 15 Nov | Every page header says "Independent model estimate, not an official statistic". "2022" is in the title of every page and file. | So it cannot pass for a Stats SA product or a current figure. |
 | W8 | 15 Nov | A courtesy email to Stats SA before posting is Ubayd's decision. | Needs his explicit yes. |
 | W9 | R1 | The banned-phrase CI check covers public copy: `web/`, `README.md`, `docs/results.md`, the model card, data card, report and blog post. Internal engineering docs are out of scope. | `responsible-ai.md` has to list the phrases in order to ban them. |
+| W10 | 21 Nov | The pilot is hosted at a free `*.vercel.app` address, not at `labs.sadatahub.tech`. This replaces the address in W6. No DNS record is added and `sadatahub.tech` is not touched. The Labs project itself, and the single SA Data Hub link at launch, stay as W6 says. Whether to move to a custom domain at launch is decided later. | Ubayd plans to change the `.tech` domain next year, and a `*.vercel.app` address needs no registrar change. Asked by Ubayd on 21 Nov. |
 
 ## Compute and money
 
