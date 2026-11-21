@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { percent } from '@/lib/format'
+import { numberWord, percent } from '@/lib/format'
 import { loadResults } from '@/lib/results'
 import { summariseCoverage, targetText } from '@/lib/summary'
 
@@ -103,6 +103,14 @@ export default function MethodPage() {
             {coverage.insideTarget
               ? `That is inside the ${target} target.`
               : `That missed the ${target} target.`}
+          </p>
+          <p>
+            With {numberWord(coverage.districts.length)} districts this figure is rough
+            {coverage.smallest && coverage.onWardPoints !== null
+              ? `: in the smallest district, ${coverage.smallest.district_code} with ${coverage.smallest.wards} wards, one ward moves coverage by ${coverage.onWardPoints.toFixed(1)} points`
+              : ''}
+            . The{' '}
+            <Link href="/" className="link">results page</Link> has the detail.
           </p>
           {coverage.cityRow && (
             <p>
