@@ -23,7 +23,8 @@ PUBLIC_COPY: tuple[str, ...] = (
     "docs/blog-post.md",
 )
 SCANNED_SUFFIXES = {".md", ".mdx", ".txt", ".html", ".ts", ".tsx", ".js", ".jsx", ".json"}
-SKIPPED_DIRS = {"node_modules", ".next", "dist", "build", ".git"}
+# `npm run build` writes web/out and web/.next. They hold the Next.js runtime, not our copy.
+SKIPPED_DIRS = {"node_modules", ".next", "out", "dist", "build", ".git"}
 
 # Quoted entries in the right-hand column that describe a pattern, not a phrase.
 PLACEHOLDER = re.compile(r"\bward X\b")
@@ -129,6 +130,26 @@ def test_web_directory_is_scanned(tmp_path: Path) -> None:
     assert public_files(tmp_path) == [page]
     phrases = banned_phrases(WORDING_FILE.read_text(encoding="utf-8"))
     assert find_banned(public_files(tmp_path), phrases, tmp_path) == ["web/app/page.tsx:1: wrong"]
+
+
+def test_banned_phrase_in_web_src_is_still_caught(tmp_path: Path) -> None:
+    page = tmp_path / "web" / "src" / "app" / "page.tsx"
+    page.parent.mkdir(parents=True)
+    page.write_text("<p>This is the ground truth</p>", encoding="utf-8")
+    phrases = banned_phrases(WORDING_FILE.read_text(encoding="utf-8"))
+    hits = find_banned(public_files(tmp_path), phrases, tmp_path)
+    assert hits == ["web/src/app/page.tsx:1: ground truth"]
+
+
+def test_build_folders_in_web_are_skipped(tmp_path: Path) -> None:
+    page = tmp_path / "web" / "src" / "page.tsx"
+    page.parent.mkdir(parents=True)
+    page.write_text("<p>Fine</p>", encoding="utf-8")
+    for folder in ("out", ".next", "node_modules"):
+        built = tmp_path / "web" / folder / "chunk.js"
+        built.parent.mkdir(parents=True)
+        built.write_text("var x = 'wrong'", encoding="utf-8")
+    assert public_files(tmp_path) == [page]
 
 
 @pytest.mark.parametrize("word", ["wrong", "replacement"])
