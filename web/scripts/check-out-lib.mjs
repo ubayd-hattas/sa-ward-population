@@ -7,6 +7,9 @@ import path from 'node:path'
 const TEXT_FILE = /\.(html|json|txt|js|css|map)$/
 // A JSON key, plain or escaped inside a script string (\"geometry\":).
 const FORBIDDEN_KEY = /\\?"(geometry|coordinates|ward_code|ward_id)\\?"\s*:/i
+// Geometry and table formats never belong in out/, wherever they sit. Charts are inline SVG
+// inside the HTML, so a standalone .svg file is refused too.
+const FORBIDDEN_FILE = /\.(geojson|pmtiles|fgb|csv|parquet|shp|gpkg|svg)$/i
 const EXPECTED_DATA_FILES = ['data/manifest.json', 'data/results.json']
 
 function walk(dir) {
@@ -28,6 +31,7 @@ export function checkOut(outDir) {
     if (relative.split('/').some((part) => part.toLowerCase() === 'private')) {
       errors.push(`${relative}: path has a private part`)
     }
+    if (FORBIDDEN_FILE.test(relative)) errors.push(`${relative}: file type is not allowed in out/`)
     if (relative.startsWith('data/')) dataFiles.push(relative)
     if (TEXT_FILE.test(relative)) {
       const text = fs.readFileSync(file, 'utf-8')

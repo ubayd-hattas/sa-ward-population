@@ -62,4 +62,24 @@ describe('checkOut', () => {
     put('data/schema.json', '{}')
     expect(checkOut(out).join('\n')).toMatch(/exactly/)
   })
+
+  it.each([
+    'wards.geojson',
+    'tiles/wards.pmtiles',
+    'wards.fgb',
+    'wards.csv',
+    'table.parquet',
+    'wards.shp',
+    'wards.gpkg',
+    'chart.svg',
+    'deep/er/WARDS.GeoJSON',
+  ])('refuses %s anywhere in out/', (name) => {
+    put(name, 'x')
+    expect(checkOut(out).join('\n')).toContain(`${name}: file type is not allowed`)
+  })
+
+  it('still allows inline SVG inside a page', () => {
+    put('about/index.html', '<svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>')
+    expect(checkOut(out)).toEqual([])
+  })
 })
