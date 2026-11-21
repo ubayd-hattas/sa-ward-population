@@ -30,6 +30,10 @@ mlflow.db
 node_modules/
 .next/
 out/
+# Public release files copied in by web/scripts/prepare-data.mjs
+web/public/data/
+web/out/
+web/.next/
 
 # Editors and OS
 .vscode/

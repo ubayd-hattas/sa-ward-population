@@ -1,0 +1,266 @@
+{
+  "title": "Independent model estimate of 2022 ward population, Western Cape pilot: results (synthetic test fixture)",
+  "estimate_year": 2022,
+  "pilot": true,
+  "pilot_notice": "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added.",
+  "disclaimer": "Independent model estimate, not an official statistic. Not affiliated with Stats SA.",
+  "model_version": "synthetic-fixture",
+  "notes": [
+    "SYNTHETIC TEST FIXTURE: every number in this file is invented. It exists so the site can be built and tested without the real release files.",
+    "Errors compare model estimates with Stats SA's ward-level estimates. A difference shows two methods disagree. It does not show which is closer.",
+    "Random 5-fold is for reference only: neighbouring wards share folds, so its errors are lower than for a district the model has not seen.",
+    "Intervals cover model error only. Coverage is measured, not guaranteed.",
+    "Percentages are fractions: 0.32 means 32%."
+  ],
+  "baselines": [
+    {
+      "method": "B0",
+      "wards": 400,
+      "median_abs_pct_error": 0.95,
+      "rmse_log_density": 4,
+      "mean_signed_log_error": -2.5,
+      "within_10pct": 0.02,
+      "within_25pct": 0.05,
+      "within_50pct": 0.09,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.95
+    },
+    {
+      "method": "B0b",
+      "wards": 400,
+      "median_abs_pct_error": 0.55,
+      "rmse_log_density": 0.9,
+      "mean_signed_log_error": -0.2,
+      "within_10pct": 0.1,
+      "within_25pct": 0.25,
+      "within_50pct": 0.45,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.22
+    },
+    {
+      "method": "B1",
+      "wards": 400,
+      "median_abs_pct_error": 0.4,
+      "rmse_log_density": 0.55,
+      "mean_signed_log_error": 0.03,
+      "within_10pct": 0.15,
+      "within_25pct": 0.33,
+      "within_50pct": 0.64,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.3
+    },
+    {
+      "method": "B2_volume",
+      "wards": 400,
+      "median_abs_pct_error": 0.7,
+      "rmse_log_density": 1,
+      "mean_signed_log_error": -0.17,
+      "within_10pct": 0.08,
+      "within_25pct": 0.17,
+      "within_50pct": 0.37,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.5
+    },
+    {
+      "method": "B2_volume_built",
+      "wards": 400,
+      "median_abs_pct_error": 0.72,
+      "rmse_log_density": 1.05,
+      "mean_signed_log_error": -0.18,
+      "within_10pct": 0.07,
+      "within_25pct": 0.17,
+      "within_50pct": 0.35,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.45
+    }
+  ],
+  "model": [
+    {
+      "method": "LightGBM",
+      "wards": 400,
+      "median_abs_pct_error": 0.3,
+      "rmse_log_density": 0.6,
+      "mean_signed_log_error": -0.1,
+      "within_10pct": 0.17,
+      "within_25pct": 0.4,
+      "within_50pct": 0.7,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.15
+    }
+  ],
+  "model_beside_baselines": [
+    {
+      "method": "LightGBM",
+      "wards": 400,
+      "median_abs_pct_error": 0.3,
+      "rmse_log_density": 0.6,
+      "mean_signed_log_error": -0.1,
+      "within_10pct": 0.17,
+      "within_25pct": 0.4,
+      "within_50pct": 0.7,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.15
+    },
+    {
+      "method": "B0",
+      "wards": 400,
+      "median_abs_pct_error": 0.95,
+      "rmse_log_density": 4,
+      "mean_signed_log_error": -2.5,
+      "within_10pct": 0.02,
+      "within_25pct": 0.05,
+      "within_50pct": 0.09,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.95
+    },
+    {
+      "method": "B0b",
+      "wards": 400,
+      "median_abs_pct_error": 0.55,
+      "rmse_log_density": 0.9,
+      "mean_signed_log_error": -0.2,
+      "within_10pct": 0.1,
+      "within_25pct": 0.25,
+      "within_50pct": 0.45,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.22
+    },
+    {
+      "method": "B1",
+      "wards": 400,
+      "median_abs_pct_error": 0.4,
+      "rmse_log_density": 0.55,
+      "mean_signed_log_error": 0.03,
+      "within_10pct": 0.15,
+      "within_25pct": 0.33,
+      "within_50pct": 0.64,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.3
+    },
+    {
+      "method": "B2_volume",
+      "wards": 400,
+      "median_abs_pct_error": 0.7,
+      "rmse_log_density": 1,
+      "mean_signed_log_error": -0.17,
+      "within_10pct": 0.08,
+      "within_25pct": 0.17,
+      "within_50pct": 0.37,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.5
+    },
+    {
+      "method": "B2_volume_built",
+      "wards": 400,
+      "median_abs_pct_error": 0.72,
+      "rmse_log_density": 1.05,
+      "mean_signed_log_error": -0.18,
+      "within_10pct": 0.07,
+      "within_25pct": 0.17,
+      "within_50pct": 0.35,
+      "municipalities": 20,
+      "median_abs_municipal_error": 0.45
+    }
+  ],
+  "random_vs_spatial": [
+    {
+      "method": "LightGBM",
+      "random_5fold_median_abs_pct_error": 0.2,
+      "pilot_wc_median_abs_pct_error": 0.3
+    },
+    {
+      "method": "B0b",
+      "random_5fold_median_abs_pct_error": 0.45,
+      "pilot_wc_median_abs_pct_error": 0.55
+    },
+    {
+      "method": "B1",
+      "random_5fold_median_abs_pct_error": 0.4,
+      "pilot_wc_median_abs_pct_error": 0.4
+    }
+  ],
+  "coverage_by_district": [
+    {
+      "district_code": "CPT",
+      "fold": 0,
+      "wards": 110,
+      "calibration_wards": 290,
+      "width_log": 0.7,
+      "coverage": 0.5,
+      "below": 0,
+      "above": 55,
+      "median_width_pct": 1.4
+    },
+    {
+      "district_code": "BB1",
+      "fold": 1,
+      "wards": 50,
+      "calibration_wards": 350,
+      "width_log": 1.1,
+      "coverage": 0.94,
+      "below": 3,
+      "above": 0,
+      "median_width_pct": 2.7
+    },
+    {
+      "district_code": "BB2",
+      "fold": 2,
+      "wards": 100,
+      "calibration_wards": 300,
+      "width_log": 1.1,
+      "coverage": 0.98,
+      "below": 2,
+      "above": 0,
+      "median_width_pct": 2.8
+    },
+    {
+      "district_code": "BB3",
+      "fold": 3,
+      "wards": 40,
+      "calibration_wards": 360,
+      "width_log": 1.1,
+      "coverage": 1,
+      "below": 0,
+      "above": 0,
+      "median_width_pct": 2.8
+    },
+    {
+      "district_code": "BB4",
+      "fold": 4,
+      "wards": 85,
+      "calibration_wards": 315,
+      "width_log": 1.2,
+      "coverage": 1,
+      "below": 0,
+      "above": 0,
+      "median_width_pct": 3.2
+    },
+    {
+      "district_code": "BB5",
+      "fold": 5,
+      "wards": 15,
+      "calibration_wards": 385,
+      "width_log": 1,
+      "coverage": 0.6,
+      "below": 6,
+      "above": 0,
+      "median_width_pct": 2.4
+    },
+    {
+      "district_code": "All",
+      "fold": null,
+      "wards": 400,
+      "calibration_wards": null,
+      "width_log": null,
+      "coverage": 0.83,
+      "below": 11,
+      "above": 55,
+      "median_width_pct": 2.7
+    }
+  ],
+  "interval_level": 0.9,
+  "coverage_target": [
+    0.88,
+    0.92
+  ]
+}
