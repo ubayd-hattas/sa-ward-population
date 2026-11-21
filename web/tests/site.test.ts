@@ -89,10 +89,11 @@ describe('built pages', () => {
     }
   })
 
-  it('serves a robots.txt that disallows everything', () => {
+  it('serves a robots.txt that lets crawlers read the noindex tag (W5)', () => {
+    // A blocked page cannot show its noindex tag, so crawling must stay allowed.
     const robots = fs.readFileSync(path.join(OUT, 'robots.txt'), 'utf-8')
     expect(robots).toMatch(/User-agent: \*/)
-    expect(robots).toMatch(/Disallow: \/\s*$/m)
+    expect(robots).not.toMatch(/^Disallow:\s*\/\S*/m)
   })
 })
 
