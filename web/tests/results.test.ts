@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { factorRange, percent, signed } from '../src/lib/format'
-import { DataError, parseResults } from '../src/lib/results'
+import { DataError, checkPilotNotice, parseResults, readW4Sentence } from '../src/lib/results'
 import { compareWithBest, summariseCoverage } from '../src/lib/summary'
 
 const fixture: unknown = JSON.parse(
@@ -46,6 +46,39 @@ describe('parseResults', () => {
     const bad = copy()
     bad.pilot_notice = ''
     expect(() => parseResults(bad)).toThrow(/pilot_notice/)
+  })
+})
+
+describe('the W4 sentence', () => {
+  const decisions = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'docs', 'decisions.md'),
+    'utf-8',
+  )
+  const w4 = readW4Sentence(decisions)
+
+  it('is read from docs/decisions.md', () => {
+    expect(w4).toMatch(/^Pilot: Western Cape only, 406 wards in 6 districts\./)
+    expect(w4.endsWith('added.')).toBe(true)
+  })
+
+  it('matches the sentence in the synthetic fixture', () => {
+    const notice = (fixture as { pilot_notice: string }).pilot_notice
+    expect(() => checkPilotNotice(notice, w4)).not.toThrow()
+  })
+
+  it('throws on any difference, even one character', () => {
+    for (const changed of [
+      w4.replace('406', '407'),
+      w4 + ' ',
+      w4.replace('will change', 'may change'),
+      w4.replace('.', ''),
+    ]) {
+      expect(() => checkPilotNotice(changed, w4)).toThrow(DataError)
+    }
+  })
+
+  it('throws when decisions.md has no W4 row', () => {
+    expect(() => readW4Sentence('| W3 | nothing |')).toThrow(DataError)
   })
 })
 

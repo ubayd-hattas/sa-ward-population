@@ -167,8 +167,32 @@ export function parseResults(raw: unknown): Results {
   }
 }
 
+/** The exact W4 sentence, read from the row for decision W4 in docs/decisions.md. */
+export function readW4Sentence(decisionsText: string): string {
+  const row = decisionsText.split('\n').find((line) => line.startsWith('| W4 |'))
+  const sentence = row?.match(/with this sentence beside them: "([^"]+)"/)?.[1]
+  if (!sentence) throw new DataError('docs/decisions.md has no W4 sentence to compare with.')
+  return sentence
+}
+
+/** Throws unless the notice in results.json is the W4 sentence, character for character. */
+export function checkPilotNotice(notice: string, w4Sentence: string): void {
+  if (notice !== w4Sentence) {
+    throw new DataError(
+      'pilot_notice in results.json is not the W4 sentence in docs/decisions.md. ' +
+        `Found: "${notice}". Expected: "${w4Sentence}".`,
+    )
+  }
+}
+
 export function loadResults(): Results {
-  return parseResults(readJson('results.json'))
+  const results = parseResults(readJson('results.json'))
+  const decisions = path.join(process.cwd(), '..', 'docs', 'decisions.md')
+  if (!fs.existsSync(decisions)) {
+    throw new DataError('docs/decisions.md is not found next to web/, so W4 cannot be checked.')
+  }
+  checkPilotNotice(results.pilot_notice, readW4Sentence(fs.readFileSync(decisions, 'utf-8')))
+  return results
 }
 
 export function loadManifest(): Manifest {
