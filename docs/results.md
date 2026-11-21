@@ -94,8 +94,8 @@ The interval covers model error only. It does not cover uncertainty in Stats SA'
 - The shuffled-target check passes on both schemes: with populations shuffled across wards the
   model does worse than B0b. That rules out the target reaching the model; it does not prove
   there is no other leak (see `docs/notes/leakage-check.md`).
-- These are pilot figures from 6 districts (decision W4). The model has no intervals yet; the
-  pilot intervals come with T4.0.
+- These are pilot figures from 6 districts (decision W4). The model's pilot intervals and their
+  coverage are in the interval section above.
 
 ### Baselines, pilot scheme (leave one Western Cape district out)
 

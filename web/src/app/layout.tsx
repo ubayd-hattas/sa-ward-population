@@ -6,7 +6,7 @@ import { SiteNav } from '@/components/SiteNav'
 import { isSynthetic, loadResults } from '@/lib/results'
 import './globals.css'
 
-// Decision W5: the pilot site is public but not indexed. robots.txt (public/) says the same.
+// Decision W5: the pilot site is public but not indexed. robots.txt (public/) does not block crawling, so crawlers can read the noindex tag.
 export const metadata: Metadata = {
   title: '2022 ward population model estimates, Western Cape pilot',
   description:

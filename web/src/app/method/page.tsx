@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { percent } from '@/lib/format'
+import { numberWord, percent } from '@/lib/format'
 import { loadResults } from '@/lib/results'
 import { summariseCoverage, targetText } from '@/lib/summary'
 
@@ -33,9 +33,10 @@ export default function MethodPage() {
       <h2>What a model estimate is here</h2>
       <p>
         For each 2020 ward in the Western Cape, a model estimates how many people lived there in
-        2022, using only satellite-derived data about buildings and the land around them. No
-        census figure of any year goes into the model as an input, and nothing about the ward
-        itself, such as its name or its coordinates. Every estimate is shown with an interval.
+        2022, using only satellite-derived data about buildings and the land around them, plus the
+        ward&rsquo;s area. No census figure of any year goes into the model as an input, and
+        neither does the ward&rsquo;s name or its coordinates. Every estimate is shown with an
+        interval.
       </p>
 
       <h2>How it is made</h2>
@@ -47,9 +48,10 @@ export default function MethodPage() {
         </li>
         <li>
           Inputs come from Google&rsquo;s Open Buildings (building count, footprint area, height
-          and volume, size groups), night-time lights, land cover and terrain, summarised over
-          each ward. They are reduced in Google Earth Engine, so no raw building data is kept
-          locally.
+          and volume, size groups), the Global Human Settlement Layer (built-up surface and
+          volume), night-time lights, land cover and terrain, summarised over each ward, with
+          the ward&rsquo;s own area. They are reduced in Google Earth Engine, so no raw building
+          data is kept locally.
         </li>
         <li>
           The model is LightGBM with small trees and fixed settings chosen before any score was
@@ -102,11 +104,20 @@ export default function MethodPage() {
               ? `That is inside the ${target} target.`
               : `That missed the ${target} target.`}
           </p>
+          <p>
+            With {numberWord(coverage.districts.length)} districts this figure is rough
+            {coverage.smallest && coverage.onWardPoints !== null
+              ? `: in the smallest district, ${coverage.smallest.district_code} with ${coverage.smallest.wards} wards, one ward moves coverage by ${coverage.onWardPoints.toFixed(1)} points`
+              : ''}
+            . The{' '}
+            <Link href="/" className="link">results page</Link> has the detail.
+          </p>
           {coverage.cityRow && (
             <p>
               The shortfall is the model&rsquo;s, not the place&rsquo;s. Cape Town&rsquo;s coverage
               was {percent(coverage.cityRow.coverage)}. Its wards hold about 3.6 to 6 times the
-              people of wards in the other districts, so when it is held out the model has seen
+              people of wards in the other districts (medians of Stats SA&rsquo;s ward-level small area
+              population estimates, 2022), so when it is held out the model has seen
               nothing like them. This is the likely reason, and it was not tested separately.
             </p>
           )}

@@ -74,6 +74,13 @@ describe('built pages', () => {
     }
   })
 
+  it('lets the SRTM DOI wrap so the about page does not scroll sideways on a phone', () => {
+    const about = pages.find((p) => p.name === 'about/index.html')?.html ?? ''
+    const doi = about.match(/<span class="([^"]*)">doi:10\.5067\/MEASURES\/SRTM\/SRTMGL1\.003<\/span>/)
+    expect(doi, 'DOI is in its own span').not.toBeNull()
+    expect(doi?.[1]).toContain('overflow-wrap:anywhere')
+  })
+
   it('has 2022 in every title', () => {
     for (const page of pages) {
       const title = page.html.match(/<title>([^<]*)<\/title>/)
@@ -89,10 +96,11 @@ describe('built pages', () => {
     }
   })
 
-  it('serves a robots.txt that disallows everything', () => {
+  it('serves a robots.txt that lets crawlers read the noindex tag (W5)', () => {
+    // A blocked page cannot show its noindex tag, so crawling must stay allowed.
     const robots = fs.readFileSync(path.join(OUT, 'robots.txt'), 'utf-8')
     expect(robots).toMatch(/User-agent: \*/)
-    expect(robots).toMatch(/Disallow: \/\s*$/m)
+    expect(robots).not.toMatch(/^Disallow:\s*\/\S*/m)
   })
 })
 

@@ -152,7 +152,7 @@ export default function ResultsPage() {
           description={errorDescription}
           bars={errorBars}
           axisMax={errorAxisMax}
-          axisLabel="Median absolute % error (lower is closer)"
+          axisLabel="Lower means a smaller gap to the Stats SA figure"
         />
         <figcaption className="mt-2 text-caption text-muted">
           Median ward error against Stats SA&rsquo;s ward-level estimates, leaving one district
@@ -301,7 +301,8 @@ export default function ResultsPage() {
           <p>
             The likely reason is size. Cape Town&rsquo;s wards hold about 3.6 to 6 times the
             people of wards elsewhere in the Western Cape (a median of 36,410, against 6,014 to
-            10,012 in the other districts). When Cape Town is held out, the model has never seen wards
+            10,012 in the other districts, medians of Stats SA&rsquo;s ward-level small area
+            population estimates, 2022). When Cape Town is held out, the model has never seen wards
             that large, and an interval width set from the other districts is too narrow for
             it. This is the explanation from the project&rsquo;s data notes. It was not tested
             separately.
