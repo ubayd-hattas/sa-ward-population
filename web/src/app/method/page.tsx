@@ -33,9 +33,10 @@ export default function MethodPage() {
       <h2>What a model estimate is here</h2>
       <p>
         For each 2020 ward in the Western Cape, a model estimates how many people lived there in
-        2022, using only satellite-derived data about buildings and the land around them. No
-        census figure of any year goes into the model as an input, and nothing about the ward
-        itself, such as its name or its coordinates. Every estimate is shown with an interval.
+        2022, using only satellite-derived data about buildings and the land around them, plus the
+        ward&rsquo;s area. No census figure of any year goes into the model as an input, and
+        neither does the ward&rsquo;s name or its coordinates. Every estimate is shown with an
+        interval.
       </p>
 
       <h2>How it is made</h2>
@@ -47,9 +48,10 @@ export default function MethodPage() {
         </li>
         <li>
           Inputs come from Google&rsquo;s Open Buildings (building count, footprint area, height
-          and volume, size groups), night-time lights, land cover and terrain, summarised over
-          each ward. They are reduced in Google Earth Engine, so no raw building data is kept
-          locally.
+          and volume, size groups), the Global Human Settlement Layer (built-up surface and
+          volume), night-time lights, land cover and terrain, summarised over each ward, with
+          the ward&rsquo;s own area. They are reduced in Google Earth Engine, so no raw building
+          data is kept locally.
         </li>
         <li>
           The model is LightGBM with small trees and fixed settings chosen before any score was
