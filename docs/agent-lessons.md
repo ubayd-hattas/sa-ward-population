@@ -1,0 +1,20 @@
+# Agent lessons
+
+Every worker reads this before planning a task. Each entry is something that went wrong or nearly did, with the task and PR it came from. Add new entries at the bottom: date, task ID, PR number, one to three sentences.
+
+## From merged PR lessons
+
+- **2026-11-21, T5.6, PR #26.** Keep the ban list in one place. The copy test reads the quoted phrases from the wording table in `docs/responsible-ai.md`, so the table and the check cannot drift apart. A check that cannot fail proves nothing, so the scanner has its own test on a temp file with a banned phrase.
+- **2026-11-21, T4.4p, PR #27.** Treat a release as a product. Write it only after it passes its own schema, record the hash of every input and output, and refuse stale inputs. Round an interval outward (floor the low end, ceil the high end) so a published range is never narrower than the measured one.
+- **2026-11-21, T5.4p, PR #29.** A static site that must never show private data is safest when the private file never enters the build. Checking the output folder afterwards is a second guard, not the first.
+- **2026-11-21, RP pre-deploy, PR #34.** A check that guards a public build should name what it refuses by file type, not only by content it expects to find. The old `check-out` scanned text for geometry keys but let a `.geojson` or `.pmtiles` file through unread.
+- **2026-11-22, README, PR #37 (open when written).** A README is public copy under decision W9, so every number in it needs a line in `docs/results.md` to point at. Writing the sources list beside the draft caught two claims that could not be sourced.
+
+## From the pilot run (gate findings)
+
+- **2026-11-22, run process.** `claude --bg` hangs on this machine. Run builders as subagents in isolated worktrees instead.
+- **2026-11-22, T5.2p deploy.** The first deploy of a plain folder to an empty Vercel project becomes production. If a preview is wanted, use the preview target, and read the CLI help for the flag before running anything.
+- **2026-11-22, run process.** A builder's "tests passed" needs a re-run in a scratch worktree, because several reports had no summary line. Pytest here hides the count by default. Run `uv run pytest -p no:warnings -o addopts="" -q` to see it.
+- **2026-11-22, T4.4p, PR #27.** Ward records need `boundary_year`. The review on PR #27 found it missing from the export.
+- **2026-11-22, RP review item 4.** A `robots.txt` Disallow stops crawlers from reading the `noindex` tag, so the page can still be indexed from links. Allow crawling and rely on `noindex` in the page.
+- **2026-11-22, run process.** `git worktree remove` can hang on Windows while a test run still holds `.venv`. Stop the test run first, then remove the worktree.
