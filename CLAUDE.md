@@ -4,6 +4,8 @@ Independent ML estimates of 2022 population for South African wards (2020 bounda
 
 Read before any task: `docs/decisions.md`, the task's row in `docs/implementation-plan.md`, and only the doc sections it names. Do not re-read the whole repo.
 
+Lessons from earlier tasks: `docs/agent-lessons.md`.
+
 `docs/decisions.md` lists every standing decision and wins over older docs. Do not reopen one without new evidence. If you have new evidence on method, licence or framing, stop and ask Ubayd. Add a line there for any new standing decision, in the same PR.
 
 ## Commands
