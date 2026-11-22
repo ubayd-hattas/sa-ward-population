@@ -145,7 +145,7 @@ The Post-enumeration Survey put the undercount at 31%. Demographers Tom Moultrie
 
 ### Stats SA reuse condition
 
-Stats SA's [copyright and reuse page](https://www.statssa.gov.za/?page_id=425), as read by Ubayd on 15 November 2026: the content is copyright protected, and reuse is allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. That matches the wording found in Stats SA publications through search (for example the [2026/27 Work Programme](https://www.statssa.gov.za/strategy_plan/Work_Programme_2026_27.pdf)): users may apply or process the data if Stats SA is credited as the original source and the result is identified as the user's own independent processing, and neither the basic data nor any reprocessed version may be sold without prior written permission.
+Stats SA's [copyright and reuse page](https://www.statssa.gov.za/?page_id=425), as checked by Ubayd on 21 November 2026 (see `LICENSE-DATA.md`): the content is copyright protected, and reuse is allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. The no-selling condition does not come from the copyright page. It comes from Stats SA publications, found through search (for example the [2026/27 Work Programme](https://www.statssa.gov.za/strategy_plan/Work_Programme_2026_27.pdf)): users may apply or process the data if Stats SA is credited as the original source and the result is identified as the user's own independent processing, and neither the basic data nor any reprocessed version may be sold without prior written permission.
 
 My reading, which is not legal advice:
 
@@ -196,7 +196,7 @@ All three already rest on census inputs. When we compare against them we say so,
 Left after T0.4 (Sonnet, done 15 Nov 2026) and for T0.7 (Ubayd):
 
 1. MDB permission to publish ward geometry (T0.7, Ubayd sends the email).
-2. The exact reuse wording on the [Stats SA copyright page](https://www.statssa.gov.za/?page_id=425). Ubayd reports it as: copyright protected, reuse allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. The pipeline never fetches that page, so the wording in `LICENSE-DATA.md` should be checked against it by hand.
+2. The exact reuse wording on the [Stats SA copyright page](https://www.statssa.gov.za/?page_id=425). Ubayd checked it on 21 November 2026 (see `LICENSE-DATA.md`): copyright protected, reuse allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. The no-selling condition comes from Stats SA publications, not from this page. The pipeline never fetches that page.
 3. `printedoutput.pdf` (Ubayd).
 4. Rows still UNVERIFIED or PARTLY after T0.4 are listed with reasons in the table above: IEC ward data (not found, site blocked my fetch), OpenStreetMap (unused), VIIRS year coverage (tested by T0.3), Meta population (low priority), the Vercel and Azure function and credit details (search summaries only), and GitHub Pages limits (not needed unless Pages is used).
 5. Whether IEC ward-level registration figures for 2021 are downloadable, and on what terms.
