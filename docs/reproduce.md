@@ -10,7 +10,7 @@ uv run wardpop all
 ## What you need first
 
 1. The Stats SA files in `data/raw/`, with their downloaded names. They are listed in `data/raw-manifest.json` with their SHA-256 values. See `docs/data-sources.md`.
-2. The Earth Engine exports in `data/interim/ee/` (CSV and meta file for each of buildings, growth, local context and the feature groups), and `data/interim/crosswalk_atom_counts_2016.parquet`.
+2. The Earth Engine exports in `data/interim/ee/` (CSV and meta file for each of buildings, growth, local context and the feature groups).
 
 `all` never runs Earth Engine, so it needs no sign-in and makes no network request. If an export is missing, it stops and prints the command to run by hand, for example:
 
@@ -18,14 +18,19 @@ uv run wardpop all
 uv run wardpop ee extract --province WC --year 2022
 uv run wardpop ee local-features --province WC
 uv run wardpop ee group --group lights_2022 --province WC
-uv run wardpop crosswalk count
 ```
 
 ## Stages
 
-In order: `ingest`, `ee` (a check only), `crosswalk`, `features`, `folds`, `train-baselines`, `train-gbm`, `train-intervals`, `export`.
+In order: `ingest`, `ee` (a check only), `features`, `folds`, `train-baselines`, `train-gbm`, `train-intervals`, `export`.
 
 `export` runs `export --pilot`. `train-*` also update the tables in `docs/results.md`, as `wardpop train` does.
+
+The crosswalk is not part of `all`. It is a tested negative result that feeds no model (decisions M8 and M9), and a rerun would overwrite the recorded test report. `wardpop crosswalk` stays available by hand.
+
+## The first run on an existing `data/`
+
+Nothing is recorded yet, so the first `all` reruns every stage, even if the files are already there. That means new MLflow runs, `docs/results.md` rewritten, and `data/release/pilot-0.1.0/` rewritten in place with a new `written` date. Run `uv run wardpop all --dry-run` first to see what would happen.
 
 ## Skipping
 
@@ -33,7 +38,7 @@ After a stage succeeds, `all` records the SHA-256 of its input files, its source
 
 A stage is skipped only if all of these hold:
 
-- it has a recorded run, and its inputs, code and parameters hash to the same values;
+- it has a recorded run, and its inputs, code and parameters hash to the same values (code means every `.py` file in `src/wardpop`, plus `pyproject.toml` and `uv.lock`);
 - every output file exists and hashes to the recorded value;
 - no earlier stage ran in this invocation.
 
@@ -48,7 +53,7 @@ uv run wardpop all --only features        run one stage
 uv run wardpop all --force                run the selected stages even if unchanged
 ```
 
-Exit codes: 0 done, 1 a stage failed (the message names it), 2 something is missing or the request is wrong. A dry run exits 2 if a stage could not run yet.
+Exit codes: 0 done, 1 a stage failed or a file could not be read (the message says which), 2 something is missing or the request is wrong. A dry run exits 2 if a stage could not run yet.
 
 ## The folds
 
