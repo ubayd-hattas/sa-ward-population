@@ -80,4 +80,16 @@ On the Hobby plan Vercel can roll back only to the immediately previous producti
 
 ## Your yes
 
-Deploy approved by Ubayd on: ______ (date), for: preview / production.
+Ubayd ran the CLI on 21 November 2026 expecting a preview. The CLI made a production deployment instead and aliased `https://sa-ward-population.vercel.app`, because the project had no earlier production deployment. Ubayd accepted the result and keeps it live. Lesson: the first deploy to an empty Vercel project becomes production. Next time, use `--target preview` if a preview is wanted (check the CLI help first).
+
+## Live checks (21 November 2026, after the deploy)
+
+Run with curl against `https://sa-ward-population.vercel.app`:
+
+- `/`, `/method`, `/about`, `/robots.txt` and `/data/results.json` answer 200.
+- `/data/ward_estimates.json` and `/private/ward_estimates.json` answer 404.
+- The page carries `<meta name="robots" content="noindex, nofollow"/>`. `robots.txt` is `User-agent: *` / `Allow: /`.
+- The unique deployment URL answers 302 (Vercel Authentication).
+- No `X-Robots-Tag` header, as expected.
+
+Not done: a look at the live pages at phone and desktop width.
