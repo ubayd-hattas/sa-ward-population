@@ -21,7 +21,7 @@ export function SiteNav() {
               <Link
                 href={link.href}
                 aria-current={current ? 'page' : undefined}
-                className={`inline-block py-2 text-small underline-offset-4 hover:underline ${
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-small underline-offset-4 hover:underline ${
                   current ? 'font-semibold underline' : ''
                 }`}
               >

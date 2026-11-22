@@ -91,6 +91,26 @@ describe('built pages', () => {
     }
   })
 
+  it('makes the skip link and the three nav links reachable, with 44px tap targets', () => {
+    for (const page of pages) {
+      expect(page.html, page.name).toContain('href="#main"')
+      expect(page.html, page.name).toContain('id="main"')
+      const nav = page.html.match(/<nav aria-label="Main"[\s\S]*?<\/nav>/)?.[0] ?? ''
+      expect(nav.match(/<a /g)?.length, page.name).toBe(3)
+      expect(nav.match(/min-h-\[44px\]/g)?.length, page.name).toBe(3)
+    }
+  })
+
+  it('makes every scrollable table region focusable and labelled', () => {
+    const html = pages.find((p) => p.name === 'index.html')?.html ?? ''
+    const regions = [...html.matchAll(/<div[^>]*role="region"[^>]*>/g)].map((m) => m[0])
+    expect(regions).toHaveLength(3)
+    for (const tag of regions) {
+      expect(tag).toContain('tabindex="0"')
+      expect(tag).toContain('aria-label=')
+    }
+  })
+
   it('has 2022 in every title', () => {
     for (const page of pages) {
       const title = page.html.match(/<title>([^<]*)<\/title>/)
