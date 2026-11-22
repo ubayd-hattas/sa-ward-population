@@ -3,7 +3,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PilotNotice } from '@/components/PilotNotice'
 import { SiteNav } from '@/components/SiteNav'
-import { isSynthetic, loadResults } from '@/lib/results'
+import { isSynthetic, loadManifest, loadResults } from '@/lib/results'
 import './globals.css'
 
 // Decision W5: the pilot site is public but not indexed. robots.txt (public/) does not block crawling, so crawlers can read the noindex tag.
@@ -19,6 +19,7 @@ const HEADER_LINE = 'Independent model estimate, not an official statistic'
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const results = loadResults()
+  const manifest = loadManifest()
   return (
     <html lang="en-ZA">
       <body>
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               Release {results.model_version}. Figures describe 2022 and are not current
               population figures.
             </p>
+            <p>Last updated: {manifest.written}</p>
           </div>
         </footer>
       </body>

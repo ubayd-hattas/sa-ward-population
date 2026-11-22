@@ -81,6 +81,16 @@ describe('built pages', () => {
     expect(doi?.[1]).toContain('overflow-wrap:anywhere')
   })
 
+  it('shows the manifest "written" date in the footer of every page', () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(WEB, 'fixtures', 'pilot-synthetic', 'manifest.json'), 'utf-8'),
+    )
+    for (const page of pages) {
+      const footer = page.html.match(/<footer[\s\S]*?<\/footer>/)
+      expect(footer?.[0], page.name).toContain(`Last updated: ${manifest.written}`)
+    }
+  })
+
   it('has 2022 in every title', () => {
     for (const page of pages) {
       const title = page.html.match(/<title>([^<]*)<\/title>/)
