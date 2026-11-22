@@ -1,18 +1,18 @@
-# sa-ward-population
-
 Independent model estimate, not an official statistic.
+
+# sa-ward-population: 2022 ward population model estimates
 
 This project makes independent model estimates of 2022 population for South African wards (2020 boundaries) from open satellite-derived building data. It is not affiliated with Stats SA and does not replace any official figure.
 
-Status on 22 November 2026: a Western Cape pilot is live, the national run has not started, and nothing here is a finished accuracy result.
+Status on 22 November 2026: a Western Cape pilot is live, the national run has not started, and nothing here is a finished accuracy result. Last updated 22 November 2026. Update this README when T2.1b starts, the MDB replies, T4.5 merges, or any release is cut.
 
 ## The live pilot
 
 https://sa-ward-population.vercel.app
 
-The pilot site is quiet on purpose. Every page carries `noindex, nofollow`, there are no posts about it, and SA Data Hub does not link to it (decisions W5, W10). It has three pages: results, method and about. It is built only from the pilot's public `results.json`, which holds the pilot result tables.
+The pilot site is quiet on purpose. Every page carries `noindex, nofollow`, there are no posts about it, and SA Data Hub does not link to it (decisions W5, W10). It has three pages: results, method and about. The site build reads only `results.json` and `manifest.json` from the pilot release, which hold the pilot result tables.
 
-It deliberately has no map and no ward table. Drawing ward boundaries needs permission from the Municipal Demarcation Board (MDB), which publishes the boundary files with no licence, and a permission request is out. The ward table, with one estimate and interval per ward, stays private for now (decisions L2, O2).
+It deliberately has no map and no ward table. Drawing ward boundaries needs permission from the Municipal Demarcation Board (MDB), which publishes the boundary files with no licence, and a permission request is out (decision L2). The ward table, with one estimate and interval per ward, stays private for now (decision O2).
 
 Pilot sentence, as shown on the site: "Pilot: Western Cape only, 406 wards in 6 districts. These figures show the pipeline works. They are not the project's accuracy and will change when the other provinces are added."
 
@@ -29,7 +29,7 @@ Western Cape only: 406 wards in 6 districts. The model is a buildings-only Light
 
 Three things to read with the table:
 
-- The model's typical ward is closer, but on RMSE of log density B1 is lower (0.563 against 0.611). The model has more large misses on the log scale. The model also runs low overall: mean signed log error is -0.135.
+- The model's typical ward is closer to the Stats SA figure, but on RMSE of log density B1 is lower (0.563 against 0.611). The model has more large misses on the log scale. The model also runs low overall: mean signed log error is -0.135.
 - Holding out a whole district costs the model 9.3 points: 22.7% on random folds, 32.0% on district folds. Random folds flatter the method, so the district figure is the one to use.
 - The 90% intervals cover 82.5% of the 406 wards. The target was 88 to 92% (decision M11), so they miss it. Cape Town covers 46.6% (62 of 116 wards sit above their interval). The other districts run from 60.0% (15 wards) to 100.0%. The intervals are wide, with a median width of 278% of the estimate. They cover model error only, not uncertainty in the Stats SA figures.
 
@@ -73,6 +73,7 @@ uv run wardpop folds
 uv run wardpop ee check                         # needs Earth Engine sign-in
 uv run wardpop ee upload-wards                  # needs Earth Engine
 uv run wardpop ee extract --province WC         # needs Earth Engine
+uv run wardpop ee extract --province WC --year 2016   # needs Earth Engine, read by ee local-features
 uv run wardpop ee group --group <key> --province WC   # needs Earth Engine, one run per feature group
 uv run wardpop ee local-features --province WC
 uv run wardpop features --province WC
@@ -82,12 +83,12 @@ uv run wardpop train --model intervals
 uv run wardpop export --pilot
 ```
 
-`uv run wardpop all` runs every stage and skips unchanged ones. An example group key is `lights_2022`. The feature columns each group produces are listed in [docs/data-dictionary.md](docs/data-dictionary.md).
+`uv run wardpop all` is not built yet (task T4.5). Run the stages above in order. `train --model baselines` and `train --model gbm` rewrite their table in `docs/results.md` by default; pass `--no-write-results` to avoid that. An example group key is `lights_2022`. The feature columns each group produces are listed in [docs/data-dictionary.md](docs/data-dictionary.md).
 
 Files you place by hand, never committed:
 
-- The Stats SA ward-level estimate files go in `data/raw/` under their downloaded names, and are listed with SHA-256 in `data/raw-manifest.json`. The code never makes a request to statssa.gov.za.
-- The MDB ward boundary files for 2011, 2016 and 2020 also go in `data/raw/`.
+- The Stats SA files listed in `data/raw-manifest.json` (ward-level estimates 2022 and the Census 2011 SuperWEB exports) go in `data/raw/` under their downloaded names, with SHA-256 in the manifest. The code never makes a request to statssa.gov.za.
+- The MDB ward boundary shapefiles for 2011, 2016 and 2020 are listed in the same manifest and also go in `data/raw/`.
 
 Earth Engine needs a Google account with Earth Engine access, a Cloud project, and a browser sign-in. Setup and the monthly quota guard (110 logged hours of the 150 free) are in [docs/ee-setup.md](docs/ee-setup.md). Raw building polygons and rasters are never downloaded: Earth Engine reduces them to small per-ward tables.
 
@@ -108,7 +109,7 @@ The comparison figures are Stats SA's estimates, and for 119 wards they come fro
 ## Licence
 
 - Code: MIT, in `LICENSE`.
-- Columns this project computes (estimates, intervals, settlement type, model version): CC BY-NC 4.0.
+- Columns this project computes: CC BY-NC 4.0. `LICENSE-DATA.md` lists them.
 - Stats SA figures stay under Stats SA's terms: credit Stats SA as the source, say the analysis is your own processing, and get Stats SA's prior written permission before selling the data or a reprocessed version.
 - Inputs are credited as sources: Google Open Buildings (CC BY 4.0), ESA WorldCover (CC BY 4.0), VIIRS night lights, European Commission JRC GHSL and NASA SRTM.
 
