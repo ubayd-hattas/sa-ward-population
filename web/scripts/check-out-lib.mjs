@@ -82,7 +82,7 @@ export function checkOut(outDir) {
   const hasHeadersFile = files.some(
     (file) => path.relative(outDir, file).replaceAll('\\', '/') === HEADERS_FILE,
   )
-  if (!hasHeadersFile) errors.push(`${HEADERS_FILE} is missing from out/ (decision P9)`)
+  if (!hasHeadersFile) errors.push(`${HEADERS_FILE} is missing from out/ (decision P10)`)
   const sorted = dataFiles.sort()
   if (JSON.stringify(sorted) !== JSON.stringify(EXPECTED_DATA_FILES)) {
     errors.push(

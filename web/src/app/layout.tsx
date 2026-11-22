@@ -6,7 +6,7 @@ import { SiteNav } from '@/components/SiteNav'
 import { isSynthetic, loadManifest, loadResults } from '@/lib/results'
 import './globals.css'
 
-// Decision W5: the pilot site is public but not indexed. robots.txt (public/) does not block crawling, so crawlers can read the noindex tag. public/vercel.json (decision P9) adds the same rule as an X-Robots-Tag response header.
+// Decision W5: the pilot site is public but not indexed. robots.txt (public/) does not block crawling, so crawlers can read the noindex tag. public/vercel.json (decision P10) adds the same rule as an X-Robots-Tag response header.
 export const metadata: Metadata = {
   title: '2022 ward population model estimates, Western Cape pilot',
   description:

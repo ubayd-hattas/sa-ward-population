@@ -78,7 +78,7 @@ On the Hobby plan Vercel can roll back only to the immediately previous producti
 
 - Vercel's current Hobby plan terms and fair-use limits. Read them on Vercel's pricing and limits pages before you rely on the free tier, and note the date here.
 - Whether the first CLI deploy of a plain folder needs any prompts answered, as above.
-- The response headers from `out/vercel.json` (decision P9) are unverified until the next deploy. Whether Vercel applies `out/vercel.json` from a plain-folder deploy is unconfirmed. Until then the site relies on the meta tag.
+- The response headers from `out/vercel.json` (decision P10) are unverified until the next deploy. Whether Vercel applies `out/vercel.json` from a plain-folder deploy is unconfirmed. Until then the site relies on the meta tag.
 - Hobby plan rules about public sites that show modelled figures. Not looked at.
 
 ## Your yes
@@ -93,6 +93,6 @@ Run with curl against `https://sa-ward-population.vercel.app`:
 - `/data/ward_estimates.json` and `/private/ward_estimates.json` answer 404.
 - The page carries `<meta name="robots" content="noindex, nofollow"/>`. `robots.txt` is `User-agent: *` / `Allow: /`.
 - The unique deployment URL answers 302 (Vercel Authentication).
-- No `X-Robots-Tag` header at that time, as expected. `out/vercel.json` (P9) was added afterwards and has not been seen live.
+- No `X-Robots-Tag` header at that time, as expected. `out/vercel.json` (P10) was added afterwards and has not been seen live.
 
 Not done: a look at the live pages at phone and desktop width.
