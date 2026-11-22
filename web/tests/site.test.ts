@@ -104,6 +104,22 @@ describe('built pages', () => {
   })
 })
 
+describe('response headers file (W5)', () => {
+  it('copies vercel.json into out/ with the three header rules for all paths', () => {
+    const config = JSON.parse(fs.readFileSync(path.join(OUT, 'vercel.json'), 'utf-8'))
+    expect(config.headers).toHaveLength(1)
+    expect(config.headers[0].source).toBe('/(.*)')
+    const headers = Object.fromEntries(
+      config.headers[0].headers.map((h: { key: string; value: string }) => [h.key, h.value]),
+    )
+    expect(headers).toEqual({
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    })
+  })
+})
+
 describe('results page, from the synthetic fixture', () => {
   const results = () => pages.find((p) => p.name === 'index.html')?.html ?? ''
 

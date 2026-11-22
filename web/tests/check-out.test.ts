@@ -78,6 +78,26 @@ describe('checkOut', () => {
     expect(checkOut(out).join('\n')).toContain(`${name}: file type is not allowed`)
   })
 
+  it('allows exactly one headers-only vercel.json at the root', () => {
+    put('vercel.json', '{"headers": []}')
+    expect(checkOut(out)).toEqual([])
+  })
+
+  it('refuses a vercel.json that is not at the root', () => {
+    put('about/vercel.json', '{"headers": []}')
+    expect(checkOut(out).join('\n')).toContain('only out/vercel.json is allowed')
+  })
+
+  it('refuses a vercel.json with rewrites or redirects', () => {
+    put('vercel.json', '{"headers": [], "rewrites": []}')
+    expect(checkOut(out).join('\n')).toContain('keys other than headers: rewrites')
+  })
+
+  it('refuses any other JSON file outside out/data', () => {
+    put('extra.json', '{}')
+    expect(checkOut(out).join('\n')).toContain('extra.json: no JSON file is allowed')
+  })
+
   it('still allows inline SVG inside a page', () => {
     put('about/index.html', '<svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>')
     expect(checkOut(out)).toEqual([])
