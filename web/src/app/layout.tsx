@@ -6,7 +6,7 @@ import { SiteNav } from '@/components/SiteNav'
 import { isSynthetic, loadManifest, loadResults } from '@/lib/results'
 import './globals.css'
 
-// Decision W5: the pilot site is public but not indexed. robots.txt (public/) does not block crawling, so crawlers can read the noindex tag.
+// Decision W5: the pilot site is public but not indexed. robots.txt (public/) does not block crawling, so crawlers can read the noindex tag. public/vercel.json (decision P9) adds the same rule as an X-Robots-Tag response header.
 export const metadata: Metadata = {
   title: '2022 ward population model estimates, Western Cape pilot',
   description:
@@ -64,7 +64,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               Release {results.model_version}. Figures describe 2022 and are not current
               population figures.
             </p>
-            <p>Last updated: {manifest.written}</p>
+            <p>Release written: {manifest.written}</p>
           </div>
         </footer>
       </body>

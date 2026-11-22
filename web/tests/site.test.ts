@@ -87,7 +87,7 @@ describe('built pages', () => {
     )
     for (const page of pages) {
       const footer = page.html.match(/<footer[\s\S]*?<\/footer>/)
-      expect(footer?.[0], page.name).toContain(`Last updated: ${manifest.written}`)
+      expect(footer?.[0], page.name).toContain(`Release written: ${manifest.written}`)
     }
   })
 
