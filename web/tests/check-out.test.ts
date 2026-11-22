@@ -7,6 +7,10 @@ import { checkOut } from '../scripts/check-out-lib.mjs'
 
 let out: string
 
+const GOOD_HEADERS = JSON.stringify({
+  headers: [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }],
+})
+
 function put(relative: string, text: string): void {
   const file = path.join(out, relative)
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -18,6 +22,7 @@ beforeEach(() => {
   put('index.html', '<html><title>2022</title></html>')
   put('data/results.json', '{"wards": 406}')
   put('data/manifest.json', '{"files": {}}')
+  put('vercel.json', GOOD_HEADERS)
 })
 
 afterEach(() => {
@@ -81,6 +86,25 @@ describe('checkOut', () => {
   it('allows exactly one headers-only vercel.json at the root', () => {
     put('vercel.json', '{"headers": []}')
     expect(checkOut(out)).toEqual([])
+  })
+
+  it('requires out/vercel.json to exist', () => {
+    fs.rmSync(path.join(out, 'vercel.json'))
+    expect(checkOut(out).join('\n')).toContain('vercel.json is missing from out/')
+  })
+
+  it.each([
+    ['null', 'null'],
+    ['an array', '[]'],
+    ['headers as text', '{"headers":"oops"}'],
+    ['a rule that is not an object', '{"headers":["x"]}'],
+    ['a rule with no source', '{"headers":[{"headers":[{"key":"a","value":"b"}]}]}'],
+    ['a rule with extra keys', '{"headers":[{"source":"/","headers":[],"destination":"/x"}]}'],
+    ['a non-string value', '{"headers":[{"source":"/","headers":[{"key":"a","value":1}]}]}'],
+    ['a pair with no key', '{"headers":[{"source":"/","headers":[{"value":"b"}]}]}'],
+  ])('refuses a vercel.json with %s', (_name, body) => {
+    put('vercel.json', body)
+    expect(checkOut(out).join('\n')).toMatch(/vercel\.json: (top level|headers)/)
   })
 
   it('refuses a vercel.json that is not at the root', () => {

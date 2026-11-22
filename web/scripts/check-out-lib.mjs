@@ -23,6 +23,8 @@ function walk(dir) {
   })
 }
 
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 function checkHeadersFile(file) {
   let parsed
   try {
@@ -30,9 +32,24 @@ function checkHeadersFile(file) {
   } catch {
     return [`${HEADERS_FILE}: is not valid JSON`]
   }
-  const keys = parsed && typeof parsed === 'object' ? Object.keys(parsed) : []
-  const extra = keys.filter((key) => !HEADERS_FILE_KEYS.includes(key))
-  return extra.length > 0 ? [`${HEADERS_FILE}: has keys other than headers: ${extra.join(', ')}`] : []
+  if (!isObject(parsed)) return [`${HEADERS_FILE}: top level is not an object`]
+  const extra = Object.keys(parsed).filter((key) => !HEADERS_FILE_KEYS.includes(key))
+  if (extra.length > 0) return [`${HEADERS_FILE}: has keys other than headers: ${extra.join(', ')}`]
+  const rules = parsed.headers
+  if (!Array.isArray(rules)) return [`${HEADERS_FILE}: headers is not a list`]
+  const errors = []
+  for (const [i, rule] of rules.entries()) {
+    const valid =
+      isObject(rule) &&
+      Object.keys(rule).every((key) => key === 'source' || key === 'headers') &&
+      typeof rule.source === 'string' &&
+      Array.isArray(rule.headers) &&
+      rule.headers.every(
+        (pair) => isObject(pair) && typeof pair.key === 'string' && typeof pair.value === 'string',
+      )
+    if (!valid) errors.push(`${HEADERS_FILE}: headers[${i}] is not {source, headers: [{key, value}]}`)
+  }
+  return errors
 }
 
 /** One line per fault found under `outDir`. An empty list means the folder is clean. */
@@ -62,6 +79,10 @@ export function checkOut(outDir) {
       if (/ward_estimates/i.test(text)) errors.push(`${relative}: mentions ward_estimates`)
     }
   }
+  const hasHeadersFile = files.some(
+    (file) => path.relative(outDir, file).replaceAll('\\', '/') === HEADERS_FILE,
+  )
+  if (!hasHeadersFile) errors.push(`${HEADERS_FILE} is missing from out/ (decision P9)`)
   const sorted = dataFiles.sort()
   if (JSON.stringify(sorted) !== JSON.stringify(EXPECTED_DATA_FILES)) {
     errors.push(
