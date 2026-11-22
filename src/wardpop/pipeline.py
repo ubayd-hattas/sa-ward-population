@@ -122,15 +122,17 @@ def inputs_hash(stage: Stage) -> str:
     return _combine({_show(p): hash_path(p) for p in stage.inputs})
 
 
-def code_hash(stage: Stage) -> str:
-    """Hash of the source files a stage depends on. A folder counts every `.py` file in it."""
-    parts: dict[str, str] = {}
+def code_files(stage: Stage) -> list[Path]:
+    """The files a stage's code hash covers. A folder counts every `.py` file under it."""
+    files: list[Path] = []
     for path in stage.code:
-        files = _tree_files(path, ".py") if path.is_dir() else [path]
-        for file in files:
-            if file.is_file():
-                parts[_show(file)] = _file_sha256(file)
-    return _combine(parts)
+        files += _tree_files(path, ".py") if path.is_dir() else [path]
+    return [f for f in files if f.is_file()]
+
+
+def code_hash(stage: Stage) -> str:
+    """Hash of the source files a stage depends on."""
+    return _combine({_show(f): _file_sha256(f) for f in code_files(stage)})
 
 
 def params_hash(stage: Stage) -> str:
@@ -139,6 +141,10 @@ def params_hash(stage: Stage) -> str:
 
 def outputs_hash(stage: Stage) -> dict[str, str | None]:
     return {_show(p): hash_path(p) for p in stage.outputs}
+
+
+def _ascii(text: str) -> str:
+    return text.encode("ascii", "replace").decode("ascii")
 
 
 def _missing(paths: tuple[Path, ...]) -> list[Path]:
@@ -265,7 +271,9 @@ def run_pipeline(
     options: Options,
     echo: Echo,
 ) -> int:
-    """Run the selected stages. Returns 0 on success, 1 if a stage failed, 2 if one is blocked.
+    """Run the selected stages.
+
+    Returns 0 on success, 1 if a stage failed or a file could not be read, 2 if one is blocked.
 
     A blocked stage (missing inputs, or Earth Engine files that must be made by hand) stops a
     real run before anything after it starts. A dry run lists every stage and writes nothing.
@@ -281,9 +289,13 @@ def run_pipeline(
     blocked = False
 
     for stage in selected:
-        decision = decide(
-            stage, manifest.get(stage.name), upstream_ran, options.force, frozenset(pending)
-        )
+        try:
+            decision = decide(
+                stage, manifest.get(stage.name), upstream_ran, options.force, frozenset(pending)
+            )
+        except OSError as err:
+            echo(f"all: could not read a file for stage {stage.name}: {_ascii(str(err))}", err=True)
+            return 1
         verb = {"run": "RUN", "skip": "skip", "cached": "ok", "blocked": "BLOCKED"}[decision.action]
         prefix = "would run" if options.dry_run and decision.action == "run" else verb
         echo(f"{stage.name:<16} {prefix:<9} {decision.reason}")
@@ -317,11 +329,15 @@ def run_pipeline(
                 raise StageError(f"did not write {', '.join(_show(p) for p in unwritten)}")
         except Exception as err:
             save_manifest(manifest_file, manifest)
-            text = str(err).encode("ascii", "replace").decode("ascii")
+            text = _ascii(str(err))
             echo(f"all: stage {stage.name} failed: {text or type(err).__name__}", err=True)
             return 1
-        manifest[stage.name] = record_for(stage)
-        save_manifest(manifest_file, manifest)
+        try:
+            manifest[stage.name] = record_for(stage)
+            save_manifest(manifest_file, manifest)
+        except OSError as err:
+            echo(f"all: could not record stage {stage.name}: {_ascii(str(err))}", err=True)
+            return 1
         upstream_ran = True
 
     if blocked:
@@ -360,7 +376,6 @@ def default_stages() -> list[Stage]:
     """The pilot pipeline, with paths read from `config` now (so tests can point elsewhere)."""
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
-    from wardpop.crosswalk import stage as cw
     from wardpop.export import pilot
     from wardpop.features.build import FEATURES_FILE, sources
     from wardpop.models.baselines import POPULATION_FILE
@@ -368,7 +383,9 @@ def default_stages() -> list[Stage]:
     from wardpop.wards import ward_table_path
 
     src = Path(__file__).resolve().parent
-    shared = (src / "config.py", src / "schemas.py", src / "wards.py", src / "pipeline.py")
+    # Every stage depends on the whole package and the locked environment: a change to any
+    # source file, to `pyproject.toml` or to `uv.lock` reruns everything.
+    shared = (src, src.parents[1] / "pyproject.toml", src.parents[1] / "uv.lock")
     interim, processed = config.INTERIM_DIR, config.PROCESSED_DIR
     predictions = processed / "predictions"
     population = interim / POPULATION_FILE
@@ -394,17 +411,6 @@ def default_stages() -> list[Stage]:
             ee_hints[path] = command
             ee_paths.append(path)
     features_inputs = tuple(ee_paths)
-    counts = interim / cw.COUNTS
-    ee_hints[counts] = "uv run wardpop crosswalk count"
-    ee_paths.append(counts)
-
-    crosswalk_outputs = (
-        interim / cw.ATOMS,
-        interim / cw.MISLABELLED,
-        *(cw.unchanged_path(interim, old, new) for old, new in cw.PAIRS),
-        *(cw.weights_path(interim, old, new) for old, new in cw.PAIRS),
-        interim / "crosswalk-test-report.txt",
-    )
 
     def baselines_files(scheme: str) -> tuple[Path, Path]:
         return (
@@ -421,10 +427,6 @@ def default_stages() -> list[Stage]:
                 cli.train(model=model, scheme=scheme, write_results=True, track=True)
 
         return _call(run)
-
-    def crosswalk_run() -> None:
-        cli.crosswalk_cut()
-        cli.crosswalk_build()
 
     def intervals_run() -> None:
         cli.train(model="intervals", scheme="pilot_wc", write_results=True, track=True)
@@ -444,7 +446,7 @@ def default_stages() -> list[Stage]:
             _call(cli.ingest),
             inputs=(config.RAW_MANIFEST, config.RAW_DIR),
             outputs=ingest_tables,
-            code=(src / "ingest", *shared),
+            code=shared,
             hints={config.RAW_DIR: "place the Stats SA files by hand (docs/data-sources.md)"},
         ),
         Stage(
@@ -455,26 +457,13 @@ def default_stages() -> list[Stage]:
             hints=ee_hints,
         ),
         Stage(
-            "crosswalk",
-            cli.STAGES["crosswalk"],
-            _call(crosswalk_run),
-            inputs=(*ingest_tables, counts),
-            outputs=crosswalk_outputs,
-            code=(src / "crosswalk", *shared),
-        ),
-        Stage(
             "features",
             cli.STAGES["features"],
             _call(lambda: cli.features(province=PILOT_PROVINCE, dictionary=False)),
             inputs=(wards_2020, *features_inputs),
             outputs=(features,),
             sidecars=(features.with_suffix(".meta.json"),),
-            code=(
-                src / "features",
-                src / "ee" / "feature_groups.py",
-                src / "ee" / "groups.py",
-                *shared,
-            ),
+            code=shared,
             params={"province": PILOT_PROVINCE},
         ),
         Stage(
@@ -483,7 +472,7 @@ def default_stages() -> list[Stage]:
             _call(lambda: cli.folds(force=False)),
             inputs=(wards_2020,),
             outputs=(folds,),
-            code=(src / "validation" / "folds.py", *shared),
+            code=shared,
             params={"seed": config.FOLD_SEED},
         ),
         Stage(
@@ -493,7 +482,7 @@ def default_stages() -> list[Stage]:
             inputs=model_inputs,
             outputs=tuple(baselines_files(s)[0] for s in PILOT_SCHEMES),
             sidecars=tuple(baselines_files(s)[1] for s in PILOT_SCHEMES),
-            code=(src / "models" / "baselines.py", src / "validation", *shared),
+            code=shared,
             params={"schemes": PILOT_SCHEMES},
         ),
         Stage(
@@ -503,7 +492,7 @@ def default_stages() -> list[Stage]:
             inputs=(*model_inputs, *(baselines_files(s)[0] for s in PILOT_SCHEMES)),
             outputs=tuple(gbm_files(s)[0] for s in PILOT_SCHEMES),
             sidecars=tuple(gbm_files(s)[1] for s in PILOT_SCHEMES),
-            code=(src / "models", src / "validation", src / "ee" / "feature_groups.py", *shared),
+            code=shared,
             params={
                 "schemes": PILOT_SCHEMES,
                 "rounds": config.PILOT_LGBM_ROUNDS,
@@ -517,7 +506,7 @@ def default_stages() -> list[Stage]:
             inputs=(*model_inputs, gbm_files("pilot_wc")[0]),
             outputs=intervals_files,
             sidecars=(intervals_files[0].with_suffix(".meta.json"),),
-            code=(src / "models", src / "validation", *shared),
+            code=shared,
             params={"scheme": "pilot_wc", "lgbm": dict(config.PILOT_LGBM_PARAMS)},
         ),
         Stage(
@@ -535,7 +524,7 @@ def default_stages() -> list[Stage]:
                 intervals_files[0].with_suffix(".meta.json"),
             ),
             outputs=release_files,
-            code=(src / "export", *shared),
+            code=shared,
             params={"release": pilot.release_name()},
         ),
     ]

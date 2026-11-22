@@ -332,7 +332,6 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
     assert names == [
         "ingest",
         "ee",
-        "crosswalk",
         "features",
         "folds",
         "train-baselines",
@@ -376,7 +375,7 @@ def test_all_dry_run_on_an_empty_data_folder_explains_what_is_missing(sandbox: P
     assert "ingest" in result.output
     assert "place the Stats SA files by hand" in result.output
     assert "uv run wardpop ee extract --province WC --year 2022" in result.output
-    assert "uv run wardpop crosswalk count" in result.output
+    assert "crosswalk" not in result.output
     assert not (sandbox / "data" / "processed").exists()
 
 
@@ -406,3 +405,90 @@ def test_real_features_stage_runs_then_skips(
     rerun = runner.invoke(app, ["all", "--only", "features"])
     assert "output missing" in rerun.output
     assert features.is_file()
+
+
+def test_every_real_stage_hashes_the_whole_package_and_the_lock_files() -> None:
+    from wardpop.pipeline import code_files, default_stages
+
+    src = Path(config.__file__).resolve().parent
+    needed = {
+        src / "cli.py",
+        src / "ee" / "feature_groups.py",
+        src / "models" / "baselines.py",
+        src / "export" / "pilot.py",
+        src.parents[1] / "uv.lock",
+        src.parents[1] / "pyproject.toml",
+    }
+    for stage in default_stages():
+        if stage.run is None:
+            continue
+        assert needed <= set(code_files(stage)), stage.name
+
+
+class Package:
+    """A stand-in source tree: package files, a lock file, and three stages that hash all of it."""
+
+    def __init__(self, root: Path) -> None:
+        self.package = root / "pkg"
+        (self.package / "ee").mkdir(parents=True)
+        self.cli = self.package / "cli.py"
+        self.feature = self.package / "ee" / "feature_groups.py"
+        self.lock = root / "uv.lock"
+        self.cli.write_text("a = 1", encoding="utf-8")
+        self.feature.write_text("MODEL_FEATURES = ['x']", encoding="utf-8")
+        self.lock.write_text("lock 1", encoding="utf-8")
+        self.runs: list[str] = []
+        self.root = root
+        self.manifest = root / "manifest.json"
+        source = root / "in.txt"
+        source.write_text("x", encoding="utf-8")
+        self.stages = [self.stage(n, source) for n in ("features", "train-gbm", "export")]
+
+    def stage(self, name: str, source: Path) -> Stage:
+        out = self.root / f"{name}.txt"
+
+        def run() -> None:
+            self.runs.append(name)
+            out.write_text(name, encoding="utf-8")
+
+        return Stage(
+            name,
+            "fake",
+            run,
+            inputs=(source,),
+            outputs=(out,),
+            code=(self.package, self.lock),
+        )
+
+    def go(self) -> None:
+        self.runs.clear()
+        run_pipeline(self.stages, self.manifest, Options(), lambda *a, **k: None)
+
+
+@pytest.mark.parametrize("edit", ["cli", "feature", "lock"])
+def test_editing_cli_a_feature_module_or_the_lock_reruns_the_stages(
+    tmp_path: Path, edit: str
+) -> None:
+    package = Package(tmp_path)
+    package.go()
+    package.go()
+    assert package.runs == []
+    target = {"cli": package.cli, "feature": package.feature, "lock": package.lock}[edit]
+    target.write_text("changed", encoding="utf-8")
+    package.go()
+    assert package.runs == ["features", "train-gbm", "export"]
+
+
+def test_a_file_that_cannot_be_read_exits_with_a_message_not_a_traceback(
+    chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chain.go()
+    chain.runs.clear()
+
+    def locked(path: Path) -> str:
+        raise PermissionError(13, "file is locked", str(path))
+
+    monkeypatch.setattr("wardpop.pipeline._file_sha256", locked)
+    assert chain.go() == 1
+    assert "could not read a file for stage a" in chain.errors[0]
+    assert chain.runs == []
