@@ -17,12 +17,12 @@ appended at the end of that file, so these lines do not move.
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import polars as pl
 
-from wardpop.ee import buildings
+from wardpop.ee import budget, buildings
 from wardpop.ee.budget import GUARD_HOURS, month_eecu_hours
 from wardpop.ee.feature_groups import GROUPS
 from wardpop.wards import read_wards, ward_table_path
@@ -265,12 +265,20 @@ def format_plan(
     log_found: bool,
     wards_found: bool,
     guard_hours: float = GUARD_HOURS,
+    reading: date | None = None,
 ) -> list[str]:
     """The plan as plain ASCII lines (Windows consoles cannot print every character)."""
     lines = [
         f"National extraction plan (T2.1b) for {month}. Read-only: no Earth Engine call.",
         f"Guard: {guard_hours:.0f} logged EECU-hours a month (decision C2).",
     ]
+    if reading is None:
+        lines.append(
+            f"T0.9 meter reading for {month}: NOT recorded in docs/ee-setup.md. Every extract "
+            "and group task is refused until it is (decision C8)."
+        )
+    else:
+        lines.append(f"T0.9 meter reading for {month}: recorded, read on {reading:%d %b %Y}.")
     if log_found:
         lines.append(f"Logged so far in {month}: {used_hours:.2f} h (EECU log).")
     else:
@@ -344,4 +352,16 @@ def plan_lines(interim_dir: Path, ee_dir: Path, month: datetime) -> list[str]:
     wards_path = ward_table_path(2020, interim_dir)
     wards = read_wards(2020, interim_dir) if wards_path.is_file() else None
     items = build_plan(ee_dir, used, wards)
-    return format_plan(items, used, month.strftime("%Y-%m"), log.is_file(), wards is not None)
+    this_month = [
+        d
+        for d in budget.reading_dates(budget.EE_SETUP_DOC)
+        if (d.year, d.month) == (month.year, month.month)
+    ]
+    return format_plan(
+        items,
+        used,
+        month.strftime("%Y-%m"),
+        log.is_file(),
+        wards is not None,
+        reading=max(this_month) if this_month else None,
+    )

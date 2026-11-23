@@ -5,6 +5,8 @@ COMPLETED with an EECU figure, and only then does its output asset appear, as in
 """
 
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -13,6 +15,7 @@ import pytest
 import shapely
 from shapely.geometry import box
 
+from wardpop.ee import budget
 from wardpop.ee.buildings import Batch
 from wardpop.ee.tasks import TaskStatus
 from wardpop.ee.upload import WardAssetSummary
@@ -157,6 +160,39 @@ class FakeEe:
 
     def read_table(self, relative: str) -> list[dict[str, object]]:
         return [dict(r) for r in self.assets[relative]]
+
+
+def readings_doc(path: Path, *read_on: date) -> Path:
+    """A minimal ee-setup.md whose T0.9 table holds a reading on each date given."""
+    rows = [f"| {d:%B %Y} | 1.00 | 2.00 (7,200 of 540,000) | {d.day} {d:%b %Y} |" for d in read_on]
+    lines = [
+        "Monthly readings (task T0.9, Ubayd, on the first of each month):",
+        "",
+        "| Month | Log, batch (h) | Google's count, all use (h) | Read on |",
+        "|---|---|---|---|",
+        *rows,
+        "",
+        "Text after the table.",
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+@pytest.fixture(autouse=True)
+def meter_read_this_month(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """Point the C8 reading check at a doc read today, so tests do not depend on the real doc.
+
+    Tests of the check itself pass their own `readings_doc`.
+    """
+    doc = readings_doc(
+        tmp_path_factory.mktemp("doc") / "ee-setup.md",
+        datetime.now(UTC).date(),
+        date(2026, 11, 16),
+    )
+    monkeypatch.setattr(budget, "EE_SETUP_DOC", doc)
+    return doc
 
 
 @pytest.fixture

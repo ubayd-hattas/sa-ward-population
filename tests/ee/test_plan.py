@@ -1,6 +1,7 @@
 """The national plan (T2.1b prep) reads local files only and never touches Earth Engine."""
 
 import json
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -203,3 +204,11 @@ def test_cli_plan_runs_with_no_data_and_never_signs_in(
 def test_cli_plan_rejects_a_bad_month() -> None:
     result = CliRunner().invoke(app, ["ee", "plan-national", "--month", "December"])
     assert result.exit_code == 2
+
+
+def test_plan_says_whether_this_months_meter_reading_is_recorded(tmp_path: Path) -> None:
+    items = build_plan(tmp_path, 0.0, None)
+    unread = "\n".join(format_plan(items, 0.0, "2026-12", False, False))
+    assert "T0.9 meter reading for 2026-12: NOT recorded" in unread
+    read = format_plan(items, 0.0, "2026-12", False, False, reading=date(2026, 12, 1))
+    assert "T0.9 meter reading for 2026-12: recorded, read on 01 Dec 2026." in read
