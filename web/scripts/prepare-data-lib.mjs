@@ -11,7 +11,17 @@ export const PUBLIC_FILES = ['results.json', 'manifest.json']
 export const DEFAULT_RELEASE_DIR = '../data/release/pilot-0.2.0'
 // Compared after normaliseKey. `wards` is also a count in results.json (wards scored), so it is
 // only refused as a list.
-const FORBIDDEN_KEYS = new Set(['wardcode', 'wardid', 'geometry', 'coordinates'])
+// Municipality keys are refused too: the pilot names no municipality (decision W11).
+const FORBIDDEN_KEYS = new Set([
+  'wardcode',
+  'wardid',
+  'geometry',
+  'coordinates',
+  'municode',
+  'muniname',
+  'municipalitycode',
+  'municipalityname',
+])
 
 export class PrepareDataError extends Error {
   constructor(message) {
@@ -43,10 +53,13 @@ function normaliseKey(key) {
 
 const EIGHT_DIGITS = /\b\d{8}\b/
 const WKT_GEOMETRY = /^\s*(multi)?polygon\b/i
+// A Western Cape local municipality code, such as WC011.
+const WC_MUNICIPALITY = /\bWC0\d\d\b/
 
 /** Why a key or string value must not reach the public site, or null when it is fine. */
 function whyForbidden(key, item) {
-  if (FORBIDDEN_KEYS.has(normaliseKey(key))) return 'is a ward or geometry key'
+  if (FORBIDDEN_KEYS.has(normaliseKey(key))) return 'is a ward, municipality or geometry key'
+  if (WC_MUNICIPALITY.test(key)) return 'looks like a municipality code'
   if (normaliseKey(key) === 'wards' && Array.isArray(item)) return 'is a list of wards'
   if (EIGHT_DIGITS.test(key)) return 'looks like a ward code'
   return null
@@ -56,6 +69,7 @@ function whyForbiddenValue(item) {
   if (typeof item !== 'string') return null
   if (EIGHT_DIGITS.test(item)) return 'holds something that looks like a ward code'
   if (WKT_GEOMETRY.test(item)) return 'holds a WKT polygon'
+  if (WC_MUNICIPALITY.test(item)) return 'holds something that looks like a municipality code'
   return null
 }
 

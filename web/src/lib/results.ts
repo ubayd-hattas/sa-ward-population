@@ -33,10 +33,9 @@ export interface CoverageRow {
   median_width_pct: number
 }
 
-/** Counts only: no municipality is named in results.json (decision W11). */
+/** Overall counts for the whole province only: no district or municipality (decision W11). */
 export interface MunicipalSummary {
   municipalities: number
-  districts: number
   inside: number
   below: number
   above: number
@@ -44,16 +43,6 @@ export interface MunicipalSummary {
   median_width_pct: number
   median_abs_municipal_error: number
   interval_level: number
-}
-
-export interface MunicipalDistrictRow {
-  district_code: string
-  fold: number
-  municipalities: number
-  calibration_municipalities: number
-  inside: number
-  below: number
-  above: number
 }
 
 export interface Results {
@@ -71,7 +60,6 @@ export interface Results {
   interval_level: number
   coverage_target: [number, number]
   municipal_summary: MunicipalSummary
-  municipal_coverage_by_district: MunicipalDistrictRow[]
 }
 
 export interface Manifest {
@@ -142,12 +130,8 @@ const METHOD_NUMBERS = [
   'median_abs_municipal_error',
 ]
 
-/** Districts with fewer municipalities are counted in the overall figure only. */
-export const MIN_LISTED_MUNICIPALITIES = 3
-
 const MUNICIPAL_NUMBERS = [
   'municipalities',
-  'districts',
   'inside',
   'below',
   'above',
@@ -189,17 +173,15 @@ export function parseResults(raw: unknown): Results {
       throw new DataError(`results.json municipal_summary.${field} is not a number.`)
     }
   }
-  const municipalRows = requireRows<MunicipalDistrictRow>(
-    raw,
-    'municipal_coverage_by_district',
-    ['fold', 'municipalities', 'calibration_municipalities', 'inside', 'below', 'above'],
-  )
-  // A row for one or two municipalities would describe named places (decision W11).
-  const small = municipalRows.find((row) => row.municipalities < MIN_LISTED_MUNICIPALITIES)
-  if (small) {
+  // Overall counts only (decision W11): any other key could carry a district or a place.
+  const extra = Object.keys(municipal).filter((key) => !MUNICIPAL_NUMBERS.includes(key))
+  if (extra.length > 0) {
+    throw new DataError(`results.json municipal_summary has unexpected keys: ${extra.join(', ')}.`)
+  }
+  const perPlace = Object.keys(raw).filter((key) => key.startsWith('municipal_') && key !== 'municipal_summary')
+  if (perPlace.length > 0) {
     throw new DataError(
-      `results.json lists district ${small.district_code} with fewer than ` +
-        `${MIN_LISTED_MUNICIPALITIES} municipalities.`,
+      `results.json has ${perPlace.join(', ')}: only whole-province municipal counts are published.`,
     )
   }
   const coverage = requireRows<CoverageRow>(raw, 'coverage_by_district', [
@@ -227,7 +209,6 @@ export function parseResults(raw: unknown): Results {
     interval_level: raw.interval_level,
     coverage_target: [targetLow, targetHigh],
     municipal_summary: municipal as unknown as MunicipalSummary,
-    municipal_coverage_by_district: municipalRows,
   }
 }
 

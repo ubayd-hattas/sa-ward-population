@@ -613,7 +613,6 @@ def test_municipal_summary_is_counts_only(tmp_path: Path, inputs: tuple[Path, Pa
     results = _load(_write(tmp_path, inputs), "results.json")
     assert results["municipal_summary"] == {
         "municipalities": 6,
-        "districts": 3,
         "inside": 4,
         "below": 1,
         "above": 1,
@@ -622,31 +621,60 @@ def test_municipal_summary_is_counts_only(tmp_path: Path, inputs: tuple[Path, Pa
         "median_abs_municipal_error": 0.15,
         "interval_level": 0.9,
     }
-    rows = results["municipal_coverage_by_district"]
-    assert set(rows[0]) == set(pilot.MUNICIPAL_DISTRICT_KEYS)
-    # No width, estimate or interval leaves the meta file.
-    assert "width_log" not in json.dumps(rows)
+    assert list(results["municipal_summary"]) == list(pilot.MUNICIPAL_SUMMARY_KEYS)
+    assert all(
+        isinstance(v, int | float) and not isinstance(v, bool)
+        for v in results["municipal_summary"].values()
+    )
 
 
-def test_a_district_of_one_or_two_municipalities_is_never_a_row(
+def test_only_overall_municipal_counts_are_published(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
-    out = _write(tmp_path, inputs)
-    results = _load(out, "results.json")
-    rows = results["municipal_coverage_by_district"]
-    assert [r["district_code"] for r in rows] == ["D2"]
-    assert all(r["municipalities"] >= pilot.MIN_LISTED_MUNICIPALITIES for r in rows)
-    # The overall figures still count D0 (1 municipality) and D1 (2).
-    summary = results["municipal_summary"]
-    assert summary["municipalities"] == 6 == 1 + 2 + 3
-    assert summary["below"] == 1  # D0's only municipality
-    # The schema refuses a small district row as well.
-    schema = _load(out, "schema.json")["files"]["results.json"]
-    small = json.loads(json.dumps(results))
-    small["municipal_coverage_by_district"].append(
-        {**rows[0], "district_code": "D0", "fold": 0, "municipalities": 1}
-    )
-    assert pilot.schema_errors(small, schema) != []
+    """The meta file holds per-district rows (D0 has 1 municipality); none is exported."""
+    results = _load(_write(tmp_path, inputs), "results.json")
+    municipal_keys = [k for k in results if "municipal" in k]
+    assert municipal_keys == ["municipal_summary"]
+    block = results["municipal_summary"]
+    assert not any(isinstance(v, list | dict | str) for v in block.values())  # no rows, no codes
+    assert "district_code" not in json.dumps(block)
+    assert "fold" not in block
+    assert "width_log" not in json.dumps(block)
+    assert "municipal_coverage_by_district" not in json.dumps(pilot.build_schema())
+
+
+def test_a_name_in_the_municipal_block_is_refused() -> None:
+    good = {
+        "municipalities": 25,
+        "inside": 22,
+        "below": 3,
+        "above": 0,
+        "coverage": 0.88,
+        "median_width_pct": 4.69,
+        "median_abs_municipal_error": 0.144,
+        "interval_level": 0.9,
+    }
+    assert pilot.municipal_summary_block(good) == good
+    with pytest.raises(pilot.ExportError, match="not a number"):
+        pilot.municipal_summary_block({**good, "inside": "City of Cape Town"})
+    with pytest.raises(pilot.ExportError, match="exactly"):
+        pilot.municipal_summary_block({**good, "district_code": "CPT"})
+    with pytest.raises(pilot.ExportError, match="exactly"):
+        pilot.municipal_summary_block({k: v for k, v in good.items() if k != "above"})
+    with pytest.raises(pilot.ExportError, match="add up"):
+        pilot.municipal_summary_block({**good, "inside": 21})
+
+
+def test_a_name_in_the_stored_overall_row_is_refused(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    meta = inputs[0] / "predictions" / "municipal_pilot_wc.meta.json"
+    document = json.loads(meta.read_text(encoding="utf-8"))
+    document["summary"][-1]["below"] = "Alpha"
+    _write_json(meta, document)
+    with pytest.raises(pilot.ExportError, match="not a number"):
+        _write(tmp_path, inputs)
+    assert not (tmp_path / "out").exists()
 
 
 def test_results_name_no_ward_or_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
@@ -654,17 +682,22 @@ def test_results_name_no_ward_or_municipality(tmp_path: Path, inputs: tuple[Path
 
     out = _write(tmp_path, inputs)
     text = (out / "results.json").read_text(encoding="utf-8")
+    results = json.loads(text)
     # No ward code: 8 digits standing alone (a long decimal fraction does not count).
     assert re.search(r"(?<![\d.])\d{8}(?![\d.])", text) is None
-    assert "WC0" not in text  # no Western Cape local municipality code
+    assert re.search(r"WC0\d\d", text) is None  # no Western Cape local municipality code
+    # District codes are allowed: they label the WARD coverage table (coverage_by_district).
+    # On the real data CPT is both a district code there and the metro's municipality code,
+    # so district codes are excluded from the municipality-code check on purpose.
+    districts = {r["district_code"] for r in results["coverage_by_district"]}
     municipalities = pl.read_parquet(inputs[1] / "municipal_population_2022.parquet")
     for code, name in municipalities.iter_rows():
-        assert f'"{code}"' not in text
+        if code not in districts:
+            assert f'"{code}"' not in text
         assert name not in text
-    for name in ("municipal_summary", "municipal_coverage_by_district"):
-        assert "pattern" not in json.dumps(
-            pilot.build_schema()["files"]["results.json"]["properties"][name]
-        )
+    assert "pattern" not in json.dumps(
+        pilot.build_schema()["files"]["results.json"]["properties"]["municipal_summary"]
+    )
 
 
 def test_schema_refuses_a_named_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
@@ -673,7 +706,10 @@ def test_schema_refuses_a_named_municipality(tmp_path: Path, inputs: tuple[Path,
     document = _load(out, "results.json")
     assert pilot.schema_errors(document, schema) == []
     named = json.loads(json.dumps(document))
-    named["municipal_coverage_by_district"][0]["municipality_name"] = "Alpha"
+    named["municipal_summary"]["municipality_name"] = "Alpha"
+    assert pilot.schema_errors(named, schema) != []
+    named = json.loads(json.dumps(document))
+    named["municipal_coverage_by_district"] = [{"district_code": "D2", "inside": 2}]
     assert pilot.schema_errors(named, schema) != []
     named = json.loads(json.dumps(document))
     named["municipal_summary"]["estimate"] = 1000

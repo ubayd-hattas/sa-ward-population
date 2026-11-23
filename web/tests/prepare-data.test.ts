@@ -105,6 +105,12 @@ describe('prepareData', () => {
     ['an 8-digit string value', { note: 'see 19100001 for detail' }],
     ['a WKT POLYGON string', { shape: 'POLYGON ((0 0, 1 1, 1 0, 0 0))' }],
     ['a WKT MULTIPOLYGON string', { shape: ' multipolygon (((0 0, 1 1, 1 0, 0 0)))' }],
+    ['a muni_code key', { row: { muni_code: 'CPT' } }],
+    ['a muni_name key', { row: { muni_name: 'x' } }],
+    ['a municipality_code key', { row: { municipality_code: 'CPT' } }],
+    ['a camelCase municipalityName key', { row: { municipalityName: 'x' } }],
+    ['a WC0xx municipality code value', { note: 'WC011' }],
+    ['a WC0xx municipality code key', { WC024: 1 }],
   ]
 
   it.each(refusedCases)('refuses a results file with %s', (_label, bad) => {

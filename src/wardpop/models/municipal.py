@@ -16,9 +16,10 @@ numbers T4.0 already stored, with no new model:
 
 The outer out-of-fold residuals are never used: the models behind them were trained on D.
 
-The per-municipality table stays in `data/processed`. Only a summary is published: how many
-Stats SA totals fall inside their interval, overall and per district, and the median width.
-No municipality is named, and no municipal estimate, interval or difference leaves the laptop.
+The per-municipality table and the per-district counts stay in `data/processed`. Only overall
+counts for the whole province are published: how many Stats SA totals fall inside their
+interval, below and above it, and the median width (decision W11). No municipality or district
+outcome, and no municipal estimate, interval or difference, leaves the laptop.
 """
 
 import datetime
@@ -31,7 +32,7 @@ from typing import Any
 import polars as pl
 
 from wardpop import config, schemas
-from wardpop.export.pilot import MIN_LISTED_MUNICIPALITIES, ExportError, round_interval
+from wardpop.export.pilot import ExportError, round_interval
 from wardpop.models.baselines import POPULATION_FILE, TARGET, _sha256
 from wardpop.models.conformal import LEVEL, SCHEME, conformal_quantile, log_scores
 
@@ -281,44 +282,29 @@ def median_abs_error(intervals: pl.DataFrame) -> float:
 
 
 def summary_markdown(summary: pl.DataFrame, median_error: float, level: float = LEVEL) -> str:
-    """The summary table and the sentences that must stand beside it (decision W11)."""
+    """The public summary (docs/results.md): overall counts for the whole province only.
+
+    The per-district rows stay in the meta file. With 1 to 7 municipalities per district, a
+    district row identifies places by subtraction or by a uniform outcome (decision W11).
+    """
     pct = f"{100 * level:.0f}%"
-    lines = [
-        f"| District | Fold | Municipalities | Calibration municipalities "
-        f"| Stats SA total inside the {pct} interval | Below the interval | Above the interval |",
-        "|---|---|---|---|---|---|---|",
-    ]
-    for r in summary.iter_rows(named=True):
-        if r["fold"] is not None and r["municipalities"] < MIN_LISTED_MUNICIPALITIES:
-            continue  # public copy (W9): counted in "All" only
-        fold = "" if r["fold"] is None else str(r["fold"])
-        calibration = (
-            "" if r["calibration_municipalities"] is None else str(r["calibration_municipalities"])
-        )
-        lines.append(
-            f"| {r['district_code']} | {fold} | {r['municipalities']} | {calibration} "
-            f"| {r['inside']} | {r['below']} | {r['above']} |"
-        )
     overall = summary.filter(pl.col("fold").is_null()).row(0, named=True)
-    districts = summary.filter(pl.col("fold").is_not_null()).height
     n = overall["municipalities"]
     return "\n".join(
         [
-            *lines,
+            f"| Municipalities | Stats SA total inside the {pct} interval | Below the interval "
+            "| Above the interval | Median width, % of the estimate | Median municipal error |",
+            "|---|---|---|---|---|---|",
+            f"| {n} | {overall['inside']} | {overall['below']} | {overall['above']} "
+            f"| {100 * overall['median_width_pct']:.0f}% | {100 * median_error:.1f}% |",
             "",
             f"Stats SA's municipal total falls inside the {pct} interval for {overall['inside']} "
             f"of {n} municipalities ({100 * overall['coverage']:.1f}%). This was measured in "
-            "held-out districts, not guaranteed, and has no target (decision M23). The median "
-            f"interval is {100 * overall['median_width_pct']:.0f}% of the estimate wide. The "
-            f"median municipal error of the estimates is {100 * median_error:.1f}%.",
+            "held-out districts, not guaranteed, and has no target (decision M23).",
             "",
-            f"With {n} municipalities in {districts} districts one municipality moves coverage "
-            f"by about {100 / n:.0f} points. Cape Town is one municipality and also its own "
-            "district, so its width comes only from the smaller municipalities elsewhere.",
-            "",
-            f"Districts with fewer than {MIN_LISTED_MUNICIPALITIES} municipalities are counted "
-            "in the overall figure but not listed on their own, because such a row would "
-            "describe one or two named places (decision W11).",
+            "Results are given for the whole province only. No district or municipality is "
+            f"listed (decision W11). With {n} municipalities, one municipality moves coverage by "
+            f"about {100 / n:.0f} points.",
             "",
             "The interval covers model error only. It does not cover uncertainty in Stats SA's "
             "figures or in the census itself. A difference between a model estimate and a Stats "

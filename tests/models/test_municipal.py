@@ -268,14 +268,18 @@ def test_summary_names_no_municipality() -> None:
     assert "muni_code" not in text
 
 
-def test_markdown_lists_no_district_of_fewer_than_three_municipalities() -> None:
+def test_markdown_gives_the_whole_province_only() -> None:
+    """Public copy (W9): overall counts only, no district row (decision W11)."""
     widths, _, table = _run(_build())
     summary = municipal.summary_table(table, widths)
     text = municipal.summary_markdown(summary, 0.144)
-    assert "| CPT |" not in text  # one municipality: counted in All only
-    assert "| DC1 |" in text
-    assert "| All |  | 26 |" in text  # All still counts Cape Town
-    assert "fewer than 3 municipalities are counted in the overall figure" in text
+    for district in ("CPT", "DC1", "DC2", "DC3", "DC4", "DC5", "All"):
+        assert f"| {district} |" not in text
+    assert "District" not in text
+    overall = summary.filter(pl.col("district_code") == "All").row(0, named=True)
+    assert f"| 26 | {overall['inside']} | {overall['below']} | {overall['above']} |" in text
+    assert "Results are given for the whole province only" in text
+    assert "Cape Town" not in text
 
 
 # Stored widths -----------------------------------------------------------------------------

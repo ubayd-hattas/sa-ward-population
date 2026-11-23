@@ -51,16 +51,18 @@ describe('parseResults', () => {
   it('reads the municipal summary', () => {
     const results = parseResults(fixture)
     expect(results.municipal_summary.municipalities).toBe(21)
-    expect(results.municipal_coverage_by_district.length).toBe(4)
   })
 
-  it('refuses a district row with fewer than 3 municipalities (W11)', () => {
-    for (const municipalities of [1, 2]) {
-      const bad = copy()
-      const rows = bad.municipal_coverage_by_district as Record<string, unknown>[]
-      rows.push({ ...rows[0], district_code: 'CPT', fold: 0, municipalities })
-      expect(() => parseResults(bad)).toThrow(/CPT with fewer than 3/)
-    }
+  it('refuses any per-district municipal list (W11: whole province only)', () => {
+    const bad = copy()
+    bad.municipal_coverage_by_district = [{ district_code: 'BB1', municipalities: 4, inside: 4 }]
+    expect(() => parseResults(bad)).toThrow(/municipal_coverage_by_district/)
+  })
+
+  it('refuses a code or name inside the municipal summary', () => {
+    const bad = copy()
+    bad.municipal_summary = { ...(bad.municipal_summary as object), district_code: 'CPT' }
+    expect(() => parseResults(bad)).toThrow(/unexpected keys: district_code/)
   })
 
   it('refuses a file with no municipal summary', () => {
@@ -74,13 +76,6 @@ describe('parseResults', () => {
     bad.municipal_summary = { ...(bad.municipal_summary as object), inside: '18' }
     expect(() => parseResults(bad)).toThrow(/municipal_summary\.inside/)
   })
-
-  it('refuses a file with no municipal district rows', () => {
-    const bad = copy()
-    delete bad.municipal_coverage_by_district
-    expect(() => parseResults(bad)).toThrow(/municipal_coverage_by_district/)
-  })
-
   it('refuses an empty pilot notice', () => {
     const bad = copy()
     bad.pilot_notice = ''

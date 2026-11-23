@@ -207,24 +207,23 @@ describe('results page, from the synthetic fixture', () => {
     expect(statement).toContain('The median interval is 350% of the estimate wide')
     for (const sentence of [
       'measured in held-out districts, not guaranteed. There is no target for it',
-      'With 21 municipalities in 6 districts these counts are rough',
+      'With 21 municipalities these counts are rough',
       'one municipality moves coverage by about 5 points',
-      'Cape Town is one municipality and also its own district, so its width comes only from the smaller municipalities elsewhere',
+      'Results are given for the whole province only. No district or municipality is listed.',
       'The interval covers model error only',
       'two methods disagree. It does not show which is closer',
     ]) {
       expect(html).toContain(sentence)
     }
-    expect(html).toContain('Municipal totals inside the 90% interval, by held-out district')
-    expect(html).toContain(
-      'Districts with fewer than 3 municipalities are counted in the overall figure but not listed on their own',
-    )
-    // The municipal table lists only districts of 3 or more: no Cape Town row, no BB5 (2).
-    const table = html.match(/Municipal totals inside[\s\S]*?<\/table>/)?.[0] ?? ''
-    expect(table).toContain('BB1')
-    expect(table).not.toContain('CPT')
-    expect(table).not.toContain('BB5')
-    expect(table).toContain('All municipalities')
+    expect(html).not.toContain('Districts with fewer than')
+    // One row for the whole province: no district or place label in the municipal table.
+    const table = html.match(/Municipal totals inside the 90% interval, whole Western Cape[\s\S]*?<\/table>/)?.[0] ?? ''
+    expect(table).not.toBe('')
+    expect(table.match(/<tr/g)?.length).toBe(2) // header row and one data row
+    for (const label of ['CPT', 'BB1', 'BB5', 'Cape Town', 'scope="row"']) {
+      expect(table).not.toContain(label)
+    }
+    expect(table).toMatch(/<td[^>]*>21<\/td>/)
     // No municipality code (WC0xx and the like), name or ward code reaches the page.
     expect(html).not.toMatch(/WC0\d\d/)
     expect(html).not.toMatch(/Local Municipality/)
