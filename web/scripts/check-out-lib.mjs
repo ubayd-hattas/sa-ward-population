@@ -6,7 +6,10 @@ import path from 'node:path'
 
 const TEXT_FILE = /\.(html|json|txt|js|css|map)$/
 // A JSON key, plain or escaped inside a script string (\"geometry\":).
-const FORBIDDEN_KEY = /\\?"(geometry|coordinates|ward_code|ward_id)\\?"\s*:/i
+const FORBIDDEN_KEY =
+  /\\?"(geometry|coordinates|ward_code|ward_id|muni_code|muni_name|municipality_code|municipality_name)\\?"\s*:/i
+// A Western Cape local municipality code, such as WC011 (decision W11).
+const WC_MUNICIPALITY = /\bWC0\d\d\b/
 // Geometry and table formats never belong in out/, wherever they sit. Charts are inline SVG
 // inside the HTML, so a standalone .svg file is refused too.
 const FORBIDDEN_FILE = /\.(geojson|pmtiles|fgb|csv|parquet|shp|gpkg|svg)$/i
@@ -77,6 +80,8 @@ export function checkOut(outDir) {
       const key = text.match(FORBIDDEN_KEY)
       if (key) errors.push(`${relative}: has a ${key[1]} key`)
       if (/ward_estimates/i.test(text)) errors.push(`${relative}: mentions ward_estimates`)
+      const code = text.match(WC_MUNICIPALITY)
+      if (code) errors.push(`${relative}: holds a municipality code (${code[0]})`)
     }
   }
   const hasHeadersFile = files.some(

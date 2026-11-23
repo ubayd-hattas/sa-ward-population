@@ -673,7 +673,10 @@ def folds(
 def train(
     model: Annotated[
         str,
-        typer.Option(help="`baselines`, `gbm` (pilot model) or `intervals` (pilot intervals)."),
+        typer.Option(
+            help="`baselines`, `gbm` (pilot model), `intervals` (pilot intervals) or "
+            "`municipal` (pilot municipal summary)."
+        ),
     ] = "baselines",
     scheme: Annotated[
         str, typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold.")
@@ -694,7 +697,8 @@ def train(
 
     if model not in ("baselines", "gbm", "intervals", "municipal"):
         typer.echo(
-            f"train: model {model!r} is not built yet. Use `baselines`, `gbm` or `intervals`.",
+            f"train: model {model!r} is not built yet. "
+            "Use `baselines`, `gbm`, `intervals` or `municipal`.",
             err=True,
         )
         raise typer.Exit(code=2)

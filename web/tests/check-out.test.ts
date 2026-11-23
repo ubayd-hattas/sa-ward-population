@@ -48,7 +48,21 @@ describe('checkOut', () => {
     expect(checkOut(out).join('\n')).toMatch(/private/)
   })
 
-  it.each(['geometry', 'coordinates', 'ward_code', 'ward_id'])('finds a %s key', (key) => {
+  it('finds a Western Cape municipality code anywhere in a text file (W11)', () => {
+    put('index.html', '<html><title>2022</title><td>WC011</td></html>')
+    expect(checkOut(out).join('\n')).toContain('municipality code (WC011)')
+  })
+
+  it.each([
+    'geometry',
+    'coordinates',
+    'ward_code',
+    'ward_id',
+    'muni_code',
+    'muni_name',
+    'municipality_code',
+    'municipality_name',
+  ])('finds a %s key', (key) => {
     put('chunk.js', `var a = {"${key}": 1}`)
     expect(checkOut(out).join('\n')).toContain(`${key} key`)
   })

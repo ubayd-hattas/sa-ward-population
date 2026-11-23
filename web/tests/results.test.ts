@@ -51,7 +51,37 @@ describe('parseResults', () => {
   it('reads the municipal summary', () => {
     const results = parseResults(fixture)
     expect(results.municipal_summary.municipalities).toBe(21)
-    expect(results.municipal_coverage_by_district.length).toBe(6)
+  })
+
+  it('refuses any per-district municipal list (W11: whole province only)', () => {
+    const bad = copy()
+    bad.municipal_coverage_by_district = [{ district_code: 'BB1', municipalities: 4, inside: 4 }]
+    expect(() => parseResults(bad)).toThrow(/municipal_coverage_by_district/)
+  })
+
+  it.each(['coverage_by_municipality', 'municipal_by_district', 'anything_else'])(
+    'refuses an extra top-level key, %s',
+    (key) => {
+      const bad = copy()
+      bad[key] = []
+      expect(() => parseResults(bad)).toThrow(new RegExp(`unexpected top-level keys: ${key}`))
+    },
+  )
+
+  it.each([
+    ['a negative count', { below: -1, inside: 20 }],
+    ['a fractional count', { inside: 17.5, below: 1.5 }],
+    ['counts that do not add up', { inside: 17 }],
+  ])('refuses a municipal summary with %s', (_label, change) => {
+    const bad = copy()
+    bad.municipal_summary = { ...(bad.municipal_summary as object), ...change }
+    expect(() => parseResults(bad)).toThrow(/municipal_summary/)
+  })
+
+  it('refuses a code or name inside the municipal summary', () => {
+    const bad = copy()
+    bad.municipal_summary = { ...(bad.municipal_summary as object), district_code: 'CPT' }
+    expect(() => parseResults(bad)).toThrow(/unexpected keys: district_code/)
   })
 
   it('refuses a file with no municipal summary', () => {
@@ -65,13 +95,6 @@ describe('parseResults', () => {
     bad.municipal_summary = { ...(bad.municipal_summary as object), inside: '18' }
     expect(() => parseResults(bad)).toThrow(/municipal_summary\.inside/)
   })
-
-  it('refuses a file with no municipal district rows', () => {
-    const bad = copy()
-    delete bad.municipal_coverage_by_district
-    expect(() => parseResults(bad)).toThrow(/municipal_coverage_by_district/)
-  })
-
   it('refuses an empty pilot notice', () => {
     const bad = copy()
     bad.pilot_notice = ''

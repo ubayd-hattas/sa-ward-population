@@ -33,10 +33,9 @@ export interface CoverageRow {
   median_width_pct: number
 }
 
-/** Counts only: no municipality is named in results.json (decision W11). */
+/** Overall counts for the whole province only: no district or municipality (decision W11). */
 export interface MunicipalSummary {
   municipalities: number
-  districts: number
   inside: number
   below: number
   above: number
@@ -44,16 +43,6 @@ export interface MunicipalSummary {
   median_width_pct: number
   median_abs_municipal_error: number
   interval_level: number
-}
-
-export interface MunicipalDistrictRow {
-  district_code: string
-  fold: number
-  municipalities: number
-  calibration_municipalities: number
-  inside: number
-  below: number
-  above: number
 }
 
 export interface Results {
@@ -71,7 +60,6 @@ export interface Results {
   interval_level: number
   coverage_target: [number, number]
   municipal_summary: MunicipalSummary
-  municipal_coverage_by_district: MunicipalDistrictRow[]
 }
 
 export interface Manifest {
@@ -142,9 +130,30 @@ const METHOD_NUMBERS = [
   'median_abs_municipal_error',
 ]
 
+// The top-level keys of results.json in the release schema (src/wardpop/export/pilot.py
+// build_schema). A Python test checks this list against the schema.
+export const RESULTS_KEYS = [
+  'title',
+  'estimate_year',
+  'pilot',
+  'pilot_notice',
+  'disclaimer',
+  'model_version',
+  'notes',
+  'baselines',
+  'model',
+  'model_beside_baselines',
+  'random_vs_spatial',
+  'coverage_by_district',
+  'interval_level',
+  'coverage_target',
+  'municipal_summary',
+]
+
+const MUNICIPAL_COUNTS = ['municipalities', 'inside', 'below', 'above']
+
 const MUNICIPAL_NUMBERS = [
   'municipalities',
-  'districts',
   'inside',
   'below',
   'above',
@@ -186,11 +195,28 @@ export function parseResults(raw: unknown): Results {
       throw new DataError(`results.json municipal_summary.${field} is not a number.`)
     }
   }
-  const municipalRows = requireRows<MunicipalDistrictRow>(
-    raw,
-    'municipal_coverage_by_district',
-    ['fold', 'municipalities', 'calibration_municipalities', 'inside', 'below', 'above'],
-  )
+  // Overall counts only (decision W11): any other key could carry a district or a place.
+  const extra = Object.keys(municipal).filter((key) => !MUNICIPAL_NUMBERS.includes(key))
+  if (extra.length > 0) {
+    throw new DataError(`results.json municipal_summary has unexpected keys: ${extra.join(', ')}.`)
+  }
+  for (const field of MUNICIPAL_COUNTS) {
+    const value = municipal[field] as number
+    if (!Number.isInteger(value) || value < 0) {
+      throw new DataError(`results.json municipal_summary.${field} is not a whole number of 0 or more.`)
+    }
+  }
+  const counts = municipal as unknown as MunicipalSummary
+  if (counts.inside + counts.below + counts.above !== counts.municipalities) {
+    throw new DataError('results.json municipal_summary: inside, below and above do not add up.')
+  }
+  const unknown = Object.keys(raw).filter((key) => !RESULTS_KEYS.includes(key))
+  if (unknown.length > 0) {
+    throw new DataError(
+      `results.json has unexpected top-level keys: ${unknown.join(', ')}. Only the keys in the ` +
+        'release schema are read (decision W11).',
+    )
+  }
   const coverage = requireRows<CoverageRow>(raw, 'coverage_by_district', [
     'wards',
     'coverage',
@@ -216,7 +242,6 @@ export function parseResults(raw: unknown): Results {
     interval_level: raw.interval_level,
     coverage_target: [targetLow, targetHigh],
     municipal_summary: municipal as unknown as MunicipalSummary,
-    municipal_coverage_by_district: municipalRows,
   }
 }
 
