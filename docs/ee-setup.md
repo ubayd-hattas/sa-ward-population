@@ -246,8 +246,13 @@ with the projection.
 
 10. V3 polygons, last in the month (decision C5):
     `uv run wardpop ee group --group v3_sizes --province <P>`. These tasks log about 0 EECU, so
-    there is no projection. Note each province's wall-clock time, and take the real cost from
-    the January T0.9 reading.
+    there is no measured projection and the month total stays at about 103 h. But the guard
+    inside the command projects V3 at 0.1 EECU-seconds per km² (`polygons.py`) before it starts,
+    and `plan-national` judges fit the same way, on the larger of the measured and the guard
+    projection. From 103.26 h that lets EC, FS, GT, KZN, LIM and MP start (the largest, EC, is
+    about 4.7 h by the guard). The Northern Cape is about 10.4 h by the guard, which passes 110,
+    so NC and then NW wait for January: the plan keeps the order. Note each province's
+    wall-clock time, and take the real cost from the January T0.9 reading.
 
 ### Stop and report if
 
