@@ -97,8 +97,24 @@ export default function AboutPage() {
         carries no ward table and no boundary data.
       </p>
 
-      <h2>Contact</h2>
-      <p>No contact address is published during the pilot.</p>
+      <h2>Author and contact</h2>
+      <p>
+        Ubayd Hattas is a first-year BSc student in Computer Science, Statistics and Data Science
+        at the University of Cape Town. This is an independent project. It is not affiliated with
+        Stats SA, the University of Cape Town or the Municipal Demarcation Board, and it is not an
+        official statistic.
+      </p>
+      <p>
+        Email corrections or questions about the method to{' '}
+        <a
+          className="link [overflow-wrap:anywhere]"
+          href="mailto:uhattas@gmail.com"
+          aria-label="Email Ubayd Hattas at uhattas@gmail.com"
+        >
+          uhattas@gmail.com
+        </a>
+        . The pilot is quiet and not for general sharing yet.
+      </p>
       <p className="text-caption text-muted">{results.disclaimer}</p>
     </div>
   )
