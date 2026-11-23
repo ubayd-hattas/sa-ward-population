@@ -124,6 +124,30 @@ def test_long_month_names_are_read(tmp_path: Path) -> None:
     assert check_reading(doc, DEC_1) == date(2026, 12, 1)
 
 
+def test_a_read_on_date_after_today_refuses(tmp_path: Path) -> None:
+    late = readings_doc(tmp_path / "doc.md", date(2026, 12, 2))  # read "tomorrow"
+    with pytest.raises(BudgetError, match=r"after today .* '1 Dec 2026'"):
+        check_reading(late, DEC_1)
+    # Even with a good reading this month, a future row still refuses.
+    both = readings_doc(tmp_path / "both.md", date(2026, 12, 1), date(2027, 1, 1))
+    with pytest.raises(BudgetError, match="after today"):
+        check_reading(both, DEC_1)
+    log = write_log(tmp_path / "log.csv", DEC_1, 0.0)
+    with pytest.raises(BudgetError, match="after today"):
+        check_budget(log, 0.1, now=DEC_1, readings_doc=late)
+
+
+def test_a_reading_made_today_is_accepted(tmp_path: Path) -> None:
+    doc = readings_doc(tmp_path / "doc.md", DEC_1.date())
+    assert check_reading(doc, DEC_1) == date(2026, 12, 1)
+
+
+def test_the_missing_reading_message_names_the_date_format(tmp_path: Path) -> None:
+    doc = readings_doc(tmp_path / "doc.md", date(2026, 11, 16))
+    with pytest.raises(BudgetError, match=r"'1 Dec 2026' in the 'Read on' column"):
+        check_reading(doc, DEC_1)
+
+
 def test_no_building_export_starts_without_this_months_reading(
     wards: pl.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

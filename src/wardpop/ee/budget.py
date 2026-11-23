@@ -61,15 +61,31 @@ def reading_dates(doc: Path) -> list[date]:
     return dates
 
 
+READ_ON_EXAMPLE = "1 Dec 2026"  # how the Read on column is written; "1 December 2026" also works
+
+
 def check_reading(doc: Path, now: datetime | None = None) -> date:
-    """Raise unless the T0.9 table holds a reading made this calendar month (UTC)."""
+    """Raise unless the T0.9 table holds a reading made this calendar month (UTC).
+
+    A 'Read on' date after today is refused: a reading cannot be made in the future, so the row
+    is a typo or was written ahead of time, and it must not unlock the month.
+    """
     today = (now or datetime.now(UTC)).date()
-    this_month = [d for d in reading_dates(doc) if (d.year, d.month) == (today.year, today.month)]
+    dates = reading_dates(doc)
+    future = sorted(d for d in dates if d > today)
+    if future:
+        raise BudgetError(
+            f"the T0.9 table in {doc.name} has a 'Read on' date after today ({today:%d %b %Y}): "
+            f"{future[0]:%d %b %Y}. Write the date the meter was read, as '{READ_ON_EXAMPLE}', "
+            "then run this again (decision C8)"
+        )
+    this_month = [d for d in dates if (d.year, d.month) == (today.year, today.month)]
     if not this_month:
         raise BudgetError(
             f"no T0.9 reading recorded in {doc.name} for {today:%B %Y}. Read 'Completed "
             "EECU-seconds' (or the quota row) in Cloud Console, add a row with Google's figure "
-            "and the date read to the monthly readings table, then run this again (decision C8)"
+            f"and the date read, written as '{READ_ON_EXAMPLE}' in the 'Read on' column, to the "
+            "monthly readings table, then run this again (decision C8)"
         )
     return max(this_month)
 

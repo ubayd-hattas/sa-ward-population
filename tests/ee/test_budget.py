@@ -1,7 +1,8 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from conftest import readings_doc
 
 from wardpop.ee.budget import (
     GUARD_HOURS,
@@ -40,9 +41,12 @@ def test_missing_log_is_zero(tmp_path: Path) -> None:
 
 def test_guard_stops_before_the_cap(tmp_path: Path) -> None:
     log = write_log(tmp_path / "log.csv", [("2026-11-02T00:00:00+00:00", str(100 * 3600))])
-    assert check_budget(log, 9.0, now=NOW) == pytest.approx(100.0)
+    # A doc read on or before NOW: the shared fixture's doc is read on the real today, which is
+    # after NOW and would be refused as a future reading.
+    doc = readings_doc(tmp_path / "doc.md", date(2026, 11, 16))
+    assert check_budget(log, 9.0, now=NOW, readings_doc=doc) == pytest.approx(100.0)
     with pytest.raises(BudgetError, match="pass the 110 h guard"):
-        check_budget(log, 11.0, now=NOW)
+        check_budget(log, 11.0, now=NOW, readings_doc=doc)
 
 
 def test_guard_holds_ten_hours_below_the_cap() -> None:
