@@ -2,14 +2,19 @@
 
 Only count and unmasked volume are used: T1.3 showed both are stable across reduction scales,
 while built area is not. The two runs must define those two columns the same way (same source,
-same scale, and a method version that reads them the same way), or the difference would measure
-a method change, not growth. Other bands and the presence threshold do not enter growth, so they
-may differ (decision F9). Both runs must be on the same ward vintage as the output (2020 wards).
+and a method version that reads them the same way), or the difference would measure a method
+change, not growth. Other bands and the presence threshold do not enter growth, so they may
+differ (decision F9). Both runs must be on the same ward vintage as the output (2020 wards).
+
+Scale: the two runs are at the same scale, or the 2022 run is at 8 m and the 2016 run at 16 m.
+The T2.1a check passed for exactly that pair (decision F19), so the national 2016 run reads
+count and volume at 16 m. Any other pair is refused.
 """
 
 import json
 import math
 import statistics
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandera.errors
@@ -54,12 +59,27 @@ COUNT_VOLUME_DEFINITION: dict[str, str] = {
 }
 
 
+# (2022 scale, 2016 scale) pairs in metres whose count and volume may be compared besides equal
+# scales. 8 against 16 passed the T2.1a check on the Western Cape (decision F19).
+CHECKED_SCALE_PAIRS: frozenset[tuple[float, float]] = frozenset({(8.0, 16.0)})
+
+EXTRACT_2016_AT_16M = "uv run wardpop ee extract --province {p} --year 2016 --scale 16"
+
+
 class GrowthError(ValueError):
     """The two extract runs are not comparable."""
 
 
-def _settings(meta_path: Path, year: int) -> dict[str, object]:
+@dataclass(frozen=True)
+class RunSettings:
     """What decides the count and volume columns of one extract run."""
+
+    source: str
+    scale_m: float
+    count_volume: str
+
+
+def _settings(meta_path: Path, year: int) -> RunSettings:
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     params = dict(meta["params"])
     if params.pop("year") != year:
@@ -70,11 +90,44 @@ def _settings(meta_path: Path, year: int) -> dict[str, object]:
             f"{meta_path.name} has method version {version!r}, which has no known count and "
             "volume definition"
         )
-    # Scale stays: the 16 m reading for 2016 waits for the T2.1a check (decision F9).
+    return RunSettings(
+        str(meta["source"]), float(params["scale_m"]), COUNT_VOLUME_DEFINITION[version]
+    )
+
+
+def comparable(later: RunSettings, earlier: RunSettings) -> bool:
+    """Same source and definition, at the same scale or at a pair the T2.1a check passed."""
+    scales_ok = (
+        later.scale_m == earlier.scale_m
+        or (later.scale_m, earlier.scale_m) in CHECKED_SCALE_PAIRS
+    )
+    return (
+        later.source == earlier.source and later.count_volume == earlier.count_volume and scales_ok
+    )
+
+
+def earlier_run(ee_dir: Path, province: str) -> tuple[Path, Path]:
+    """The 2016 CSV and meta that growth reads: the 16 m run if it exists, else the 8 m run.
+
+    The national 2016 run is at 16 m (decision F19). The Western Cape still has its 8 m run,
+    which is used until a 16 m file for the province is there. Whether the Western Cape growth
+    is rebuilt from its 16 m file is Ubayd's decision; this only picks what exists.
+    """
+    for name in (f"buildings_2016_{province}_s16", f"buildings_2016_{province}"):
+        csv = ee_dir / f"{name}.csv"
+        if csv.is_file():
+            return csv, ee_dir / f"{name}.meta.json"
+    raise GrowthError(
+        f"no 2016 building extract for {province} (buildings_2016_{province}_s16.csv or "
+        f"buildings_2016_{province}.csv). Run `{EXTRACT_2016_AT_16M.format(p=province)}` first"
+    )
+
+
+def scales_used(later_meta: Path, earlier_meta: Path) -> dict[str, float]:
+    """The scale in metres each input was read at, for the growth table's meta file."""
     return {
-        "source": meta["source"],
-        "scale_m": params["scale_m"],
-        "count_volume": COUNT_VOLUME_DEFINITION[version],
+        str(LATER_YEAR): _settings(later_meta, LATER_YEAR).scale_m,
+        str(EARLIER_YEAR): _settings(earlier_meta, EARLIER_YEAR).scale_m,
     }
 
 
@@ -94,7 +147,7 @@ def growth(
     later: pl.DataFrame, earlier: pl.DataFrame, later_meta: Path, earlier_meta: Path
 ) -> pl.DataFrame:
     a, b = _settings(later_meta, LATER_YEAR), _settings(earlier_meta, EARLIER_YEAR)
-    if a != b:
+    if not comparable(a, b):
         raise GrowthError(f"count and volume settings differ: {a} against {b}")
     for table in (later, earlier):
         if "boundary_year" not in table.columns or set(table["boundary_year"]) != {BOUNDARY_YEAR}:
