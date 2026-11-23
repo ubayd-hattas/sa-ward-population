@@ -1,4 +1,7 @@
-"""Growth reads the 2016 run at 16 m when it exists (decisions F9 and F19), offline, with fakes."""
+"""Growth reads the 2016 run at 16 m where no 8 m run exists (F9, F19), offline, with fakes.
+
+The Western Cape keeps its 8 m 2016 run: Ubayd decided on 23 Nov not to rebuild it at 16 m.
+"""
 
 import json
 from pathlib import Path
@@ -53,12 +56,18 @@ def frame(ee_dir: Path, stem: str) -> pl.DataFrame:
     return pl.read_csv(ee_dir / f"{stem}.csv", schema_overrides={"ward_id": pl.String})
 
 
-def test_the_16_m_run_is_preferred_when_it_exists(tmp_path: Path) -> None:
-    write_run(tmp_path, "buildings_2016_WC", 2016, 8.0, [1.0] * 4)
-    assert earlier_run(tmp_path, "WC")[0].name == "buildings_2016_WC.csv"
-    write_run(tmp_path, "buildings_2016_WC_s16", 2016, 16.0, [1.0] * 4)
+def test_the_16_m_run_is_read_where_there_is_no_8_m_run(tmp_path: Path) -> None:
+    write_run(tmp_path, "buildings_2016_EC_s16", 2016, 16.0, [1.0] * 4)
+    csv, meta = earlier_run(tmp_path, "EC")
+    assert (csv.name, meta.name) == ("buildings_2016_EC_s16.csv", "buildings_2016_EC_s16.meta.json")
+
+
+def test_the_western_cape_keeps_its_8_m_run_beside_the_16_m_check_run(tmp_path: Path) -> None:
+    write_run(tmp_path, "buildings_2016_WC", 2016, 8.0, [1.0] * 4, version="2")
+    assert earlier_run(tmp_path, "WC")[0].name == "buildings_2016_WC.csv"  # 8 m only
+    write_run(tmp_path, "buildings_2016_WC_s16", 2016, 16.0, [1.0] * 4)  # from T2.1a
     csv, meta = earlier_run(tmp_path, "WC")
-    assert (csv.name, meta.name) == ("buildings_2016_WC_s16.csv", "buildings_2016_WC_s16.meta.json")
+    assert (csv.name, meta.name) == ("buildings_2016_WC.csv", "buildings_2016_WC.meta.json")
 
 
 def test_neither_2016_run_names_the_16_m_command(tmp_path: Path) -> None:
@@ -104,33 +113,42 @@ def ee_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return ee
 
 
-def growth_meta(ee_dir: Path) -> dict[str, object]:
+def growth_meta(ee_dir: Path, province: str) -> dict[str, object]:
     meta: dict[str, object] = json.loads(
-        (ee_dir / "growth_2016_2022_WC.meta.json").read_text(encoding="utf-8")
+        (ee_dir / f"growth_2016_2022_{province}.meta.json").read_text(encoding="utf-8")
     )
     return meta
 
 
 def test_cli_uses_the_16_m_file_and_records_the_scale(ee_dir: Path) -> None:
-    write_run(ee_dir, "buildings_2022_WC", 2022, 8.0, [12.0, 5.0, 3.0, 0.0])
-    write_run(ee_dir, "buildings_2016_WC", 2016, 8.0, [9.0, 0.0, 3.0, 0.0])
-    write_run(ee_dir, "buildings_2016_WC_s16", 2016, 16.0, [10.0, 0.0, 3.0, 0.0])
-    result = runner.invoke(app, ["ee", "local-features", "--province", "WC"])
+    write_run(ee_dir, "buildings_2022_EC", 2022, 8.0, [12.0, 5.0, 3.0, 0.0])
+    write_run(ee_dir, "buildings_2016_EC_s16", 2016, 16.0, [10.0, 0.0, 3.0, 0.0])
+    wc_rows = ward_table().filter(pl.col("province") == "WC")  # the four ward codes in the CSVs
+    ec_wards = wc_rows.with_columns(pl.lit("EC").alias("province"))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(cli, "_ward_table", lambda: ec_wards)
+        result = runner.invoke(app, ["ee", "local-features", "--province", "EC"])
     assert result.exit_code == 0, result.output
-    assert "buildings_2016_WC_s16.csv" in result.output
-    meta = growth_meta(ee_dir)
+    assert "buildings_2016_EC_s16.csv" in result.output
+    meta = growth_meta(ee_dir, "EC")
     assert meta["scale_m"] == {"2022": 8.0, "2016": 16.0}
-    assert "buildings_2016_WC_s16.meta.json" in meta["inputs"]  # type: ignore[operator]
-    out = pl.read_csv(ee_dir / "growth_2016_2022_WC.csv", schema_overrides={"ward_id": pl.String})
+    assert "buildings_2016_EC_s16.meta.json" in meta["inputs"]  # type: ignore[operator]
+    out = pl.read_csv(ee_dir / "growth_2016_2022_EC.csv", schema_overrides={"ward_id": pl.String})
     assert out["count_2016"].to_list() == [10.0, 0.0, 3.0, 0.0]
 
 
-def test_cli_falls_back_to_the_8_m_file(ee_dir: Path) -> None:
+def test_cli_keeps_the_western_cape_on_its_8_m_file(ee_dir: Path) -> None:
     write_run(ee_dir, "buildings_2022_WC", 2022, 8.0, [12.0, 5.0, 3.0, 0.0])
     write_run(ee_dir, "buildings_2016_WC", 2016, 8.0, [9.0, 0.0, 3.0, 0.0], version="2")
+    write_run(ee_dir, "buildings_2016_WC_s16", 2016, 16.0, [10.0, 0.0, 3.0, 0.0])
     result = runner.invoke(app, ["ee", "local-features", "--province", "WC"])
     assert result.exit_code == 0, result.output
-    assert growth_meta(ee_dir)["scale_m"] == {"2022": 8.0, "2016": 8.0}
+    assert "2016 from buildings_2016_WC.csv" in result.output
+    meta = growth_meta(ee_dir, "WC")
+    assert meta["scale_m"] == {"2022": 8.0, "2016": 8.0}
+    assert "buildings_2016_WC.meta.json" in meta["inputs"]  # type: ignore[operator]
+    out = pl.read_csv(ee_dir / "growth_2016_2022_WC.csv", schema_overrides={"ward_id": pl.String})
+    assert out["count_2016"].to_list() == [9.0, 0.0, 3.0, 0.0]
 
 
 def test_cli_stops_when_neither_2016_file_exists(ee_dir: Path) -> None:

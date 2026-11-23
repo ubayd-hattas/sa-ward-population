@@ -107,13 +107,14 @@ def comparable(later: RunSettings, earlier: RunSettings) -> bool:
 
 
 def earlier_run(ee_dir: Path, province: str) -> tuple[Path, Path]:
-    """The 2016 CSV and meta that growth reads: the 16 m run if it exists, else the 8 m run.
+    """The 2016 CSV and meta that growth reads: the 8 m run if it exists, else the 16 m run.
 
-    The national 2016 run is at 16 m (decision F19). The Western Cape still has its 8 m run,
-    which is used until a 16 m file for the province is there. Whether the Western Cape growth
-    is rebuilt from its 16 m file is Ubayd's decision; this only picks what exists.
+    The national 2016 run is at 16 m (decision F19), so the other eight provinces have only the
+    16 m file. The Western Cape has both: its 8 m run, which its growth table was built from,
+    and the 16 m run made for the T2.1a check. Ubayd decided on 23 Nov that the Western Cape
+    growth is not rebuilt at 16 m (decision F20), so the 8 m file wins wherever it exists.
     """
-    for name in (f"buildings_2016_{province}_s16", f"buildings_2016_{province}"):
+    for name in (f"buildings_2016_{province}", f"buildings_2016_{province}_s16"):
         csv = ee_dir / f"{name}.csv"
         if csv.is_file():
             return csv, ee_dir / f"{name}.meta.json"

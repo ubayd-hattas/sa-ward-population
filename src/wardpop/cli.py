@@ -410,7 +410,7 @@ def ee_local_features(
                 raise typer.Exit(code=2)
         return pl.read_csv(path, schema_overrides={"ward_id": pl.String})
 
-    # 2016: the 16 m run when it exists (decision F19), else the 8 m run (the Western Cape's).
+    # 2016: the 8 m run where one exists (the Western Cape's), else the 16 m run (decision F19).
     try:
         earlier_csv, earlier_meta = earlier_run(config.EE_DIR, province)
     except GrowthError as err:

@@ -266,13 +266,14 @@ with the projection.
 
 ### Growth features from the 16 m files
 
-`wardpop ee local-features --province <P>` reads `buildings_2016_<P>_s16.csv` (step 7) when it
-exists, and `buildings_2016_<P>.csv` (8 m) otherwise. The growth guard accepts 2016 at 16 m
+`wardpop ee local-features --province <P>` reads `buildings_2016_<P>.csv` (8 m) where it
+exists, and `buildings_2016_<P>_s16.csv` (step 7) otherwise. Only the Western Cape has an 8 m
+2016 file, so the other eight provinces read 16 m. The growth guard accepts 2016 at 16 m
 against 2022 at 8 m for count and unmasked volume, the pair the T2.1a check passed (decision
 F19), and still refuses any other scale pair, source or count and volume definition. The growth
 meta file records the scale of each input under `scale_m`. With neither 2016 file, the command
 stops and names `uv run wardpop ee extract --province <P> --year 2016 --scale 16`.
 
-The Western Cape growth table still reads the 8 m 2016 file. Rebuilding it from the 16 m file is
-Ubayd's decision and has not been made. Note that `buildings_2016_WC_s16.csv` already exists on
-the laptop (T2.1a), so the next `local-features --province WC` would pick it up.
+The Western Cape growth table keeps reading the 8 m 2016 file. Ubayd decided on 23 November not
+to rebuild it at 16 m (decision F20), so the 8 m file wins even though
+`buildings_2016_WC_s16.csv` from T2.1a sits beside it.
