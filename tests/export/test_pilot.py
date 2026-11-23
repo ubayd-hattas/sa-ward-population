@@ -85,30 +85,33 @@ def _coverage() -> list[dict[str, Any]]:
 
 
 def _municipal_summary() -> list[dict[str, Any]]:
+    """D0 holds 1 municipality and D1 holds 2: counted in All, never listed (W11)."""
+    # municipalities, inside, below, above
+    counts = {0: (1, 0, 1, 0), 1: (2, 2, 0, 0), 2: (3, 2, 0, 1)}
     rows: list[dict[str, Any]] = [
         {
             "district_code": f"D{f}",
             "fold": f,
-            "municipalities": 1,
-            "calibration_municipalities": 2,
-            "inside": 1 if f else 0,
-            "below": 0 if f else 1,
-            "above": 0,
-            "coverage": 1.0 if f else 0.0,
+            "municipalities": n,
+            "calibration_municipalities": 6 - n,
+            "inside": inside,
+            "below": below,
+            "above": above,
+            "coverage": inside / n,
             "median_width_pct": 2.0,
         }
-        for f in range(3)
+        for f, (n, inside, below, above) in counts.items()
     ]
     rows.append(
         {
             "district_code": "All",
             "fold": None,
-            "municipalities": 3,
+            "municipalities": 6,
             "calibration_municipalities": None,
-            "inside": 2,
+            "inside": 4,
             "below": 1,
-            "above": 0,
-            "coverage": 2 / 3,
+            "above": 1,
+            "coverage": 4 / 6,
             "median_width_pct": 2.0,
         }
     )
@@ -609,21 +612,41 @@ def test_a_value_json_cannot_hold_is_an_export_error() -> None:
 def test_municipal_summary_is_counts_only(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     results = _load(_write(tmp_path, inputs), "results.json")
     assert results["municipal_summary"] == {
-        "municipalities": 3,
+        "municipalities": 6,
         "districts": 3,
-        "inside": 2,
+        "inside": 4,
         "below": 1,
-        "above": 0,
-        "coverage": pytest.approx(2 / 3),
+        "above": 1,
+        "coverage": pytest.approx(4 / 6),
         "median_width_pct": 2.0,
         "median_abs_municipal_error": 0.15,
         "interval_level": 0.9,
     }
     rows = results["municipal_coverage_by_district"]
-    assert [r["district_code"] for r in rows] == ["D0", "D1", "D2"]
     assert set(rows[0]) == set(pilot.MUNICIPAL_DISTRICT_KEYS)
     # No width, estimate or interval leaves the meta file.
     assert "width_log" not in json.dumps(rows)
+
+
+def test_a_district_of_one_or_two_municipalities_is_never_a_row(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out = _write(tmp_path, inputs)
+    results = _load(out, "results.json")
+    rows = results["municipal_coverage_by_district"]
+    assert [r["district_code"] for r in rows] == ["D2"]
+    assert all(r["municipalities"] >= pilot.MIN_LISTED_MUNICIPALITIES for r in rows)
+    # The overall figures still count D0 (1 municipality) and D1 (2).
+    summary = results["municipal_summary"]
+    assert summary["municipalities"] == 6 == 1 + 2 + 3
+    assert summary["below"] == 1  # D0's only municipality
+    # The schema refuses a small district row as well.
+    schema = _load(out, "schema.json")["files"]["results.json"]
+    small = json.loads(json.dumps(results))
+    small["municipal_coverage_by_district"].append(
+        {**rows[0], "district_code": "D0", "fold": 0, "municipalities": 1}
+    )
+    assert pilot.schema_errors(small, schema) != []
 
 
 def test_results_name_no_ward_or_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:

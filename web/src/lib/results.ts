@@ -142,6 +142,9 @@ const METHOD_NUMBERS = [
   'median_abs_municipal_error',
 ]
 
+/** Districts with fewer municipalities are counted in the overall figure only. */
+export const MIN_LISTED_MUNICIPALITIES = 3
+
 const MUNICIPAL_NUMBERS = [
   'municipalities',
   'districts',
@@ -191,6 +194,14 @@ export function parseResults(raw: unknown): Results {
     'municipal_coverage_by_district',
     ['fold', 'municipalities', 'calibration_municipalities', 'inside', 'below', 'above'],
   )
+  // A row for one or two municipalities would describe named places (decision W11).
+  const small = municipalRows.find((row) => row.municipalities < MIN_LISTED_MUNICIPALITIES)
+  if (small) {
+    throw new DataError(
+      `results.json lists district ${small.district_code} with fewer than ` +
+        `${MIN_LISTED_MUNICIPALITIES} municipalities.`,
+    )
+  }
   const coverage = requireRows<CoverageRow>(raw, 'coverage_by_district', [
     'wards',
     'coverage',

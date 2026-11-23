@@ -31,7 +31,7 @@ from typing import Any
 import polars as pl
 
 from wardpop import config, schemas
-from wardpop.export.pilot import ExportError, round_interval
+from wardpop.export.pilot import MIN_LISTED_MUNICIPALITIES, ExportError, round_interval
 from wardpop.models.baselines import POPULATION_FILE, TARGET, _sha256
 from wardpop.models.conformal import LEVEL, SCHEME, conformal_quantile, log_scores
 
@@ -289,6 +289,8 @@ def summary_markdown(summary: pl.DataFrame, median_error: float, level: float = 
         "|---|---|---|---|---|---|---|",
     ]
     for r in summary.iter_rows(named=True):
+        if r["fold"] is not None and r["municipalities"] < MIN_LISTED_MUNICIPALITIES:
+            continue  # public copy (W9): counted in "All" only
         fold = "" if r["fold"] is None else str(r["fold"])
         calibration = (
             "" if r["calibration_municipalities"] is None else str(r["calibration_municipalities"])
@@ -313,6 +315,10 @@ def summary_markdown(summary: pl.DataFrame, median_error: float, level: float = 
             f"With {n} municipalities in {districts} districts one municipality moves coverage "
             f"by about {100 / n:.0f} points. Cape Town is one municipality and also its own "
             "district, so its width comes only from the smaller municipalities elsewhere.",
+            "",
+            f"Districts with fewer than {MIN_LISTED_MUNICIPALITIES} municipalities are counted "
+            "in the overall figure but not listed on their own, because such a row would "
+            "describe one or two named places (decision W11).",
             "",
             "The interval covers model error only. It does not cover uncertainty in Stats SA's "
             "figures or in the census itself. A difference between a model estimate and a Stats "

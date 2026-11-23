@@ -92,7 +92,6 @@ published (decision W11).
 <!-- municipal:pilot_wc:start -->
 | District | Fold | Municipalities | Calibration municipalities | Stats SA total inside the 90% interval | Below the interval | Above the interval |
 |---|---|---|---|---|---|---|
-| CPT | 0 | 1 | 24 | 1 | 0 | 0 |
 | DC1 | 1 | 5 | 20 | 5 | 0 | 0 |
 | DC2 | 2 | 5 | 20 | 5 | 0 | 0 |
 | DC3 | 3 | 4 | 21 | 4 | 0 | 0 |
@@ -103,6 +102,8 @@ published (decision W11).
 Stats SA's municipal total falls inside the 90% interval for 22 of 25 municipalities (88.0%). This was measured in held-out districts, not guaranteed, and has no target (decision M23). The median interval is 469% of the estimate wide. The median municipal error of the estimates is 14.4%.
 
 With 25 municipalities in 6 districts one municipality moves coverage by about 4 points. Cape Town is one municipality and also its own district, so its width comes only from the smaller municipalities elsewhere.
+
+Districts with fewer than 3 municipalities are counted in the overall figure but not listed on their own, because such a row would describe one or two named places (decision W11).
 
 The interval covers model error only. It does not cover uncertainty in Stats SA's figures or in the census itself. A difference between a model estimate and a Stats SA total shows that two methods disagree. It does not show which is closer.
 <!-- municipal:pilot_wc:end -->

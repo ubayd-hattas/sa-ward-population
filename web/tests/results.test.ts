@@ -51,7 +51,16 @@ describe('parseResults', () => {
   it('reads the municipal summary', () => {
     const results = parseResults(fixture)
     expect(results.municipal_summary.municipalities).toBe(21)
-    expect(results.municipal_coverage_by_district.length).toBe(6)
+    expect(results.municipal_coverage_by_district.length).toBe(4)
+  })
+
+  it('refuses a district row with fewer than 3 municipalities (W11)', () => {
+    for (const municipalities of [1, 2]) {
+      const bad = copy()
+      const rows = bad.municipal_coverage_by_district as Record<string, unknown>[]
+      rows.push({ ...rows[0], district_code: 'CPT', fold: 0, municipalities })
+      expect(() => parseResults(bad)).toThrow(/CPT with fewer than 3/)
+    }
   })
 
   it('refuses a file with no municipal summary', () => {

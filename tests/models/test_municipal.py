@@ -265,8 +265,17 @@ def test_summary_names_no_municipality() -> None:
     summary = municipal.summary_table(table, widths)
     text = json.dumps(summary.to_dicts()) + municipal.summary_markdown(summary, 0.144)
     assert "WC0" not in text
-    assert "CPT" in text  # the district code, which the coverage table already shows
     assert "muni_code" not in text
+
+
+def test_markdown_lists_no_district_of_fewer_than_three_municipalities() -> None:
+    widths, _, table = _run(_build())
+    summary = municipal.summary_table(table, widths)
+    text = municipal.summary_markdown(summary, 0.144)
+    assert "| CPT |" not in text  # one municipality: counted in All only
+    assert "| DC1 |" in text
+    assert "| All |  | 26 |" in text  # All still counts Cape Town
+    assert "fewer than 3 municipalities are counted in the overall figure" in text
 
 
 # Stored widths -----------------------------------------------------------------------------

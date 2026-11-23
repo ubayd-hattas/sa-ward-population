@@ -216,6 +216,15 @@ describe('results page, from the synthetic fixture', () => {
       expect(html).toContain(sentence)
     }
     expect(html).toContain('Municipal totals inside the 90% interval, by held-out district')
+    expect(html).toContain(
+      'Districts with fewer than 3 municipalities are counted in the overall figure but not listed on their own',
+    )
+    // The municipal table lists only districts of 3 or more: no Cape Town row, no BB5 (2).
+    const table = html.match(/Municipal totals inside[\s\S]*?<\/table>/)?.[0] ?? ''
+    expect(table).toContain('BB1')
+    expect(table).not.toContain('CPT')
+    expect(table).not.toContain('BB5')
+    expect(table).toContain('All municipalities')
     // No municipality code (WC0xx and the like), name or ward code reaches the page.
     expect(html).not.toMatch(/WC0\d\d/)
     expect(html).not.toMatch(/Local Municipality/)

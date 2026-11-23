@@ -13,7 +13,7 @@ import {
   shortMethodName,
   signed,
 } from '@/lib/format'
-import { loadResults } from '@/lib/results'
+import { MIN_LISTED_MUNICIPALITIES, loadResults } from '@/lib/results'
 import { compareWithBest, summariseCoverage, targetText } from '@/lib/summary'
 
 export const metadata: Metadata = {
@@ -328,7 +328,7 @@ export default function ResultsPage() {
         municipal error of the estimates is {percent(municipal.median_abs_municipal_error)}.
       </p>
       <TableFigure
-        caption={`Municipal totals inside the ${municipalLevel}% interval, by held-out district`}
+        caption={`Municipal totals inside the ${municipalLevel}% interval, by held-out district (districts with ${MIN_LISTED_MUNICIPALITIES} or more municipalities)`}
         pilotNotice={notice}
         empty={results.municipal_coverage_by_district.length === 0}
       >
@@ -376,6 +376,11 @@ export default function ResultsPage() {
         <li>
           Cape Town is one municipality and also its own district, so its width comes only from
           the smaller municipalities elsewhere.
+        </li>
+        <li data-small-districts>
+          Districts with fewer than {MIN_LISTED_MUNICIPALITIES} municipalities are counted in the
+          overall figure but not listed on their own (Cape Town is one municipality and also its
+          own district).
         </li>
         <li>
           The interval covers model error only. It does not cover uncertainty in Stats SA&rsquo;s

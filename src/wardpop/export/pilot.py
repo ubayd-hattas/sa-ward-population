@@ -270,6 +270,10 @@ def results_tables(predictions_dir: Path, population_path: Path) -> dict[str, An
 
 # Counts only, per district: no municipality code, name, estimate, interval or difference
 # (decision W11). The per-municipality table stays in data/processed.
+# A district row with one or two municipalities would describe those municipalities by
+# another name (Cape Town is one municipality and also its own district). Such districts are
+# counted in the overall figures only and never get a row of their own.
+MIN_LISTED_MUNICIPALITIES = 3
 MUNICIPAL_DISTRICT_KEYS = (
     "district_code",
     "fold",
@@ -314,7 +318,9 @@ def _municipal_tables(
             "interval_level": meta["level"],
         },
         "municipal_coverage_by_district": [
-            {key: r[key] for key in MUNICIPAL_DISTRICT_KEYS} for r in districts
+            {key: r[key] for key in MUNICIPAL_DISTRICT_KEYS}
+            for r in districts
+            if r["municipalities"] >= MIN_LISTED_MUNICIPALITIES
         ],
     }
 
@@ -497,7 +503,11 @@ def build_schema() -> dict[str, Any]:
                     {
                         "district_code": _str("Held-out district.", minLength=1),
                         "fold": _int("Fold number.", 0),
-                        "municipalities": _int("Municipalities in the district.", 1),
+                        "municipalities": _int(
+                            "Municipalities in the district. Districts with fewer than "
+                            f"{MIN_LISTED_MUNICIPALITIES} are in municipal_summary only.",
+                            MIN_LISTED_MUNICIPALITIES,
+                        ),
                         "calibration_municipalities": _int(
                             "Municipalities outside it that set its width.", 1
                         ),
