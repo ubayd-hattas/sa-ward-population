@@ -337,6 +337,7 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
         "train-baselines",
         "train-gbm",
         "train-intervals",
+        "train-municipal",
         "export",
     ]
     ee = next(s for s in default_stages() if s.name == "ee")
