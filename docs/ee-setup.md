@@ -150,3 +150,117 @@ in November), C8 is met, and the national 2022 extract starts on 1 December (T2.
 
 Asset paths in logs, reports and the metadata JSON are relative to the asset root, so the
 project ID does not appear in them.
+
+## T2.1b run order for 1 December 2026
+
+Written on 23 November 2026 from `uv run wardpop ee plan-national --month 2026-12`, run against
+the real `data/interim` (Western Cape done for every group, December log at 0 hours). Projections
+use the measured rates that command prints with their sources: buildings 2022 at 0.178
+EECU-seconds per km² (line 92 above), 2016 at 16 m at 6,489 seconds over the Western Cape (line
+110), land cover and the four small groups from R1's compute table (`review-notes/R1.md` lines
+108, 114 and 115). "Stop at" is 1.3 times the projection, the mark T1.9 used.
+
+### What Ubayd does first
+
+1. Read November's full-month use in Cloud Console (IAM & Admin, Quotas, row "Noncommercial
+   EECU-seconds per month", or Monitoring, Metrics Explorer, "Completed EECU-seconds"). Add a
+   row to the monthly readings table above with Google's figure in hours and "1 Dec 2026" in
+   the Read on column. Every extract and group command refuses to start until a row read in
+   December is there (decision C8, enforced in `wardpop.ee.budget.check_reading`).
+2. Compare it with the log's November total (70.23 h). If Google's figure is more than 5 hours
+   above the log, stop and tell the next Opus session before anything runs (T0.9).
+3. Sign in to Earth Engine in your browser: `uv run earthengine authenticate`. An agent cannot
+   do this step.
+4. Run `uv run wardpop ee plan-national` and check that it says the T0.9 reading is recorded,
+   December's log starts at 0.00 h, and the projected total is about 103 h of 110.
+
+### Commands, in order
+
+Run them one at a time. After each province, open its `.meta.json` and add up the
+`eecu_seconds` of its batches (the command also prints the total). Divide by 3,600 and compare
+with the projection.
+
+5. Upload the ward polygons for the eight provinces (about 0.004 EECU-seconds per chunk):
+   `uv run wardpop ee upload-wards --province EC --province FS --province GT --province KZN --province LIM --province MP --province NC --province NW`
+6. Buildings 2022, 8 m, version 3, one province at a time:
+   `uv run wardpop ee extract --province <P>`
+
+   | Province | Projected h | Stop at h | Month total after |
+   |---|---|---|---|
+   | EC | 8.35 | 10.86 | 8.35 |
+   | FS | 6.42 | 8.34 | 14.77 |
+   | GT | 0.90 | 1.17 | 15.67 |
+   | KZN | 4.67 | 6.07 | 20.34 |
+   | LIM | 6.22 | 8.08 | 26.56 |
+   | MP | 3.78 | 4.92 | 30.34 |
+   | NC | 18.44 | 23.97 | 48.78 |
+   | NW | 5.19 | 6.74 | 53.96 |
+
+7. Buildings 2016 at 16 m, count and volume (decisions F9 and F19):
+   `uv run wardpop ee extract --province <P> --year 2016 --scale 16`
+
+   | Province | Projected h | Stop at h | Month total after |
+   |---|---|---|---|
+   | EC | 2.35 | 3.06 | 56.31 |
+   | FS | 1.81 | 2.35 | 58.12 |
+   | GT | 0.25 | 0.33 | 58.37 |
+   | KZN | 1.31 | 1.71 | 59.69 |
+   | LIM | 1.75 | 2.28 | 61.44 |
+   | MP | 1.07 | 1.38 | 62.50 |
+   | NC | 5.19 | 6.75 | 67.70 |
+   | NW | 1.46 | 1.90 | 69.16 |
+
+8. Terrain, lights, GHSL and dense distance, in that order for each province:
+   `uv run wardpop ee group --group terrain_srtm --province <P>`, then the same with
+   `lights_2022`, `ghsl_2020` and `context_dense_2022`. R1 records one rate for the four
+   together, so the projection covers all four for a province.
+
+   | Province | Projected h (four groups) | Stop at h | Month total after |
+   |---|---|---|---|
+   | EC | 0.60 | 0.78 | 69.76 |
+   | FS | 0.46 | 0.60 | 70.22 |
+   | GT | 0.06 | 0.08 | 70.29 |
+   | KZN | 0.34 | 0.44 | 70.63 |
+   | LIM | 0.45 | 0.58 | 71.08 |
+   | MP | 0.27 | 0.36 | 71.35 |
+   | NC | 1.33 | 1.73 | 72.68 |
+   | NW | 0.37 | 0.49 | 73.06 |
+
+9. Land cover 2021, 10 m:
+   `uv run wardpop ee group --group landcover_2021 --province <P>`. Run
+   `uv run wardpop ee plan-national` before each province. The guard inside the command projects
+   land cover at 0.05 EECU-seconds per km², half the measured 0.0996, so it can let a province
+   start that the measured rate says will pass 110.
+
+   | Province | Projected h | Stop at h | Month total after |
+   |---|---|---|---|
+   | EC | 4.68 | 6.08 | 77.73 |
+   | FS | 3.59 | 4.67 | 81.32 |
+   | GT | 0.50 | 0.65 | 81.83 |
+   | KZN | 2.61 | 3.39 | 84.44 |
+   | LIM | 3.48 | 4.52 | 87.92 |
+   | MP | 2.12 | 2.75 | 90.04 |
+   | NC | 10.32 | 13.41 | 100.35 |
+   | NW | 2.90 | 3.77 | 103.26 |
+
+10. V3 polygons, last in the month (decision C5):
+    `uv run wardpop ee group --group v3_sizes --province <P>`. These tasks log about 0 EECU, so
+    there is no projection. Note each province's wall-clock time, and take the real cost from
+    the January T0.9 reading.
+
+### Stop and report if
+
+- A province's logged EECU is above its "Stop at" figure.
+- A command stops with "would pass the 110 h guard" or "no T0.9 reading".
+- A task ends FAILED or CANCELLED, or a check inside the command fails (ward codes, coverage,
+  schema). Rerunning the same command skips finished batches, so nothing is paid twice, but
+  find the cause first.
+- `plan-national` shows a step as "waits for next month". It moves to January, after the
+  January reading.
+
+### Known gap before the growth features
+
+`wardpop ee local-features` reads `buildings_2016_<P>.csv` (8 m), and the growth guard refuses
+two runs at different scales (`growth._settings` compares `scale_m`). The 16 m files from step 7
+are named `buildings_2016_<P>_s16.csv`. Growth for the eight provinces needs a code change, as a
+separate task, before it can use them. The extraction itself is not affected.
