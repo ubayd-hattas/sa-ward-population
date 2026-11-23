@@ -196,9 +196,18 @@ export function loadResults(): Results {
 }
 
 export function loadManifest(): Manifest {
-  const raw = readJson('manifest.json')
-  if (!isRecord(raw) || typeof raw.model_version !== 'string' || typeof raw.written !== 'string') {
-    throw new DataError('manifest.json is missing model_version or written.')
+  return parseManifest(readJson('manifest.json'))
+}
+
+/** Parse and check a manifest.json document. Throws DataError when a field is missing or empty. */
+export function parseManifest(raw: unknown): Manifest {
+  if (
+    !isRecord(raw) ||
+    typeof raw.model_version !== 'string' ||
+    typeof raw.written !== 'string' ||
+    raw.written.trim().length === 0
+  ) {
+    throw new DataError('manifest.json is missing model_version or written, or written is empty.')
   }
   const files = isRecord(raw.files) ? (raw.files as Record<string, string>) : {}
   return { model_version: raw.model_version, written: raw.written, files }

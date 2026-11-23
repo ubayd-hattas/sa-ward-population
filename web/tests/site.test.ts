@@ -81,6 +81,36 @@ describe('built pages', () => {
     expect(doi?.[1]).toContain('overflow-wrap:anywhere')
   })
 
+  it('shows the manifest "written" date in the footer of every page', () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(WEB, 'fixtures', 'pilot-synthetic', 'manifest.json'), 'utf-8'),
+    )
+    for (const page of pages) {
+      const footer = page.html.match(/<footer[\s\S]*?<\/footer>/)
+      expect(footer?.[0], page.name).toContain(`Release written: ${manifest.written}`)
+    }
+  })
+
+  it('makes the skip link and the three nav links reachable, with 44px tap targets', () => {
+    for (const page of pages) {
+      expect(page.html, page.name).toContain('href="#main"')
+      expect(page.html, page.name).toContain('id="main"')
+      const nav = page.html.match(/<nav aria-label="Main"[\s\S]*?<\/nav>/)?.[0] ?? ''
+      expect(nav.match(/<a /g)?.length, page.name).toBe(3)
+      expect(nav.match(/min-h-\[44px\]/g)?.length, page.name).toBe(3)
+    }
+  })
+
+  it('makes every scrollable table region focusable and labelled', () => {
+    const html = pages.find((p) => p.name === 'index.html')?.html ?? ''
+    const regions = [...html.matchAll(/<div[^>]*role="region"[^>]*>/g)].map((m) => m[0])
+    expect(regions).toHaveLength(3)
+    for (const tag of regions) {
+      expect(tag).toContain('tabindex="0"')
+      expect(tag).toContain('aria-label=')
+    }
+  })
+
   it('has 2022 in every title', () => {
     for (const page of pages) {
       const title = page.html.match(/<title>([^<]*)<\/title>/)
@@ -101,6 +131,22 @@ describe('built pages', () => {
     const robots = fs.readFileSync(path.join(OUT, 'robots.txt'), 'utf-8')
     expect(robots).toMatch(/User-agent: \*/)
     expect(robots).not.toMatch(/^Disallow:\s*\/\S*/m)
+  })
+})
+
+describe('response headers file (W5)', () => {
+  it('copies vercel.json into out/ with the three header rules for all paths', () => {
+    const config = JSON.parse(fs.readFileSync(path.join(OUT, 'vercel.json'), 'utf-8'))
+    expect(config.headers).toHaveLength(1)
+    expect(config.headers[0].source).toBe('/(.*)')
+    const headers = Object.fromEntries(
+      config.headers[0].headers.map((h: { key: string; value: string }) => [h.key, h.value]),
+    )
+    expect(headers).toEqual({
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    })
   })
 })
 

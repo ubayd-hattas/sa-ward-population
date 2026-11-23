@@ -61,11 +61,14 @@ Run these from any terminal. Replace the address with the one the CLI printed.
 ```
 curl -s https://sa-ward-population.vercel.app/ | grep -i "noindex"
 curl -s https://sa-ward-population.vercel.app/robots.txt
+curl -sI https://sa-ward-population.vercel.app/ | grep -i -E "x-robots-tag|x-content-type-options|referrer-policy"
+curl -sI https://sa-ward-population.vercel.app/data/results.json | grep -i -E "x-robots-tag|x-content-type-options|referrer-policy"
+curl -sI https://sa-ward-population.vercel.app/robots.txt | grep -i -E "x-robots-tag|x-content-type-options|referrer-policy"
 curl -s -o /dev/null -w "%{http_code}\n" https://sa-ward-population.vercel.app/data/ward_estimates.json
 curl -s -o /dev/null -w "%{http_code}\n" https://sa-ward-population.vercel.app/private/ward_estimates.json
 ```
 
-Expected: a `noindex` line, a `robots.txt` that allows crawling, and `404` for both ward file paths. Then open the site at phone and desktop width and read the pilot sentence on each page.
+Expected: a `noindex` line, `x-robots-tag: noindex, nofollow`, `x-content-type-options: nosniff` and `referrer-policy: strict-origin-when-cross-origin` on all three header checks, a `robots.txt` that allows crawling, and `404` for both ward file paths. Then open the site at phone and desktop width and read the pilot sentence on each page.
 
 ## Rolling back
 
@@ -75,7 +78,7 @@ On the Hobby plan Vercel can roll back only to the immediately previous producti
 
 - Vercel's current Hobby plan terms and fair-use limits. Read them on Vercel's pricing and limits pages before you rely on the free tier, and note the date here.
 - Whether the first CLI deploy of a plain folder needs any prompts answered, as above.
-- Whether Vercel adds an `X-Robots-Tag` header. The site relies on the meta tag.
+- The response headers from `out/vercel.json` (decision P10) are unverified until the next deploy. Whether Vercel applies `out/vercel.json` from a plain-folder deploy is unconfirmed. Until then the site relies on the meta tag.
 - Hobby plan rules about public sites that show modelled figures. Not looked at.
 
 ## Your yes
@@ -90,6 +93,6 @@ Run with curl against `https://sa-ward-population.vercel.app`:
 - `/data/ward_estimates.json` and `/private/ward_estimates.json` answer 404.
 - The page carries `<meta name="robots" content="noindex, nofollow"/>`. `robots.txt` is `User-agent: *` / `Allow: /`.
 - The unique deployment URL answers 302 (Vercel Authentication).
-- No `X-Robots-Tag` header, as expected.
+- No `X-Robots-Tag` header at that time, as expected. `out/vercel.json` (P10) was added afterwards and has not been seen live.
 
 Not done: a look at the live pages at phone and desktop width.

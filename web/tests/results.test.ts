@@ -2,7 +2,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { factorRange, percent, signed } from '../src/lib/format'
-import { DataError, checkPilotNotice, parseResults, readW4Sentence } from '../src/lib/results'
+import {
+  DataError,
+  checkPilotNotice,
+  parseManifest,
+  parseResults,
+  readW4Sentence,
+} from '../src/lib/results'
 import { compareWithBest, summariseCoverage } from '../src/lib/summary'
 
 const fixture: unknown = JSON.parse(
@@ -46,6 +52,20 @@ describe('parseResults', () => {
     const bad = copy()
     bad.pilot_notice = ''
     expect(() => parseResults(bad)).toThrow(/pilot_notice/)
+  })
+})
+
+describe('parseManifest', () => {
+  it('reads a manifest with a written date', () => {
+    expect(parseManifest({ model_version: 'v', written: '2026-11-21' }).written).toBe('2026-11-21')
+  })
+
+  it.each(['', '   '])('refuses an empty written string (%j)', (written) => {
+    expect(() => parseManifest({ model_version: 'v', written })).toThrow(DataError)
+  })
+
+  it('refuses a manifest with no written field', () => {
+    expect(() => parseManifest({ model_version: 'v' })).toThrow(DataError)
   })
 })
 
