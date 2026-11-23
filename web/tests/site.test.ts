@@ -81,6 +81,18 @@ describe('built pages', () => {
     expect(doi?.[1]).toContain('overflow-wrap:anywhere')
   })
 
+  it('gives the author and a mailto contact on the about page, and drops the old sentence', () => {
+    const about = pages.find((p) => p.name === 'about/index.html')?.html ?? ''
+    expect(about).not.toContain('No contact address is published during the pilot.')
+    expect(about).toContain('Ubayd Hattas')
+    expect(about).toContain('Author and contact')
+    const link = about.match(/<a [^>]*href="mailto:uhattas@gmail\.com"[^>]*>([^<]*)<\/a>/)
+    expect(link, 'mailto link').not.toBeNull()
+    expect(link?.[0]).toContain('aria-label="Email Ubayd Hattas at uhattas@gmail.com"')
+    expect(link?.[0]).toContain('overflow-wrap:anywhere')
+    expect(link?.[1]).toBe('uhattas@gmail.com')
+  })
+
   it('shows the manifest "written" date in the footer of every page', () => {
     const manifest = JSON.parse(
       fs.readFileSync(path.join(WEB, 'fixtures', 'pilot-synthetic', 'manifest.json'), 'utf-8'),
