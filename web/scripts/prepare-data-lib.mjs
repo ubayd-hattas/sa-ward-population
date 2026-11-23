@@ -9,6 +9,29 @@ import path from 'node:path'
 
 export const PUBLIC_FILES = ['results.json', 'manifest.json']
 export const DEFAULT_RELEASE_DIR = '../data/release/pilot-0.2.0'
+// The only top-level keys each public file may hold: the properties of its entry in the
+// release's schema.json (src/wardpop/export/pilot.py build_schema). A Python test checks that
+// these lists equal the schema, so a new table cannot slip through unreviewed (decision W11).
+export const ALLOWED_KEYS = {
+  'results.json': [
+    'title',
+    'estimate_year',
+    'pilot',
+    'pilot_notice',
+    'disclaimer',
+    'model_version',
+    'notes',
+    'baselines',
+    'model',
+    'model_beside_baselines',
+    'random_vs_spatial',
+    'coverage_by_district',
+    'interval_level',
+    'coverage_target',
+    'municipal_summary',
+  ],
+  'manifest.json': ['title', 'model_version', 'written', 'files', 'private_files', 'inputs'],
+}
 // Compared after normaliseKey. `wards` is also a count in results.json (wards scored), so it is
 // only refused as a list.
 // Municipality keys are refused too: the pilot names no municipality (decision W11).
@@ -148,6 +171,16 @@ export function prepareData({ sourceDir, fixtureDir, destDir, useFixture }) {
     // The manifest names the private ward file and its hash. The public copy leaves that out,
     // wherever it sits. It goes before the scan, because the private file name is not a fault.
     const stripped = stripPrivateFiles(parsed)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new PrepareDataError(`${name}: the top level is not an object.`)
+    }
+    const unknown = Object.keys(parsed).filter((key) => !ALLOWED_KEYS[name].includes(key))
+    if (unknown.length > 0) {
+      throw new PrepareDataError(
+        `${name}: unexpected top-level keys ${unknown.join(', ')}. Only the keys in the ` +
+          'release schema reach the public site (decision W11).',
+      )
+    }
     const bad = findForbidden(parsed)
     if (bad) {
       throw new PrepareDataError(

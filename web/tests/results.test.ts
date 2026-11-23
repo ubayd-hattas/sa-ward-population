@@ -59,6 +59,25 @@ describe('parseResults', () => {
     expect(() => parseResults(bad)).toThrow(/municipal_coverage_by_district/)
   })
 
+  it.each(['coverage_by_municipality', 'municipal_by_district', 'anything_else'])(
+    'refuses an extra top-level key, %s',
+    (key) => {
+      const bad = copy()
+      bad[key] = []
+      expect(() => parseResults(bad)).toThrow(new RegExp(`unexpected top-level keys: ${key}`))
+    },
+  )
+
+  it.each([
+    ['a negative count', { below: -1, inside: 20 }],
+    ['a fractional count', { inside: 17.5, below: 1.5 }],
+    ['counts that do not add up', { inside: 17 }],
+  ])('refuses a municipal summary with %s', (_label, change) => {
+    const bad = copy()
+    bad.municipal_summary = { ...(bad.municipal_summary as object), ...change }
+    expect(() => parseResults(bad)).toThrow(/municipal_summary/)
+  })
+
   it('refuses a code or name inside the municipal summary', () => {
     const bad = copy()
     bad.municipal_summary = { ...(bad.municipal_summary as object), district_code: 'CPT' }

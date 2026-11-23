@@ -665,6 +665,69 @@ def test_a_name_in_the_municipal_block_is_refused() -> None:
         pilot.municipal_summary_block({**good, "inside": 21})
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"below": -1, "inside": 25 - 2},  # adds up, but a negative count
+        {"inside": 22.0},  # a float where a whole count belongs
+        {"municipalities": 25.0},
+    ],
+)
+def test_municipal_counts_must_be_whole_and_not_negative(change: dict[str, Any]) -> None:
+    good = {
+        "municipalities": 25,
+        "inside": 22,
+        "below": 3,
+        "above": 0,
+        "coverage": 0.88,
+        "median_width_pct": 4.69,
+        "median_abs_municipal_error": 0.144,
+        "interval_level": 0.9,
+    }
+    with pytest.raises(pilot.ExportError, match="whole count"):
+        pilot.municipal_summary_block({**good, **change})
+
+
+def test_the_written_files_are_checked_against_schema_json(
+    tmp_path: Path, inputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked: list[Path] = []
+    real = pilot.check_release
+
+    def spy(directory: Path) -> list[str]:
+        checked.append(directory)
+        return real(directory)
+
+    monkeypatch.setattr(pilot, "check_release", spy)
+    out = _write(tmp_path, inputs)
+    assert checked == [out]
+
+
+def test_a_written_file_that_breaks_schema_json_fails_loudly(
+    tmp_path: Path, inputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "check_release", lambda directory: ["results.json $: broken"])
+    with pytest.raises(pilot.ExportError, match=r"written files break schema\.json"):
+        _write(tmp_path, inputs)
+
+
+def test_the_web_key_lists_match_the_schema() -> None:
+    """prepare-data and parseResults allow exactly the schema's top-level keys (W11)."""
+    import re
+
+    web = Path(__file__).resolve().parents[2] / "web"
+    files = pilot.build_schema()["files"]
+    lib = (web / "scripts" / "prepare-data-lib.mjs").read_text(encoding="utf-8")
+    for name in ("results.json", "manifest.json"):
+        block = re.search(re.escape(f"'{name}': [") + r"(.*?)\]", lib, re.S)
+        assert block is not None, name
+        assert re.findall(r"'([a-z_]+)'", block.group(1)) == list(files[name]["properties"])
+    results_ts = (web / "src" / "lib" / "results.ts").read_text(encoding="utf-8")
+    block = re.search(r"RESULTS_KEYS = \[(.*?)\]", results_ts, re.S)
+    assert block is not None
+    assert re.findall(r"'([a-z_]+)'", block.group(1)) == list(files["results.json"]["properties"])
+
+
 def test_a_name_in_the_stored_overall_row_is_refused(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:

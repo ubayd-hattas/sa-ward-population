@@ -282,6 +282,7 @@ MUNICIPAL_SUMMARY_KEYS = (
     "median_abs_municipal_error",
     "interval_level",
 )
+MUNICIPAL_COUNT_KEYS = ("municipalities", "inside", "below", "above")
 
 
 def _municipal_tables(
@@ -328,6 +329,12 @@ def municipal_summary_block(summary: Mapping[str, Any]) -> dict[str, Any]:
             or not math.isfinite(value)
         ):
             raise ExportError(f"municipal_summary.{key} is not a number: {value!r}")
+    for key in MUNICIPAL_COUNT_KEYS:
+        value = summary[key]
+        if not isinstance(value, int) or value < 0:  # 22.0 and -1 are refused
+            raise ExportError(
+                f"municipal_summary.{key} is not a whole count of 0 or more: {value!r}"
+            )
     if summary["inside"] + summary["below"] + summary["above"] != summary["municipalities"]:
         raise ExportError("municipal inside, below and above do not add up")
     return {key: summary[key] for key in MUNICIPAL_SUMMARY_KEYS}
@@ -728,4 +735,9 @@ def write_pilot(
     (out / PRIVATE_DIR).mkdir(parents=True, exist_ok=True)
     for name in FILES:
         (out / name).write_bytes(contents[name].encode("utf-8"))
+    # Checked again as written, against the schema.json just written, so what is on disk is
+    # what was checked.
+    written = check_release(out)
+    if written:
+        raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
     return out
