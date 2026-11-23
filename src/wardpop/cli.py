@@ -400,7 +400,7 @@ def ee_local_features(
     import polars as pl
 
     from wardpop.ee.context import LocalContextError, local_context
-    from wardpop.ee.growth import GrowthError, growth, input_meta
+    from wardpop.ee.growth import GrowthError, earlier_run, growth, input_meta, scales_used
 
     def read(name: str) -> pl.DataFrame:
         path = config.EE_DIR / name
@@ -410,18 +410,27 @@ def ee_local_features(
                 raise typer.Exit(code=2)
         return pl.read_csv(path, schema_overrides={"ward_id": pl.String})
 
-    later, earlier = read(f"buildings_2022_{province}.csv"), read(f"buildings_2016_{province}.csv")
+    # 2016: the 8 m run where one exists (the Western Cape's), else the 16 m run (decision F19).
+    try:
+        earlier_csv, earlier_meta = earlier_run(config.EE_DIR, province)
+    except GrowthError as err:
+        typer.echo(_ascii(str(err)), err=True)
+        raise typer.Exit(code=2) from None
+    later, earlier = read(f"buildings_2022_{province}.csv"), read(earlier_csv.name)
     later_meta = config.EE_DIR / f"buildings_2022_{province}.meta.json"
-    earlier_meta = config.EE_DIR / f"buildings_2016_{province}.meta.json"
     try:
         table = growth(later, earlier, later_meta, earlier_meta)
+        growth_inputs = {
+            **input_meta(later_meta, earlier_meta),
+            "scale_m": scales_used(later_meta, earlier_meta),
+        }
         local = local_context(_ward_table(), later, province)
     except (GrowthError, LocalContextError) as err:
         typer.echo(_ascii(f"local features stopped: {err}"), err=True)
         raise typer.Exit(code=1) from None
     created = datetime.now(UTC).isoformat(timespec="seconds")
     for name, frame, inputs in (
-        (f"growth_2016_2022_{province}", table, input_meta(later_meta, earlier_meta)),
+        (f"growth_2016_2022_{province}", table, growth_inputs),
         (f"context_local_{province}", local, input_meta(later_meta)),
     ):
         frame.write_csv(config.EE_DIR / f"{name}.csv")
@@ -429,7 +438,10 @@ def ee_local_features(
         (config.EE_DIR / f"{name}.meta.json").write_text(
             json.dumps(meta, indent=2), encoding="utf-8"
         )
-    typer.echo(f"Wrote growth_2016_2022_{province}.csv and context_local_{province}.csv")
+    typer.echo(
+        f"Wrote growth_2016_2022_{province}.csv (2016 from {earlier_csv.name}) and "
+        f"context_local_{province}.csv"
+    )
 
 
 @crosswalk_app.command("cut")

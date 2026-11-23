@@ -161,6 +161,41 @@ def test_cached_provinces_cost_nothing_and_do_not_block(tmp_path: Path) -> None:
     assert fs.fits and fs.cumulative_hours == pytest.approx(105.0)
 
 
+def test_fit_is_judged_on_the_guard_projection_when_it_is_higher(tmp_path: Path) -> None:
+    # V3 logs about 0 EECU, but the command's guard projects it at 0.1 EECU-s per km2 first.
+    v3 = Step(STEPS[-1].name, (Output("v3_{p}.csv", lambda _: None),), Rate(None, "t"), 0.1, ())
+    wards = ward_areas({"EC": 36_000.0, "NC": 396_000.0})  # guard: 1 h and 11 h
+    items = build_plan(tmp_path, 100.0, wards, guard_hours=110.0, steps=(v3,))
+    ec, nc = (next(i for i in items if i.province == p) for p in ("EC", "NC"))
+    assert ec.fits and ec.projected_hours == 0.0 and ec.guard_hours == pytest.approx(1.0)
+    assert ec.cumulative_hours == pytest.approx(100.0)  # the log gains nothing from V3
+    assert not nc.fits  # 100 + 11 h guard projection passes 110 (it fitted at 0 h before)
+    text = "\n".join(format_plan(items, 100.0, "2026-12", True, True))
+    assert "waits for next month (guard projects 11.00 h)" in text
+
+
+def test_december_run_order_v3_waits_from_the_northern_cape(tmp_path: Path) -> None:
+    # Province areas behind the step 6 table in docs/ee-setup.md (hours at 0.178 EECU-s per km2).
+    hours_2022 = {
+        "EC": 8.35,
+        "FS": 6.42,
+        "GT": 0.90,
+        "KZN": 4.67,
+        "LIM": 6.22,
+        "MP": 3.78,
+        "NC": 18.44,
+        "NW": 5.19,
+    }
+    wards = ward_areas({p: h * 3600 / 0.178 for p, h in hours_2022.items()})
+    items = build_plan(tmp_path, 0.0, wards)  # no WC row: area 0, nothing to run
+    landcover = [i for i in items if i.step.name.startswith("land cover") and i.province != "WC"]
+    assert all(i.fits for i in landcover)
+    assert landcover[-1].cumulative_hours == pytest.approx(103.26, abs=0.1)
+    v3 = {i.province: i.fits for i in items if i.step.name.startswith("V3")}
+    assert [p for p in hours_2022 if v3[p]] == ["EC", "FS", "GT", "KZN", "LIM", "MP"]
+    assert not v3["NC"] and not v3["NW"]
+
+
 def test_without_a_ward_table_the_eight_provinces_use_r1s_area(tmp_path: Path) -> None:
     items = build_plan(tmp_path, 0.0, None)
     eight = [i for i in items if i.province == "8 provinces"]
@@ -171,12 +206,20 @@ def test_without_a_ward_table_the_eight_provinces_use_r1s_area(tmp_path: Path) -
 
 
 def test_format_flags_a_guard_rate_below_the_measured_rate(tmp_path: Path) -> None:
-    items = build_plan(tmp_path, 0.0, None)
+    low = Step("low guard", (Output("low_{p}.csv", lambda _: None),), Rate(0.2, "test"), 0.1, ())
+    items = build_plan(tmp_path, 0.0, None, steps=(low,))
     text = "\n".join(format_plan(items, 0.0, "2026-12", False, False))
     assert "No ward table" in text and "No EECU log found" in text
-    landcover = next(line for line in text.splitlines() if line.startswith("  land cover"))
-    assert "guard projects LESS than measured" in landcover
+    line = next(line for line in text.splitlines() if line.startswith("  low guard"))
+    assert "guard projects LESS than measured" in line
     assert all(ord(c) < 128 for c in text)  # Windows consoles
+
+
+def test_no_real_guard_projects_less_than_its_measured_rate(tmp_path: Path) -> None:
+    # Land cover's guard was 0.05 against a measured 0.0997 until the PR #42 review.
+    text = "\n".join(format_plan(build_plan(tmp_path, 0.0, None), 0.0, "2026-12", False, False))
+    assert "guard projects LESS than measured" not in text
+    assert GROUPS["landcover_2021"].eecu_per_km2_guess == 0.10
 
 
 def test_cli_plan_runs_with_no_data_and_never_signs_in(

@@ -6,9 +6,12 @@ what this month has used so far) and the cached per-province CSVs (for what is a
 
 Each step's cost is a measured rate from an earlier run, in EECU-seconds per km2, times the
 area still to extract. The rates below are copied from the docs, with the line each comes from,
-and are not tuned. A step fits if the month's logged hours plus every projection before it, plus
-its own, stay within the 110-hour guard (decision C2). Steps run in the T2.1b order, and once one
-step does not fit, every later step waits for the next month too, so the order is kept.
+and are not tuned. The month total adds each step at its measured rate, since that is what the
+log will show. A step fits if that total plus the larger of its measured projection and the
+code's own guard projection stays within the 110-hour guard (decision C2): the guard inside the
+command refuses on its own projection, so a step the measured rate allows can still be refused.
+Steps run in the T2.1b order, and once one step does not fit, every later step waits for the
+next month too, so the order is kept.
 
 Rate sources are line numbers at commit 551280b; the checklist added to `ee-setup.md` later is
 appended at the end of that file, so these lines do not move.
@@ -188,6 +191,7 @@ class Item:
     area_km2: float
     statuses: tuple[str, ...]  # one per output of the step
     projected_hours: float  # 0 when done; 0 logged for V3 (cost unknown, C5)
+    guard_hours: float  # what the command's own guard projects before it starts; 0 when done
     cumulative_hours: float  # month total after this item, if it runs (done items add nothing)
     fits: bool
 
@@ -202,6 +206,10 @@ class Item:
 
 def projected_hours(rate: Rate, area_km2: float) -> float:
     return 0.0 if rate.seconds_per_km2 is None else rate.seconds_per_km2 * area_km2 / 3600
+
+
+def guard_projection(step: Step, area_km2: float) -> float:
+    return step.guard_rate * area_km2 / 3600
 
 
 def province_areas(wards: pl.DataFrame) -> dict[str, tuple[int, float]]:
@@ -239,13 +247,14 @@ def build_plan(
             )
             done = all(s == "done" for s in statuses)
             hours = 0.0 if done else projected_hours(step.rate, area)
-            fits = not done and not blocked and cumulative + hours <= guard_hours
+            guard = 0.0 if done else guard_projection(step, area)
+            fits = not done and not blocked and cumulative + max(hours, guard) <= guard_hours
             if not done and not fits:
                 blocked = True
             if fits:
                 cumulative += hours
             items.append(
-                Item(step, label, n_wards, area, statuses, hours, cumulative, fits or done)
+                Item(step, label, n_wards, area, statuses, hours, guard, cumulative, fits or done)
             )
     return items
 
@@ -313,6 +322,9 @@ def format_plan(
             verdict, proj, stop, total = "done (cached)", "-", "-", "-"
         else:
             verdict = "fits" if item.fits else "waits for next month"
+            unmeasured = item.step.rate.seconds_per_km2 is None
+            if item.guard_hours > item.projected_hours and (unmeasured or not item.fits):
+                verdict += f" (guard projects {item.guard_hours:.2f} h)"
             if item.step.rate.seconds_per_km2 is None:
                 verdict += " (cost from Cloud Monitoring, C5)"
             proj = f"{item.projected_hours:.2f}"

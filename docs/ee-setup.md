@@ -229,8 +229,9 @@ with the projection.
 9. Land cover 2021, 10 m:
    `uv run wardpop ee group --group landcover_2021 --province <P>`. Run
    `uv run wardpop ee plan-national` before each province. The guard inside the command projects
-   land cover at 0.05 EECU-seconds per km², half the measured 0.0996, so it can let a province
-   start that the measured rate says will pass 110.
+   land cover at 0.10 EECU-seconds per km², just above the measured 0.0997
+   (`docs/notes/feature-groups.md`). It was 0.05 until 23 November; changing it does not make
+   the cached Western Cape land cover look stale.
 
    | Province | Projected h | Stop at h | Month total after |
    |---|---|---|---|
@@ -245,8 +246,13 @@ with the projection.
 
 10. V3 polygons, last in the month (decision C5):
     `uv run wardpop ee group --group v3_sizes --province <P>`. These tasks log about 0 EECU, so
-    there is no projection. Note each province's wall-clock time, and take the real cost from
-    the January T0.9 reading.
+    there is no measured projection and the month total stays at about 103 h. But the guard
+    inside the command projects V3 at 0.1 EECU-seconds per km² (`polygons.py`) before it starts,
+    and `plan-national` judges fit the same way, on the larger of the measured and the guard
+    projection. From 103.26 h that lets EC, FS, GT, KZN, LIM and MP start (the largest, EC, is
+    about 4.7 h by the guard). The Northern Cape is about 10.4 h by the guard, which passes 110,
+    so NC and then NW wait for January: the plan keeps the order. Note each province's
+    wall-clock time, and take the real cost from the January T0.9 reading.
 
 ### Stop and report if
 
@@ -258,9 +264,16 @@ with the projection.
 - `plan-national` shows a step as "waits for next month". It moves to January, after the
   January reading.
 
-### Known gap before the growth features
+### Growth features from the 16 m files
 
-`wardpop ee local-features` reads `buildings_2016_<P>.csv` (8 m), and the growth guard refuses
-two runs at different scales (`growth._settings` compares `scale_m`). The 16 m files from step 7
-are named `buildings_2016_<P>_s16.csv`. Growth for the eight provinces needs a code change, as a
-separate task, before it can use them. The extraction itself is not affected.
+`wardpop ee local-features --province <P>` reads `buildings_2016_<P>.csv` (8 m) where it
+exists, and `buildings_2016_<P>_s16.csv` (step 7) otherwise. Only the Western Cape has an 8 m
+2016 file, so the other eight provinces read 16 m. The growth guard accepts 2016 at 16 m
+against 2022 at 8 m for count and unmasked volume, the pair the T2.1a check passed (decision
+F19), and still refuses any other scale pair, source or count and volume definition. The growth
+meta file records the scale of each input under `scale_m`. With neither 2016 file, the command
+stops and names `uv run wardpop ee extract --province <P> --year 2016 --scale 16`.
+
+The Western Cape growth table keeps reading the 8 m 2016 file. Ubayd decided on 23 November not
+to rebuild it at 16 m (decision F20), so the 8 m file wins even though
+`buildings_2016_WC_s16.csv` from T2.1a sits beside it.

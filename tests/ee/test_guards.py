@@ -7,6 +7,8 @@
 """
 
 import ast
+import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -19,7 +21,8 @@ from wardpop.ee import budget
 from wardpop.ee.budget import BudgetError, check_budget, check_reading, reading_dates
 from wardpop.ee.buildings import BuildingParams, extract_province
 from wardpop.ee.feature_groups import GROUPS
-from wardpop.ee.groups import extract_group
+from wardpop.ee.groups import GroupBatch, extract_group
+from wardpop.ee.landcover import CLASSES
 from wardpop.ee.upload import upload_province
 
 EE_SRC = Path(__file__).resolve().parents[2] / "src" / "wardpop" / "ee"
@@ -121,6 +124,30 @@ def test_long_month_names_are_read(tmp_path: Path) -> None:
     assert check_reading(doc, DEC_1) == date(2026, 12, 1)
 
 
+def test_a_read_on_date_after_today_refuses(tmp_path: Path) -> None:
+    late = readings_doc(tmp_path / "doc.md", date(2026, 12, 2))  # read "tomorrow"
+    with pytest.raises(BudgetError, match=r"after today .* '1 Dec 2026'"):
+        check_reading(late, DEC_1)
+    # Even with a good reading this month, a future row still refuses.
+    both = readings_doc(tmp_path / "both.md", date(2026, 12, 1), date(2027, 1, 1))
+    with pytest.raises(BudgetError, match="after today"):
+        check_reading(both, DEC_1)
+    log = write_log(tmp_path / "log.csv", DEC_1, 0.0)
+    with pytest.raises(BudgetError, match="after today"):
+        check_budget(log, 0.1, now=DEC_1, readings_doc=late)
+
+
+def test_a_reading_made_today_is_accepted(tmp_path: Path) -> None:
+    doc = readings_doc(tmp_path / "doc.md", DEC_1.date())
+    assert check_reading(doc, DEC_1) == date(2026, 12, 1)
+
+
+def test_the_missing_reading_message_names_the_date_format(tmp_path: Path) -> None:
+    doc = readings_doc(tmp_path / "doc.md", date(2026, 11, 16))
+    with pytest.raises(BudgetError, match=r"'1 Dec 2026' in the 'Read on' column"):
+        check_reading(doc, DEC_1)
+
+
 def test_no_building_export_starts_without_this_months_reading(
     wards: pl.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,3 +244,41 @@ def test_a_cached_group_starts_no_task_on_rerun(wards: pl.DataFrame, tmp_path: P
     started = len(fake.started)
     extract_group(*args, echo=quiet, sleep=nosleep)
     assert len(fake.started) == started
+
+
+class LandCoverFake(GroupFake):
+    """Land cover rows whose class areas add up to the valid area, so the shares sum to 1."""
+
+    def start_group_export(self, batch: GroupBatch) -> str:
+        self.group_batches.append(batch)
+        rows: list[dict[str, object]] = []
+        for w in batch.ward_ids:
+            area = self.areas[w] * 1e6
+            row: dict[str, object] = {f"{n}_m2": area / len(CLASSES) for n in CLASSES}
+            rows.append({"ward_id": w, **row, "valid_area_m2": area})
+        return self._start(batch.description, batch.output, rows)
+
+
+def test_a_new_guard_rate_keeps_the_cached_land_cover(wards: pl.DataFrame, tmp_path: Path) -> None:
+    """The Western Cape land cover was run with a 0.05 guard; 0.10 must not make it look stale.
+
+    A rerun there costs about 3.6 EECU-hours, so neither the export key nor the plan's status
+    may read the guard rate. (The features stage compares only the group key and version.)
+    """
+    from wardpop.ee.plan import STEPS, output_status
+
+    current = GROUPS["landcover_2021"]
+    old = replace(current, eecu_per_km2_guess=0.05)
+    assert old.key_hash() == current.key_hash()
+    fake = LandCoverFake(wards)
+    log = tmp_path / "log.csv"
+    chunks = upload_province(fake, wards, "WC", log, echo=quiet, sleep=nosleep)
+    ee_dir = tmp_path / "ee"
+    extract_group(fake, old, wards, "WC", chunks, ee_dir, log, echo=quiet, sleep=nosleep)
+    meta = json.loads((ee_dir / "landcover_2021_WC.meta.json").read_text(encoding="utf-8"))
+    assert meta["group"]["eecu_per_km2_guess"] == 0.05  # the full record, guard rate included
+    landcover_step = next(s for s in STEPS if s.name.startswith("land cover"))
+    assert output_status(landcover_step.outputs[0], ee_dir, "WC") == "done"
+    started = len(fake.started)
+    extract_group(fake, current, wards, "WC", chunks, ee_dir, log, echo=quiet, sleep=nosleep)
+    assert len(fake.started) == started  # every batch skipped: no task, no EECU

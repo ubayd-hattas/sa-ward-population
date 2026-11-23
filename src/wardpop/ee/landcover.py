@@ -58,7 +58,10 @@ GROUP = Group(
         for name, codes in CLASSES.items()
     ),
     finalise=finalise,
-    eecu_per_km2_guess=0.05,
+    # The Western Cape full run measured 0.0997 EECU-s per km2 (docs/notes/feature-groups.md,
+    # land cover row). The guard only projects with this; the cache keys and the staleness
+    # checks never read it, so changing it leaves the Western Cape land cover cached.
+    eecu_per_km2_guess=0.10,
     settings=(("classes", tuple(CLASSES.items())),),  # a tuple keeps Group hashable
 )
 

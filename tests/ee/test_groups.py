@@ -287,7 +287,7 @@ def test_growth_needs_matching_runs(tmp_path: Path) -> None:
     assert out["count_change"].to_list() == [2.0, 5.0]
     assert out["count_ratio"].to_list() == [1.2, None]
     with pytest.raises(GrowthError, match="settings differ"):
-        growth(later, earlier, a, write_meta(tmp_path / "c.json", 2016, scale=16.0))
+        growth(later, earlier, a, write_meta(tmp_path / "c.json", 2016, scale=4.0))
     with pytest.raises(GrowthError, match="method version"):
         growth(later, earlier, write_meta(tmp_path / "d.json", 2022, version=None), b)
     with pytest.raises(GrowthError, match="method version '1'"):
