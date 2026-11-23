@@ -23,14 +23,15 @@ GUARD_HOURS = 110.0  # what the log may reach: the cap less 10 h for unlogged us
 EE_SETUP_DOC: Path = config.REPO_ROOT / "docs" / "ee-setup.md"
 READINGS_HEADING = "Monthly readings (task T0.9"  # the line that introduces the T0.9 table
 READ_ON_FORMATS = ("%d %b %Y", "%d %B %Y")  # "1 Dec 2026" or "1 December 2026"
+MONTH_FORMATS = ("%B %Y", "%b %Y")  # the Month column, "November 2026"
 
 
 class BudgetError(Exception):
     """The next batch would take this month's EECU past the cap, or the meter is unread."""
 
 
-def reading_dates(doc: Path) -> list[date]:
-    """The 'Read on' dates of T0.9 rows that hold a figure from Google's counter.
+def reading_rows(doc: Path) -> list[tuple[str, str]]:
+    """(Month, Read on) cells of T0.9 rows that hold a figure from Google's counter.
 
     A row counts only if its Google column starts with a number, so a row added with an empty
     or placeholder figure does not unlock the month.
@@ -41,7 +42,7 @@ def reading_dates(doc: Path) -> list[date]:
     start = next((i for i, line in enumerate(lines) if line.startswith(READINGS_HEADING)), None)
     if start is None:
         return []
-    dates: list[date] = []
+    rows: list[tuple[str, str]] = []
     in_table = False
     for line in lines[start + 1 :]:
         if not line.startswith("|"):
@@ -52,13 +53,27 @@ def reading_dates(doc: Path) -> list[date]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) < 4 or not re.match(r"\d", cells[2]):
             continue  # header, separator, or no figure from Google
-        for fmt in READ_ON_FORMATS:
-            try:
-                dates.append(datetime.strptime(cells[-1], fmt).date())
-                break
-            except ValueError:
-                continue
-    return dates
+        rows.append((cells[0], cells[-1]))
+    return rows
+
+
+def _parse(text: str, formats: tuple[str, ...]) -> date | None:
+    for fmt in formats:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def parse_read_on(text: str) -> date | None:
+    return _parse(text, READ_ON_FORMATS)
+
+
+def reading_dates(doc: Path) -> list[date]:
+    """The 'Read on' dates that parse, of T0.9 rows that hold a figure from Google's counter."""
+    parsed = (parse_read_on(read_on) for _, read_on in reading_rows(doc))
+    return [d for d in parsed if d is not None]
 
 
 READ_ON_EXAMPLE = "1 Dec 2026"  # how the Read on column is written; "1 December 2026" also works
@@ -71,13 +86,32 @@ def check_reading(doc: Path, now: datetime | None = None) -> date:
     is a typo or was written ahead of time, and it must not unlock the month.
     """
     today = (now or datetime.now(UTC)).date()
-    dates = reading_dates(doc)
+    dates: list[date] = []
+    for month_cell, read_on in reading_rows(doc):
+        read = parse_read_on(read_on)
+        if read is None:
+            raise BudgetError(
+                f"the T0.9 table in {doc.name} has a 'Read on' date that cannot be read: "
+                f"{read_on!r}. Write it as '{READ_ON_EXAMPLE}' (or '1 December 2026'), then run "
+                "this again (decision C8)"
+            )
+        month = _parse(month_cell, MONTH_FORMATS)
+        # The figure may be for an earlier month (November's total is read on 1 December), but
+        # it cannot be read before the month it describes has started.
+        if month is not None and (read.year, read.month) < (month.year, month.month):
+            raise BudgetError(
+                f"the T0.9 row for {month_cell} in {doc.name} says it was read on {read_on}, "
+                "before that month began. Check the Month and 'Read on' columns, then run this "
+                "again (decision C8)"
+            )
+        dates.append(read)
     future = sorted(d for d in dates if d > today)
     if future:
         raise BudgetError(
-            f"the T0.9 table in {doc.name} has a 'Read on' date after today ({today:%d %b %Y}): "
-            f"{future[0]:%d %b %Y}. Write the date the meter was read, as '{READ_ON_EXAMPLE}', "
-            "then run this again (decision C8)"
+            f"the T0.9 table in {doc.name} has a 'Read on' date after today (UTC), "
+            f"{today:%d %b %Y}: {future[0]:%d %b %Y}. Before 02:00 SAST on the 1st the UTC date "
+            "is still the previous day, so wait until then. Write the date the meter was read, "
+            f"as '{READ_ON_EXAMPLE}', then run this again (decision C8)"
         )
     this_month = [d for d in dates if (d.year, d.month) == (today.year, today.month)]
     if not this_month:
