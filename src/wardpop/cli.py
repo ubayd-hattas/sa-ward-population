@@ -36,7 +36,7 @@ STAGES: dict[str, str] = {
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
 IMPLEMENTED: frozenset[str] = frozenset(
-    {"ingest", "crosswalk", "ee", "features", "folds", "train", "export"}
+    {"ingest", "crosswalk", "ee", "features", "folds", "train", "export", "all"}
 )
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
@@ -744,6 +744,30 @@ def export(
         typer.echo(_ascii(f"export stopped: {err}"), err=True)
         raise typer.Exit(code=2) from None
     typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}/ (4 files, checked)")
+
+
+@app.command("all", help=STAGES["all"])
+def run_all(
+    from_stage: Annotated[
+        str | None, typer.Option("--from", help="Start at this stage; earlier ones are left alone.")
+    ] = None,
+    only: Annotated[str | None, typer.Option(help="Run just this stage.")] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Say what would run and why. Writes nothing.")
+    ] = False,
+    force: Annotated[bool, typer.Option(help="Run the selected stages even if unchanged.")] = False,
+) -> None:
+    """The pilot pipeline. Earth Engine is never run: the cached exports must already exist."""
+    from wardpop.pipeline import Options, default_stages, manifest_path, run_pipeline
+
+    code = run_pipeline(
+        default_stages(),
+        manifest_path(),
+        Options(only=only, from_stage=from_stage, dry_run=dry_run, force=force),
+        typer.echo,
+    )
+    if code:
+        raise typer.Exit(code=code)
 
 
 def _stub(stage: str) -> Callable[[], None]:
