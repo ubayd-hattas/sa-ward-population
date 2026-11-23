@@ -436,6 +436,11 @@ def default_stages() -> list[Stage]:
         predictions / "intervals_pilot_wc.parquet",
         predictions / "intervals_pilot_wc_calibration.parquet",
     )
+
+    def municipal_run() -> None:
+        cli.train(model="municipal", scheme="pilot_wc", write_results=True, track=False)
+
+    municipal_file = predictions / "municipal_pilot_wc.parquet"
     release = pilot.release_dir()
     release_files = tuple(release / name for name in pilot.FILES)
 
@@ -510,6 +515,22 @@ def default_stages() -> list[Stage]:
             params={"scheme": "pilot_wc", "lgbm": dict(config.PILOT_LGBM_PARAMS)},
         ),
         Stage(
+            "train-municipal",
+            "Add the pilot municipal intervals and their summary (decision M23).",
+            _call(municipal_run),
+            inputs=(
+                population,
+                wards_2020,
+                *gbm_files("pilot_wc"),
+                *intervals_files,
+                intervals_files[0].with_suffix(".meta.json"),
+            ),
+            outputs=(municipal_file,),
+            sidecars=(municipal_file.with_suffix(".meta.json"),),
+            code=shared,
+            params={"scheme": "pilot_wc"},
+        ),
+        Stage(
             "export",
             "Write the pilot release files (`export --pilot`).",
             _call(lambda: cli.export(pilot=True)),
@@ -522,6 +543,7 @@ def default_stages() -> list[Stage]:
                 *(gbm_files("random_5fold")),
                 *intervals_files,
                 intervals_files[0].with_suffix(".meta.json"),
+                municipal_file.with_suffix(".meta.json"),
             ),
             outputs=release_files,
             code=shared,

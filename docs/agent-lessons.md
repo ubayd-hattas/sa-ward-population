@@ -18,3 +18,4 @@ Every worker reads this before planning a task. Each entry is something that wen
 - **2026-11-22, T4.4p, PR #27.** Ward records need `boundary_year`. The review on PR #27 found it missing from the export.
 - **2026-11-22, RP review item 4.** A `robots.txt` Disallow stops crawlers from reading the `noindex` tag, so the page can still be indexed from links. Allow crawling and rely on `noindex` in the page.
 - **2026-11-22, run process.** `git worktree remove` can hang on Windows while a test run still holds `.venv`. Stop the test run first, then remove the worktree.
+- **2026-11-23, municipal summary (M23).** A per-district count can still describe one place: the Cape Town district holds one municipality, so its row says whether that one total is inside. Check the group sizes of any "summary only" table before calling it unnamed.

@@ -289,3 +289,59 @@ CALIBRATION_SCORES = pa.DataFrameSchema(
     unique=["ward_id", "calibrates_fold"],
     name="calibration_scores",
 )
+
+
+# Pilot municipal intervals (decision M23). One row per Western Cape municipality: the summed
+# out-of-fold ward estimates, the district's municipal width and the rounded interval, beside
+# Stats SA's summed ward figures. Stays in data/processed: never published (decision W11).
+MUNICIPAL_INTERVALS = pa.DataFrameSchema(
+    {
+        "muni_code": pa.Column(pl.String, pa.Check.str_matches(r"^[A-Z]+\d*$"), unique=True),
+        "district_code": pa.Column(pl.String, pa.Check.str_matches(r"^[A-Z]+\d*$")),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["pilot_wc"])),
+        "fold": _fold(6),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(2)),
+        "level": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(1)]),
+        "predicted": pa.Column(pl.Float64, pa.Check.gt(0)),
+        "width_log": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "interval_low": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "estimate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "interval_high": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "statssa_total": pa.Column(pl.Float64, pa.Check.gt(0)),
+    },
+    checks=[
+        _row_check(pl.col("interval_low") <= pl.col("estimate"), "low is at most the estimate"),
+        _row_check(pl.col("estimate") <= pl.col("interval_high"), "the estimate is at most high"),
+    ],
+    strict=True,
+    ordered=True,
+    name="municipal_intervals",
+)
+
+
+# The published municipal summary (decisions M23, W11). One row per held-out district and a
+# last row, district "All". Counts only: no municipality code, name, estimate or interval.
+MUNICIPAL_SUMMARY = pa.DataFrameSchema(
+    {
+        "district_code": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
+        "fold": _fold(6, nullable=True),
+        "municipalities": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "calibration_municipalities": pa.Column(pl.Int64, pa.Check.ge(1), nullable=True),
+        "inside": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "below": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "above": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "coverage": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "median_width_pct": pa.Column(pl.Float64, pa.Check.ge(0)),
+    },
+    checks=[
+        _row_check(
+            pl.col("inside") + pl.col("below") + pl.col("above") == pl.col("municipalities"),
+            "inside, below and above add up to the municipalities",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["district_code"],
+    name="municipal_summary",
+)

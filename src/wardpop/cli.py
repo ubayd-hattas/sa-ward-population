@@ -680,7 +680,7 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    if model not in ("baselines", "gbm", "intervals"):
+    if model not in ("baselines", "gbm", "intervals", "municipal"):
         typer.echo(
             f"train: model {model!r} is not built yet. Use `baselines`, `gbm` or `intervals`.",
             err=True,
@@ -708,6 +708,15 @@ def train(
             overall = float(coverage.filter(coverage["fold"].is_null())["coverage"][0])
             coverage_inside = COVERAGE_TARGET[0] <= overall <= COVERAGE_TARGET[1]
             key, table = f"intervals:{scheme}", coverage_markdown(coverage)
+        elif model == "municipal":  # pilot municipal summary from stored files (M23)
+            from wardpop.models.municipal import MunicipalError, run_municipal, summary_markdown
+
+            try:
+                summary, municipal_meta, path = run_municipal(scheme)
+            except MunicipalError as err:
+                raise BaselineError(str(err)) from err
+            error = float(municipal_meta["median_abs_municipal_error"])  # type: ignore[arg-type]
+            key, table = f"municipal:{scheme}", summary_markdown(summary, error)
         else:
             from wardpop.models.gbm import ModelError, run_model, shuffled_check_line
 

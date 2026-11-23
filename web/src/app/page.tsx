@@ -27,6 +27,8 @@ export default function ResultsPage() {
   const level = Math.round(results.interval_level * 100)
   const coverage = summariseCoverage(results)
   const modelRow = results.model[0]
+  const municipal = results.municipal_summary
+  const municipalLevel = Math.round(municipal.interval_level * 100)
   const comparisons = (
     ['median_abs_pct_error', 'rmse_log_density', 'median_abs_municipal_error'] as const
   )
@@ -309,6 +311,81 @@ export default function ResultsPage() {
           </p>
         </>
       )}
+
+      <h2>Municipal intervals: a summary only</h2>
+      <p>
+        Summing a municipality&rsquo;s ward estimates gives a municipal model estimate. Each one
+        also gets a {municipalLevel}% interval, with one width per held-out district, set only
+        from the municipalities in the other districts. This page shows how many of Stats
+        SA&rsquo;s municipal totals (Census 2022, which Stats SA&rsquo;s ward-level small area
+        population estimates add up to) fall inside their interval. It names no municipality and
+        shows no municipal estimate, interval or difference.
+      </p>
+      <p className="rounded border-2 border-ink px-4 py-3 font-semibold" data-municipal-statement>
+        Stats SA&rsquo;s total falls inside the interval for {municipal.inside} of{' '}
+        {municipal.municipalities} municipalities ({percent(municipal.coverage)}). The median
+        interval is {percent(municipal.median_width_pct, 0)} of the estimate wide. The median
+        municipal error of the estimates is {percent(municipal.median_abs_municipal_error)}.
+      </p>
+      <TableFigure
+        caption={`Municipal totals inside the ${municipalLevel}% interval, by held-out district`}
+        pilotNotice={notice}
+        empty={results.municipal_coverage_by_district.length === 0}
+      >
+        <thead>
+          <tr>
+            <th scope="col" className={th}>District</th>
+            <th scope="col" className={th}>Municipalities</th>
+            <th scope="col" className={th}>Calibration municipalities</th>
+            <th scope="col" className={th}>Inside the interval</th>
+            <th scope="col" className={th}>Below the interval</th>
+            <th scope="col" className={th}>Above the interval</th>
+          </tr>
+        </thead>
+        <tbody>
+          {results.municipal_coverage_by_district.map((row) => (
+            <tr key={row.district_code}>
+              <th scope="row" className={`${td} font-semibold`}>{districtName(row.district_code)}</th>
+              <td className={td}>{row.municipalities}</td>
+              <td className={td}>{row.calibration_municipalities}</td>
+              <td className={td}>{row.inside}</td>
+              <td className={td}>{row.below}</td>
+              <td className={td}>{row.above}</td>
+            </tr>
+          ))}
+          <tr className="bg-brand-50">
+            <th scope="row" className={`${td} font-semibold`}>All municipalities</th>
+            <td className={td}>{municipal.municipalities}</td>
+            <td className={td}>not applicable</td>
+            <td className={td}>{municipal.inside}</td>
+            <td className={td}>{municipal.below}</td>
+            <td className={td}>{municipal.above}</td>
+          </tr>
+        </tbody>
+      </TableFigure>
+      <ul>
+        <li>
+          Coverage is measured in held-out districts, not guaranteed. There is no target for it:
+          the rule was fixed before the first run and is kept whatever coverage comes out.
+        </li>
+        <li>
+          With {municipal.municipalities} municipalities in {municipal.districts} districts these
+          counts are rough: one municipality moves coverage by about{' '}
+          {Math.round(100 / Math.max(municipal.municipalities, 1))} points.
+        </li>
+        <li>
+          Cape Town is one municipality and also its own district, so its width comes only from
+          the smaller municipalities elsewhere.
+        </li>
+        <li>
+          The interval covers model error only. It does not cover uncertainty in Stats SA&rsquo;s
+          figures or in the census itself.
+        </li>
+        <li>
+          A difference between a model estimate and a Stats SA total shows that two methods
+          disagree. It does not show which is closer.
+        </li>
+      </ul>
 
       <p className="mt-10">
         See <Link href="/method/" className="link">method and limits</Link> for how the estimates

@@ -30,7 +30,7 @@ The crosswalk is not part of `all`. It is a tested negative result that feeds no
 
 ## The first run on an existing `data/`
 
-Nothing is recorded yet, so the first `all` reruns every stage, even if the files are already there. That means new MLflow runs, `docs/results.md` rewritten, and `data/release/pilot-0.1.0/` rewritten in place with a new `written` date. Run `uv run wardpop all --dry-run` first to see what would happen.
+Nothing is recorded yet, so the first `all` reruns every stage, even if the files are already there. That means new MLflow runs, `docs/results.md` rewritten, and `data/release/pilot-0.2.0/` rewritten in place with a new `written` date. Run `uv run wardpop all --dry-run` first to see what would happen.
 
 ## Skipping
 

@@ -262,5 +262,72 @@
   "coverage_target": [
     0.88,
     0.92
+  ],
+  "municipal_summary": {
+    "municipalities": 21,
+    "districts": 6,
+    "inside": 18,
+    "below": 1,
+    "above": 2,
+    "coverage": 0.8571428571428571,
+    "median_width_pct": 3.5,
+    "median_abs_municipal_error": 0.15,
+    "interval_level": 0.9
+  },
+  "municipal_coverage_by_district": [
+    {
+      "district_code": "CPT",
+      "fold": 0,
+      "municipalities": 1,
+      "calibration_municipalities": 20,
+      "inside": 1,
+      "below": 0,
+      "above": 0
+    },
+    {
+      "district_code": "BB1",
+      "fold": 1,
+      "municipalities": 4,
+      "calibration_municipalities": 17,
+      "inside": 4,
+      "below": 0,
+      "above": 0
+    },
+    {
+      "district_code": "BB2",
+      "fold": 2,
+      "municipalities": 5,
+      "calibration_municipalities": 16,
+      "inside": 4,
+      "below": 1,
+      "above": 0
+    },
+    {
+      "district_code": "BB3",
+      "fold": 3,
+      "municipalities": 3,
+      "calibration_municipalities": 18,
+      "inside": 3,
+      "below": 0,
+      "above": 0
+    },
+    {
+      "district_code": "BB4",
+      "fold": 4,
+      "municipalities": 6,
+      "calibration_municipalities": 15,
+      "inside": 6,
+      "below": 0,
+      "above": 0
+    },
+    {
+      "district_code": "BB5",
+      "fold": 5,
+      "municipalities": 2,
+      "calibration_municipalities": 19,
+      "inside": 0,
+      "below": 0,
+      "above": 2
+    }
   ]
 }

@@ -4,7 +4,8 @@
 
 - `private/ward_estimates.json`: one record per pilot ward, keyed by ward code, with the model
   estimate, its 90% interval and Stats SA's figure in separate, labelled fields.
-- `results.json`: the pilot tables from `docs/results.md`, read from the stored run files.
+- `results.json`: the pilot tables from `docs/results.md`, read from the stored run files,
+  with the municipal intervals as counts only: no municipality is named (decision W11).
 - `manifest.json`: SHA-256 of each file written and of each input read, and the date.
 - `schema.json`: a JSON Schema for each of the other three files, and what each field means.
 
@@ -226,6 +227,7 @@ def results_tables(predictions_dir: Path, population_path: Path) -> dict[str, An
     if interval_meta["estimates_sha256"] != _sha256(gbm_path):
         raise ExportError("the intervals were made from other model predictions than are stored")
 
+    municipal = _municipal_tables(predictions_dir, model, interval_meta)
     model_rows = _method_rows(model["results"])
     random_rows = {r["method"]: r for r in _method_rows(random["results"])}
     comparison = [
@@ -262,6 +264,58 @@ def results_tables(predictions_dir: Path, population_path: Path) -> dict[str, An
         "coverage_by_district": coverage,
         "interval_level": interval_meta["level"],
         "coverage_target": interval_meta["coverage_target"],
+        **municipal,
+    }
+
+
+# Counts only, per district: no municipality code, name, estimate, interval or difference
+# (decision W11). The per-municipality table stays in data/processed.
+MUNICIPAL_DISTRICT_KEYS = (
+    "district_code",
+    "fold",
+    "municipalities",
+    "calibration_municipalities",
+    "inside",
+    "below",
+    "above",
+)
+
+
+def _municipal_tables(
+    predictions_dir: Path, model: Mapping[str, Any], interval_meta: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The municipal summary (decision M23), after checking it belongs to the same runs."""
+    meta = _read_meta(predictions_dir / f"municipal_{SCHEME}.meta.json")
+    if meta["scheme"] != SCHEME:
+        raise ExportError(f"the municipal run is for {meta['scheme']}, not {SCHEME}")
+    for key in DATA_HASH_KEYS:
+        if meta.get(key) != model.get(key):
+            raise ExportError(f"the stored runs were made from different data ({key})")
+    if meta["estimates_sha256"] != interval_meta["estimates_sha256"] or meta[
+        "intervals_sha256"
+    ] != _sha256(predictions_dir / f"intervals_{SCHEME}.parquet"):
+        raise ExportError("the municipal summary was made from other intervals than are stored")
+    lightgbm = next(r for r in model["results"] if r["baseline"] == "LightGBM")
+    if abs(meta["median_abs_municipal_error"] - lightgbm["median_abs_municipal_error"]) > 1e-9:
+        raise ExportError("the municipal summary and the model run disagree on municipal error")
+    rows = meta["summary"]
+    overall = next(r for r in rows if r["fold"] is None)
+    districts = [r for r in rows if r["fold"] is not None]
+    return {
+        "municipal_summary": {
+            "municipalities": overall["municipalities"],
+            "districts": len(districts),
+            "inside": overall["inside"],
+            "below": overall["below"],
+            "above": overall["above"],
+            "coverage": overall["coverage"],
+            "median_width_pct": overall["median_width_pct"],
+            "median_abs_municipal_error": meta["median_abs_municipal_error"],
+            "interval_level": meta["level"],
+        },
+        "municipal_coverage_by_district": [
+            {key: r[key] for key in MUNICIPAL_DISTRICT_KEYS} for r in districts
+        ],
     }
 
 
@@ -423,6 +477,36 @@ def build_schema() -> dict[str, Any]:
             ),
             "interval_level": _num("Nominal level of the intervals."),
             "coverage_target": _array({"type": "number"}),
+            "municipal_summary": _object(
+                {
+                    "municipalities": _int("Municipalities with a municipal interval.", 1),
+                    "districts": _int("Held-out districts they fall in.", 1),
+                    "inside": _int("Municipalities whose Stats SA total is inside.", 0),
+                    "below": _int("Municipalities whose Stats SA total is under it.", 0),
+                    "above": _int("Municipalities whose Stats SA total is over it.", 0),
+                    "coverage": _num("inside / municipalities. Measured, no target (M23)."),
+                    "median_width_pct": _num("Median (high - low) / estimate, a fraction."),
+                    "median_abs_municipal_error": _num(
+                        "Median absolute municipal percentage error, a fraction."
+                    ),
+                    "interval_level": _num("Nominal level of the municipal intervals."),
+                }
+            ),
+            "municipal_coverage_by_district": _array(
+                _object(
+                    {
+                        "district_code": _str("Held-out district.", minLength=1),
+                        "fold": _int("Fold number.", 0),
+                        "municipalities": _int("Municipalities in the district.", 1),
+                        "calibration_municipalities": _int(
+                            "Municipalities outside it that set its width.", 1
+                        ),
+                        "inside": _int("Stats SA totals inside the interval.", 0),
+                        "below": _int("Stats SA totals under the interval.", 0),
+                        "above": _int("Stats SA totals over the interval.", 0),
+                    }
+                )
+            ),
         }
     )
     hashes: dict[str, Any] = {
@@ -607,6 +691,7 @@ def write_pilot(
                 intervals_path.with_suffix(".meta.json"),
                 predictions / f"baselines_{SCHEME}.meta.json",
                 predictions / f"gbm_{RANDOM_SCHEME}.meta.json",
+                predictions / f"municipal_{SCHEME}.meta.json",
                 population_path,
                 wards_path,
                 municipal_path,
