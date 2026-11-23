@@ -122,6 +122,7 @@ IDs start with W so they cannot be confused with review points R1 to R4.
 | C8 | R1 | No province outside the Western Cape is extracted until two things are written down: Ubayd's answer to open question O1 below, and the first Cloud Monitoring reading in `ee-setup.md` (task T0.9). | The November decision is his, and C2 and C5 mean nothing until the real meter has been read once. |
 | C7 | 15 Nov | Hosting is Vercel Hobby. The Python API is optional and is the first thing cut. Static files are the product. | A free tier can change. Static files survive. |
 | C9 | 16 Nov | The T0.9 reading is Google's quota counter: 60.64 EECU-hours (218,294 of 540,000 EECU-seconds) on 16 Nov, against 70.23 in our log. The 110-hour guard stays on our log. National extraction starts on 1 December (O1). | The log reads 9.6 hours higher, so guarding on it is the conservative choice. C8 is met. |
+| C10 | 23 Nov | Every Earth Engine extract and group task is refused until the T0.9 reading for the current calendar month is recorded in `docs/ee-setup.md`, with a 'Read on' date that is not after today. The 110 logged-hour guard stays on our own log (C9). Do not start before 02:00 SAST on the 1st, because the gate uses the UTC month. | C8 asked for a reading each month, and the log is only a floor. South Africa is UTC+2, so between 00:00 and 02:00 SAST on the 1st it is still the previous month in UTC. |
 
 ## Process
 
