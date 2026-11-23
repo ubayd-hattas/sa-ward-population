@@ -48,6 +48,30 @@ describe('parseResults', () => {
     expect(() => parseResults(bad)).toThrow(/2022/)
   })
 
+  it('reads the municipal summary', () => {
+    const results = parseResults(fixture)
+    expect(results.municipal_summary.municipalities).toBe(21)
+    expect(results.municipal_coverage_by_district.length).toBe(6)
+  })
+
+  it('refuses a file with no municipal summary', () => {
+    const bad = copy()
+    delete bad.municipal_summary
+    expect(() => parseResults(bad)).toThrow(/municipal_summary/)
+  })
+
+  it('refuses a municipal summary with a missing count', () => {
+    const bad = copy()
+    bad.municipal_summary = { ...(bad.municipal_summary as object), inside: '18' }
+    expect(() => parseResults(bad)).toThrow(/municipal_summary\.inside/)
+  })
+
+  it('refuses a file with no municipal district rows', () => {
+    const bad = copy()
+    delete bad.municipal_coverage_by_district
+    expect(() => parseResults(bad)).toThrow(/municipal_coverage_by_district/)
+  })
+
   it('refuses an empty pilot notice', () => {
     const bad = copy()
     bad.pilot_notice = ''

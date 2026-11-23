@@ -104,7 +104,7 @@ describe('built pages', () => {
   it('makes every scrollable table region focusable and labelled', () => {
     const html = pages.find((p) => p.name === 'index.html')?.html ?? ''
     const regions = [...html.matchAll(/<div[^>]*role="region"[^>]*>/g)].map((m) => m[0])
-    expect(regions).toHaveLength(3)
+    expect(regions).toHaveLength(4)
     for (const tag of regions) {
       expect(tag).toContain('tabindex="0"')
       expect(tag).toContain('aria-label=')
@@ -159,7 +159,7 @@ describe('results page, from the synthetic fixture', () => {
 
   it('has captioned tables and charts with a text alternative', () => {
     const html = results()
-    expect(html.match(/<caption/g)?.length).toBe(3)
+    expect(html.match(/<caption/g)?.length).toBe(4)
     expect(html.match(/<svg[^>]*role="img"/g)?.length).toBe(2)
     expect(html.match(/<desc /g)?.length).toBe(2)
     expect(html).toContain('scope="col"')
@@ -198,6 +198,28 @@ describe('results page, from the synthetic fixture', () => {
 
   it('shows an interval factor with every coverage row', () => {
     expect(results()).toContain('0.50 to 2.01')
+  })
+
+  it('shows the municipal summary with its caveats and names no municipality (W11)', () => {
+    const html = results()
+    const statement = html.match(/<p[^>]*data-municipal-statement[^>]*>([\s\S]*?)<\/p>/)?.[1]
+    expect(statement).toContain('inside the interval for 18 of 21 municipalities (85.7%)')
+    expect(statement).toContain('The median interval is 350% of the estimate wide')
+    for (const sentence of [
+      'measured in held-out districts, not guaranteed. There is no target for it',
+      'With 21 municipalities in 6 districts these counts are rough',
+      'one municipality moves coverage by about 5 points',
+      'Cape Town is one municipality and also its own district, so its width comes only from the smaller municipalities elsewhere',
+      'The interval covers model error only',
+      'two methods disagree. It does not show which is closer',
+    ]) {
+      expect(html).toContain(sentence)
+    }
+    expect(html).toContain('Municipal totals inside the 90% interval, by held-out district')
+    // No municipality code (WC0xx and the like), name or ward code reaches the page.
+    expect(html).not.toMatch(/WC0\d\d/)
+    expect(html).not.toMatch(/Local Municipality/)
+    expect(html).not.toMatch(/(?<![\d.])\d{8}(?![\d.])/)
   })
 })
 

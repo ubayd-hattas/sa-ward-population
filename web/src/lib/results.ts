@@ -33,6 +33,29 @@ export interface CoverageRow {
   median_width_pct: number
 }
 
+/** Counts only: no municipality is named in results.json (decision W11). */
+export interface MunicipalSummary {
+  municipalities: number
+  districts: number
+  inside: number
+  below: number
+  above: number
+  coverage: number
+  median_width_pct: number
+  median_abs_municipal_error: number
+  interval_level: number
+}
+
+export interface MunicipalDistrictRow {
+  district_code: string
+  fold: number
+  municipalities: number
+  calibration_municipalities: number
+  inside: number
+  below: number
+  above: number
+}
+
 export interface Results {
   title: string
   estimate_year: number
@@ -47,6 +70,8 @@ export interface Results {
   coverage_by_district: CoverageRow[]
   interval_level: number
   coverage_target: [number, number]
+  municipal_summary: MunicipalSummary
+  municipal_coverage_by_district: MunicipalDistrictRow[]
 }
 
 export interface Manifest {
@@ -117,6 +142,18 @@ const METHOD_NUMBERS = [
   'median_abs_municipal_error',
 ]
 
+const MUNICIPAL_NUMBERS = [
+  'municipalities',
+  'districts',
+  'inside',
+  'below',
+  'above',
+  'coverage',
+  'median_width_pct',
+  'median_abs_municipal_error',
+  'interval_level',
+]
+
 /** Parse and check a results.json document. Throws DataError with the first fault found. */
 export function parseResults(raw: unknown): Results {
   if (!isRecord(raw)) throw new DataError('results.json is not an object.')
@@ -140,6 +177,20 @@ export function parseResults(raw: unknown): Results {
   if (!Array.isArray(raw.notes) || !raw.notes.every((n) => typeof n === 'string')) {
     throw new DataError('results.json "notes" is not a list of text.')
   }
+  const municipal = raw.municipal_summary
+  if (!isRecord(municipal)) {
+    throw new DataError('results.json has no "municipal_summary" object.')
+  }
+  for (const field of MUNICIPAL_NUMBERS) {
+    if (typeof municipal[field] !== 'number' || !Number.isFinite(municipal[field])) {
+      throw new DataError(`results.json municipal_summary.${field} is not a number.`)
+    }
+  }
+  const municipalRows = requireRows<MunicipalDistrictRow>(
+    raw,
+    'municipal_coverage_by_district',
+    ['fold', 'municipalities', 'calibration_municipalities', 'inside', 'below', 'above'],
+  )
   const coverage = requireRows<CoverageRow>(raw, 'coverage_by_district', [
     'wards',
     'coverage',
@@ -164,6 +215,8 @@ export function parseResults(raw: unknown): Results {
     coverage_by_district: coverage,
     interval_level: raw.interval_level,
     coverage_target: [targetLow, targetHigh],
+    municipal_summary: municipal as unknown as MunicipalSummary,
+    municipal_coverage_by_district: municipalRows,
   }
 }
 
