@@ -171,12 +171,20 @@ def test_without_a_ward_table_the_eight_provinces_use_r1s_area(tmp_path: Path) -
 
 
 def test_format_flags_a_guard_rate_below_the_measured_rate(tmp_path: Path) -> None:
-    items = build_plan(tmp_path, 0.0, None)
+    low = Step("low guard", (Output("low_{p}.csv", lambda _: None),), Rate(0.2, "test"), 0.1, ())
+    items = build_plan(tmp_path, 0.0, None, steps=(low,))
     text = "\n".join(format_plan(items, 0.0, "2026-12", False, False))
     assert "No ward table" in text and "No EECU log found" in text
-    landcover = next(line for line in text.splitlines() if line.startswith("  land cover"))
-    assert "guard projects LESS than measured" in landcover
+    line = next(line for line in text.splitlines() if line.startswith("  low guard"))
+    assert "guard projects LESS than measured" in line
     assert all(ord(c) < 128 for c in text)  # Windows consoles
+
+
+def test_no_real_guard_projects_less_than_its_measured_rate(tmp_path: Path) -> None:
+    # Land cover's guard was 0.05 against a measured 0.0997 until the PR #42 review.
+    text = "\n".join(format_plan(build_plan(tmp_path, 0.0, None), 0.0, "2026-12", False, False))
+    assert "guard projects LESS than measured" not in text
+    assert GROUPS["landcover_2021"].eecu_per_km2_guess == 0.10
 
 
 def test_cli_plan_runs_with_no_data_and_never_signs_in(

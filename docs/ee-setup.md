@@ -229,8 +229,9 @@ with the projection.
 9. Land cover 2021, 10 m:
    `uv run wardpop ee group --group landcover_2021 --province <P>`. Run
    `uv run wardpop ee plan-national` before each province. The guard inside the command projects
-   land cover at 0.05 EECU-seconds per km², half the measured 0.0996, so it can let a province
-   start that the measured rate says will pass 110.
+   land cover at 0.10 EECU-seconds per km², just above the measured 0.0997
+   (`docs/notes/feature-groups.md`). It was 0.05 until 23 November; changing it does not make
+   the cached Western Cape land cover look stale.
 
    | Province | Projected h | Stop at h | Month total after |
    |---|---|---|---|
