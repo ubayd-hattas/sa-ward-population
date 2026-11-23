@@ -4,7 +4,7 @@ Independent model estimate, not an official statistic.
 
 This project makes independent model estimates of 2022 population for South African wards (2020 boundaries) from open satellite-derived building data. It is not affiliated with Stats SA and does not replace any official figure.
 
-Status on 22 November 2026: a Western Cape pilot is live, the national run has not started, and nothing here is a finished accuracy result. Last updated 22 November 2026. Update this README when T2.1b starts, the MDB replies, T4.5 merges, or any release is cut.
+Status on 23 November 2026: a Western Cape pilot is live, the national run has not started, and nothing here is a finished accuracy result. Last updated 23 November 2026. Update this README when T2.1b starts, the MDB replies, or any release is cut.
 
 ## The live pilot
 
@@ -83,7 +83,7 @@ uv run wardpop train --model intervals
 uv run wardpop export --pilot
 ```
 
-`uv run wardpop all` is not built yet (task T4.5). Run the stages above in order. `train --model baselines` and `train --model gbm` rewrite their table in `docs/results.md` by default; pass `--no-write-results` to avoid that. An example group key is `lights_2022`. The feature columns each group produces are listed in [docs/data-dictionary.md](docs/data-dictionary.md).
+`uv run wardpop all` runs ingest, a check of the cached Earth Engine exports, features, folds, the three train stages and export, in that order, and skips a stage whose inputs, code and outputs are unchanged. It never runs Earth Engine: if a cached export is missing it stops and prints the command to run by hand. The first run on an existing `data/` reruns every stage, so use `uv run wardpop all --dry-run` first. Details are in [docs/reproduce.md](docs/reproduce.md). It has not yet been run end to end on real data. `train --model baselines` and `train --model gbm` rewrite their table in `docs/results.md` by default; pass `--no-write-results` to avoid that. An example group key is `lights_2022`. The feature columns each group produces are listed in [docs/data-dictionary.md](docs/data-dictionary.md).
 
 Files you place by hand, never committed:
 
