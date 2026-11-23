@@ -134,6 +134,7 @@ IDs start with W so they cannot be confused with review points R1 to R4.
 | P6 | 15 Nov | Integration with SA Data Hub is by static versioned exports, reviewed by hand. No scheduled ingestion. | A bad run must not reach a live site. |
 | P7 | 20 Nov | The pilot export writes the ward table to `private/ward_estimates.json` inside the release folder. Public files (`results.json`, `manifest.json`, `schema.json`) stay at the top level, and the manifest lists the ward file under `private_files`. | O2 keeps the ward table behind the preview login, so a plain copy of the release folder into `web/public` must not publish it. |
 | P8 | 21 Nov | The pilot site has no per-ward scatter, ward lookup or ward table. T5.4p shows tables and charts built from `results.json` only. | Ward data is private (O2, P7), and one dot per ward is geometry-free but is still the ward table in another form. |
+| P9 | 22 Nov | `wardpop all` never runs Earth Engine. It needs the cached exports in `data/interim`, and stops with the command to run by hand when one is missing. The exports are not a committed release asset. The crosswalk is not part of `all`. | Quota (C2), hard rule 1, and M8 and M9 (the crosswalk feeds no model). |
 
 ## Answered questions
 
