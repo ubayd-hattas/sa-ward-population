@@ -77,6 +77,50 @@ With 6 districts these coverage figures are rough. Any two districts share 4 of 
 The interval covers model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself.
 <!-- intervals:pilot_wc:end -->
 
+### Pilot municipal intervals (90%), summary only
+
+`uv run wardpop train --model municipal`. Each municipality's model estimate is the sum of its
+out-of-fold ward estimates. Its 90% interval runs from that sum divided by a factor to the sum
+multiplied by the same factor, one factor per held-out district. The factor comes from the
+municipalities outside the district, scored on the stored predictions of models that never saw
+the district (the ward interval run above), with the same rank rule. The rule (decision M23)
+was fixed on 23 November 2026, before the first run, when the median municipal error of 14.4%
+was already known. It has no coverage target, so it is kept whatever coverage comes out. Only
+counts are shown: no municipality is named and no municipal estimate, interval or difference is
+published (decision W11).
+
+<!-- municipal:pilot_wc:start -->
+| District | Fold | Municipalities | Calibration municipalities | Stats SA total inside the 90% interval | Below the interval | Above the interval |
+|---|---|---|---|---|---|---|
+| CPT | 0 | 1 | 24 | 1 | 0 | 0 |
+| DC1 | 1 | 5 | 20 | 5 | 0 | 0 |
+| DC2 | 2 | 5 | 20 | 5 | 0 | 0 |
+| DC3 | 3 | 4 | 21 | 4 | 0 | 0 |
+| DC4 | 4 | 7 | 18 | 7 | 0 | 0 |
+| DC5 | 5 | 3 | 22 | 0 | 3 | 0 |
+| All |  | 25 |  | 22 | 3 | 0 |
+
+Stats SA's municipal total falls inside the 90% interval for 22 of 25 municipalities (88.0%). This was measured in held-out districts, not guaranteed, and has no target (decision M23). The median interval is 469% of the estimate wide. The median municipal error of the estimates is 14.4%.
+
+With 25 municipalities in 6 districts one municipality moves coverage by about 4 points. Cape Town is one municipality and also its own district, so its width comes only from the smaller municipalities elsewhere.
+
+The interval covers model error only. It does not cover uncertainty in Stats SA's figures or in the census itself. A difference between a model estimate and a Stats SA total shows that two methods disagree. It does not show which is closer.
+<!-- municipal:pilot_wc:end -->
+
+What the municipal summary shows (23 November 2026, first and only run on real figures):
+
+- The intervals are wider than the ward intervals above (median 469% of the estimate against
+  278%), although the median municipal error (14.4%) is far below the median ward error
+  (32.0%). With 18 to 24 calibration municipalities the rank rule picks the largest or second
+  largest score, and a few municipalities score above 1 on the log scale when predicted by the
+  inner models, which train on four districts. The width reflects those few, not the typical
+  municipality.
+- The three totals outside their interval are the three municipalities of one district, DC5,
+  all below the interval, so the model estimates there run high. That district's width is the
+  narrowest of the six, set from the other 22 municipalities.
+- The run first rebuilt every stored ward width from the calibration file, and its median
+  municipal error matches the model table above to within 1e-9.
+
 ### What the pilot model table shows (17 November 2026)
 
 - On the pilot scheme the model's median error is 32.0%, against 39.5% for B1, the best
