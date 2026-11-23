@@ -1,5 +1,5 @@
 // Runs before `next build`. Environment:
-//   PILOT_RELEASE_DIR   release folder to read (default ../data/release/pilot-0.1.0)
+//   PILOT_RELEASE_DIR   release folder to read (default ../data/release/pilot-0.2.0)
 //   PILOT_USE_FIXTURE   set to 1 to use the synthetic fixture in web/fixtures/pilot-synthetic
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

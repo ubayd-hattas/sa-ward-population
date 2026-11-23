@@ -84,6 +84,37 @@ def _coverage() -> list[dict[str, Any]]:
     return rows
 
 
+def _municipal_summary() -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = [
+        {
+            "district_code": f"D{f}",
+            "fold": f,
+            "municipalities": 1,
+            "calibration_municipalities": 2,
+            "inside": 1 if f else 0,
+            "below": 0 if f else 1,
+            "above": 0,
+            "coverage": 1.0 if f else 0.0,
+            "median_width_pct": 2.0,
+        }
+        for f in range(3)
+    ]
+    rows.append(
+        {
+            "district_code": "All",
+            "fold": None,
+            "municipalities": 3,
+            "calibration_municipalities": None,
+            "inside": 2,
+            "below": 1,
+            "above": 0,
+            "coverage": 2 / 3,
+            "median_width_pct": 2.0,
+        }
+    )
+    return rows
+
+
 @pytest.fixture
 def inputs(tmp_path: Path) -> tuple[Path, Path]:
     """(processed_dir, interim_dir) holding a tiny synthetic pilot."""
@@ -161,6 +192,25 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
         },
     )
 
+    _write_json(
+        predictions / "municipal_pilot_wc.meta.json",
+        {
+            "scheme": "pilot_wc",
+            **hashes,
+            "level": 0.9,
+            "estimates_sha256": estimates_sha,
+            "intervals_sha256": hashlib.sha256(
+                (predictions / "intervals_pilot_wc.parquet").read_bytes()
+            ).hexdigest(),
+            "median_abs_municipal_error": METRICS["median_abs_municipal_error"],
+            # Kept in the meta file, never exported: the export copies counts only.
+            "widths": [
+                {"fold": f, "calibration_municipalities": 2, "width_log": 0.9} for f in range(3)
+            ],
+            "summary": _municipal_summary(),
+        },
+    )
+
     # The ward table here has a geometry column to prove the export never reads it.
     pl.DataFrame(
         {
@@ -194,7 +244,13 @@ def _all_files(out: Path) -> list[str]:
 def _repoint_population(inputs: tuple[Path, Path]) -> None:
     """After a test rewrites the population file, make the stored runs name the new file."""
     digest = hashlib.sha256((inputs[1] / "ward_population_2022.parquet").read_bytes()).hexdigest()
-    for name in ("gbm_pilot_wc", "gbm_random_5fold", "baselines_pilot_wc", "intervals_pilot_wc"):
+    for name in (
+        "gbm_pilot_wc",
+        "gbm_random_5fold",
+        "baselines_pilot_wc",
+        "intervals_pilot_wc",
+        "municipal_pilot_wc",
+    ):
         meta = inputs[0] / "predictions" / f"{name}.meta.json"
         document = json.loads(meta.read_text(encoding="utf-8"))
         document["population_sha256"] = digest
@@ -545,6 +601,99 @@ def test_schema_description_names_the_rules_it_does_not_check(
 def test_a_value_json_cannot_hold_is_an_export_error() -> None:
     with pytest.raises(pilot.ExportError, match="cannot be written"):
         pilot._dump({"x": float("nan")})
+
+
+# The municipal summary (decisions M23, W11) ------------------------------------------------
+
+
+def test_municipal_summary_is_counts_only(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    results = _load(_write(tmp_path, inputs), "results.json")
+    assert results["municipal_summary"] == {
+        "municipalities": 3,
+        "districts": 3,
+        "inside": 2,
+        "below": 1,
+        "above": 0,
+        "coverage": pytest.approx(2 / 3),
+        "median_width_pct": 2.0,
+        "median_abs_municipal_error": 0.15,
+        "interval_level": 0.9,
+    }
+    rows = results["municipal_coverage_by_district"]
+    assert [r["district_code"] for r in rows] == ["D0", "D1", "D2"]
+    assert set(rows[0]) == set(pilot.MUNICIPAL_DISTRICT_KEYS)
+    # No width, estimate or interval leaves the meta file.
+    assert "width_log" not in json.dumps(rows)
+
+
+def test_results_name_no_ward_or_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    import re
+
+    out = _write(tmp_path, inputs)
+    text = (out / "results.json").read_text(encoding="utf-8")
+    # No ward code: 8 digits standing alone (a long decimal fraction does not count).
+    assert re.search(r"(?<![\d.])\d{8}(?![\d.])", text) is None
+    assert "WC0" not in text  # no Western Cape local municipality code
+    municipalities = pl.read_parquet(inputs[1] / "municipal_population_2022.parquet")
+    for code, name in municipalities.iter_rows():
+        assert f'"{code}"' not in text
+        assert name not in text
+    for name in ("municipal_summary", "municipal_coverage_by_district"):
+        assert "pattern" not in json.dumps(
+            pilot.build_schema()["files"]["results.json"]["properties"][name]
+        )
+
+
+def test_schema_refuses_a_named_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    out = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")["files"]["results.json"]
+    document = _load(out, "results.json")
+    assert pilot.schema_errors(document, schema) == []
+    named = json.loads(json.dumps(document))
+    named["municipal_coverage_by_district"][0]["municipality_name"] = "Alpha"
+    assert pilot.schema_errors(named, schema) != []
+    named = json.loads(json.dumps(document))
+    named["municipal_summary"]["estimate"] = 1000
+    assert pilot.schema_errors(named, schema) != []
+    del document["municipal_summary"]
+    assert pilot.schema_errors(document, schema) != []
+
+
+def test_a_municipal_summary_from_other_intervals_is_refused(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    meta = inputs[0] / "predictions" / "municipal_pilot_wc.meta.json"
+    document = json.loads(meta.read_text(encoding="utf-8"))
+    document["intervals_sha256"] = "0" * 64
+    _write_json(meta, document)
+    with pytest.raises(pilot.ExportError, match="other intervals"):
+        _write(tmp_path, inputs)
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_municipal_error_that_disagrees_is_refused(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    meta = inputs[0] / "predictions" / "municipal_pilot_wc.meta.json"
+    document = json.loads(meta.read_text(encoding="utf-8"))
+    document["median_abs_municipal_error"] = 0.2
+    _write_json(meta, document)
+    with pytest.raises(pilot.ExportError, match="disagree on municipal error"):
+        _write(tmp_path, inputs)
+
+
+def test_a_missing_municipal_run_is_named(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    (inputs[0] / "predictions" / "municipal_pilot_wc.meta.json").unlink()
+    with pytest.raises(pilot.ExportError, match="municipal_pilot_wc"):
+        _write(tmp_path, inputs)
+
+
+def test_the_manifest_lists_the_municipal_run(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    manifest = _load(_write(tmp_path, inputs), "manifest.json")
+    meta = inputs[0] / "predictions" / "municipal_pilot_wc.meta.json"
+    assert manifest["inputs"]["municipal_pilot_wc.meta.json"] == (
+        hashlib.sha256(meta.read_bytes()).hexdigest()
+    )
 
 
 def test_export_without_pilot_exits_2() -> None:

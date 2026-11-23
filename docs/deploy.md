@@ -12,7 +12,7 @@ Written 21 November 2026 for task T5.2p. The site is a static export, so a deplo
 ## Before the first deploy
 
 1. PR #34 (RP pre-deploy changes) is merged. It changes `robots.txt` so search engines can read the `noindex` tag.
-2. `data/release/pilot-0.1.0/` exists on your laptop and is current (`uv run wardpop export --pilot`). The site build reads only `results.json` and `manifest.json` from it. The ward table in `private/` is never read.
+2. `data/release/pilot-0.2.0/` exists on your laptop and is current (`uv run wardpop export --pilot`). The site build reads only `results.json` and `manifest.json` from it. The ward table in `private/` is never read.
 3. Your yes to the deploy is written at the bottom of this file, with the date.
 
 ## Steps

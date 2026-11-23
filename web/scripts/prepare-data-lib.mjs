@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 export const PUBLIC_FILES = ['results.json', 'manifest.json']
-export const DEFAULT_RELEASE_DIR = '../data/release/pilot-0.1.0'
+export const DEFAULT_RELEASE_DIR = '../data/release/pilot-0.2.0'
 // Compared after normaliseKey. `wards` is also a count in results.json (wards scored), so it is
 // only refused as a list.
 const FORBIDDEN_KEYS = new Set(['wardcode', 'wardid', 'geometry', 'coordinates'])

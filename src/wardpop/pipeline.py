@@ -543,6 +543,7 @@ def default_stages() -> list[Stage]:
                 *(gbm_files("random_5fold")),
                 *intervals_files,
                 intervals_files[0].with_suffix(".meta.json"),
+                municipal_file.with_suffix(".meta.json"),
             ),
             outputs=release_files,
             code=shared,
