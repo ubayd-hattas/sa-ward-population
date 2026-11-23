@@ -330,6 +330,30 @@ def ee_group(
         typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
 
 
+@ee_app.command("plan-national")
+def ee_plan_national(
+    month: Annotated[
+        str | None,
+        typer.Option(help="Month to plan, YYYY-MM. Default: the current month (UTC)."),
+    ] = None,
+) -> None:
+    """Read-only plan of the national run (T2.1b): projected EECU per province and group.
+
+    Reads the ward table, the EECU log and the cached CSVs. Never calls Earth Engine.
+    """
+    from datetime import UTC, datetime
+
+    from wardpop.ee.plan import plan_lines
+
+    try:
+        when = datetime.strptime(month, "%Y-%m").replace(tzinfo=UTC) if month else None
+    except ValueError:
+        typer.echo(f"--month must look like 2026-12, not {month!r}.", err=True)
+        raise typer.Exit(code=2) from None
+    for line in plan_lines(config.INTERIM_DIR, config.EE_DIR, when or datetime.now(UTC)):
+        typer.echo(line)
+
+
 @ee_app.command("check-scale")
 def ee_check_scale(
     province: Annotated[str, typer.Option(help="Province code, for example WC.")] = "WC",
