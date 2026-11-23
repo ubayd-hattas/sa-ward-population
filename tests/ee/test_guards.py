@@ -137,6 +137,42 @@ def test_a_read_on_date_after_today_refuses(tmp_path: Path) -> None:
         check_budget(log, 0.1, now=DEC_1, readings_doc=late)
 
 
+def table_with(tmp_path: Path, month: str, read_on: str) -> Path:
+    """A T0.9 doc with one row: a Google figure, the Month and Read on cells given."""
+    doc = readings_doc(tmp_path / "doc.md")
+    text = doc.read_text(encoding="utf-8").replace(
+        "|---|---|---|---|\n", f"|---|---|---|---|\n| {month} | 70.23 | 61.0 | {read_on} |\n"
+    )
+    doc.write_text(text, encoding="utf-8")
+    return doc
+
+
+@pytest.mark.parametrize("read_on", ["2026-12-01", "1/12/2026", "Dec 1 2026", "1st Dec 2026"])
+def test_an_unreadable_read_on_date_refuses_with_the_format(tmp_path: Path, read_on: str) -> None:
+    doc = table_with(tmp_path, "November 2026", read_on)
+    with pytest.raises(BudgetError, match=r"cannot be read: .*'1 Dec 2026'"):
+        check_reading(doc, DEC_1)
+
+
+def test_the_future_date_message_says_utc_and_the_sast_hour(tmp_path: Path) -> None:
+    doc = readings_doc(tmp_path / "doc.md", date(2026, 12, 1))
+    late_night = datetime(2026, 11, 30, 23, 30, tzinfo=UTC)  # 01:30 SAST on 1 December
+    with pytest.raises(BudgetError, match=r"today \(UTC\).*02:00 SAST on the 1st"):
+        check_reading(doc, late_night)
+
+
+def test_novembers_figure_read_on_1_december_unlocks_december(tmp_path: Path) -> None:
+    # Ubayd reads November's full-month figure on 1 December: the read date decides.
+    doc = table_with(tmp_path, "November 2026", "1 Dec 2026")
+    assert check_reading(doc, DEC_1) == date(2026, 12, 1)
+
+
+def test_a_row_read_before_its_month_began_refuses(tmp_path: Path) -> None:
+    doc = table_with(tmp_path, "December 2026", "30 Nov 2026")
+    with pytest.raises(BudgetError, match="before that month began"):
+        check_reading(doc, DEC_1)
+
+
 def test_a_reading_made_today_is_accepted(tmp_path: Path) -> None:
     doc = readings_doc(tmp_path / "doc.md", DEC_1.date())
     assert check_reading(doc, DEC_1) == date(2026, 12, 1)

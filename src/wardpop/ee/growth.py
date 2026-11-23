@@ -118,8 +118,8 @@ def earlier_run(ee_dir: Path, province: str) -> tuple[Path, Path]:
         if csv.is_file():
             return csv, ee_dir / f"{name}.meta.json"
     raise GrowthError(
-        f"no 2016 building extract for {province} (buildings_2016_{province}_s16.csv or "
-        f"buildings_2016_{province}.csv). Run `{EXTRACT_2016_AT_16M.format(p=province)}` first"
+        f"no 2016 building extract for {province} (buildings_2016_{province}.csv or "
+        f"buildings_2016_{province}_s16.csv). Run `{EXTRACT_2016_AT_16M.format(p=province)}` first"
     )
 
 
