@@ -98,8 +98,7 @@ def _settings(meta_path: Path, year: int) -> RunSettings:
 def comparable(later: RunSettings, earlier: RunSettings) -> bool:
     """Same source and definition, at the same scale or at a pair the T2.1a check passed."""
     scales_ok = (
-        later.scale_m == earlier.scale_m
-        or (later.scale_m, earlier.scale_m) in CHECKED_SCALE_PAIRS
+        later.scale_m == earlier.scale_m or (later.scale_m, earlier.scale_m) in CHECKED_SCALE_PAIRS
     )
     return (
         later.source == earlier.source and later.count_volume == earlier.count_volume and scales_ok

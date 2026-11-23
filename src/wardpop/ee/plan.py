@@ -9,8 +9,9 @@ area still to extract. The rates below are copied from the docs, with the line e
 and are not tuned. The month total adds each step at its measured rate, since that is what the
 log will show. A step fits if that total plus the larger of its measured projection and the
 code's own guard projection stays within the 110-hour guard (decision C2): the guard inside the
-command refuses on its own projection, so a step the measured rate allows can still be refused. Steps run in the T2.1b order, and once one
-step does not fit, every later step waits for the next month too, so the order is kept.
+command refuses on its own projection, so a step the measured rate allows can still be refused.
+Steps run in the T2.1b order, and once one step does not fit, every later step waits for the
+next month too, so the order is kept.
 
 Rate sources are line numbers at commit 551280b; the checklist added to `ee-setup.md` later is
 appended at the end of that file, so these lines do not move.

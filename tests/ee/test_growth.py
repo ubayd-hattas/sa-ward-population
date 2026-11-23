@@ -79,7 +79,10 @@ def test_2016_at_16_m_against_2022_at_8_m_is_accepted(tmp_path: Path) -> None:
     later = write_run(tmp_path, "buildings_2022_WC", 2022, 8.0, [12.0, 5.0, 3.0, 0.0])
     earlier = write_run(tmp_path, "buildings_2016_WC_s16", 2016, 16.0, [10.0, 0.0, 3.0, 0.0])
     out = growth(
-        frame(tmp_path, "buildings_2022_WC"), frame(tmp_path, "buildings_2016_WC_s16"), later, earlier
+        frame(tmp_path, "buildings_2022_WC"),
+        frame(tmp_path, "buildings_2016_WC_s16"),
+        later,
+        earlier,
     )
     assert out["count_change"].to_list() == [2.0, 5.0, 0.0, 0.0]
     assert scales_used(later, earlier) == {"2022": 8.0, "2016": 16.0}
