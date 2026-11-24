@@ -75,6 +75,48 @@ describe('destinations', () => {
     }
   })
 
+  function tryLink(target: string, link: string): boolean {
+    try {
+      fs.symlinkSync(target, link, 'junction') // a junction on Windows; the type is ignored elsewhere
+      return true
+    } catch (error) {
+      console.warn(`SKIPPED: this OS refused to create a link (${(error as Error).message})`)
+      return false
+    }
+  }
+
+  it('refuses a public-private that is a link to web/public', () => {
+    fs.mkdirSync(path.join(web, 'public'))
+    if (!tryLink(path.join(web, 'public'), path.join(web, 'public-private'))) return
+    expect(() => assertDestination(path.join(web, 'public-private'), web, 'public-private')).toThrow(
+      /symlink or junction/,
+    )
+    expect(() =>
+      prepareDataset({
+        sourceDir: FIXTURE,
+        destDir: path.join(web, 'public-private'),
+        webDir: web,
+        env: ON,
+      }),
+    ).toThrow(PrivateMapError)
+    expect(fs.readdirSync(path.join(web, 'public'))).toEqual([])
+  })
+
+  it('refuses a folder below public-private that is a link to web/out', () => {
+    fs.mkdirSync(path.join(web, 'out'))
+    fs.mkdirSync(path.join(web, 'public-private'))
+    if (!tryLink(path.join(web, 'out'), path.join(web, 'public-private', 'sub'))) return
+    expect(() =>
+      assertDestination(path.join(web, 'public-private', 'sub', 'x'), web, 'public-private'),
+    ).toThrow(/symlink or junction/)
+  })
+
+  it('refuses a destination outside web/', () => {
+    expect(() => assertDestination(path.join(web, '..', 'elsewhere'), web, 'public-private')).toThrow(
+      PrivateMapError,
+    )
+  })
+
   it('accepts public-private', () => {
     expect(() => assertDestination(path.join(web, 'public-private'), web, 'public-private')).not.toThrow()
   })

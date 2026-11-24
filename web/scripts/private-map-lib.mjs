@@ -43,8 +43,50 @@ export function isInside(candidate, folder) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
+/**
+ * Refuse a destination when any part of its path that already exists, from web/ downward, is a
+ * symlink or junction (a link could point a "public-private" folder at web/public), and when the
+ * deepest existing parent resolves to a real path outside web/ or inside web/public or web/out.
+ */
+function assertNoLinks(dest, webDir) {
+  const web = path.resolve(webDir)
+  const target = path.resolve(dest)
+  if (!isInside(target, web)) {
+    throw new PrivateMapError(`Refusing to write to ${dest}: it is outside web/.`)
+  }
+  let current = web
+  let deepest = web
+  for (const part of path.relative(web, target).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part)
+    let stat
+    try {
+      stat = fs.lstatSync(current)
+    } catch {
+      break
+    }
+    if (stat.isSymbolicLink()) {
+      throw new PrivateMapError(`Refusing to write to ${dest}: ${current} is a symlink or junction.`)
+    }
+    deepest = current
+  }
+  const real = fs.realpathSync(deepest)
+  const realWeb = fs.realpathSync(web)
+  if (!isInside(real, realWeb)) {
+    throw new PrivateMapError(`Refusing to write to ${dest}: it resolves outside web/.`)
+  }
+  for (const forbidden of ['public', 'out']) {
+    const folder = path.join(web, forbidden)
+    if (fs.existsSync(folder) && isInside(real, fs.realpathSync(folder))) {
+      throw new PrivateMapError(
+        `Refusing to write to ${dest}: it resolves into web/${forbidden}/, the public build.`,
+      )
+    }
+  }
+}
+
 /** Refuse a destination that is, or sits in, web/public, web/out or anything but `allowed`. */
 export function assertDestination(dest, webDir, allowed) {
+  assertNoLinks(dest, webDir)
   for (const forbidden of ['public', 'out']) {
     if (isInside(dest, path.join(webDir, forbidden))) {
       throw new PrivateMapError(
