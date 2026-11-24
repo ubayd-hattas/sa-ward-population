@@ -9,6 +9,8 @@ Written 21 November 2026 for task T5.2p. The site is a static export, so a deplo
 - Address: Vercel assigns `<project name>.vercel.app` on the first production deploy, if the name is free. This follows decision W10: no custom domain and no DNS change for the pilot.
 - Protection: Vercel Authentication is on for individual deployment URLs and previews. The main `.vercel.app` address stays public. The site stays quiet by other means: `noindex, nofollow` on every page, no posts, no link from SA Data Hub (W5).
 
+**Never deploy `web/out-private/`** (or `web/public-private/`). They belong to the private ward map and hold MDB ward geometry (decisions L2 and P11, `docs/private-map.md`). Only `web/out` is ever uploaded.
+
 ## Before the first deploy
 
 1. PR #34 (RP pre-deploy changes) is merged. It changes `robots.txt` so search engines can read the `noindex` tag.
