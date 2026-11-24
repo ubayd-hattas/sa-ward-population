@@ -1,0 +1,4 @@
+# The private ward map holds MDB ward geometry (decisions L2, P11). Never upload it.
+out-private/
+public-private/
+fixtures/private-synthetic/

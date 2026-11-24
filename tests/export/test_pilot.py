@@ -3,12 +3,16 @@
 import datetime
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pandera.errors
 import polars as pl
 import pytest
+import shapely
+from shapely.geometry import Polygon
 from typer.testing import CliRunner
 
 from wardpop import config
@@ -822,3 +826,119 @@ def test_export_without_pilot_exits_2() -> None:
     result = runner.invoke(app, ["export"])
     assert result.exit_code == 2
     assert "--pilot" in result.output
+
+
+# The private map (task T5.4m, decision P11) -------------------------------------------------
+
+MAP_FILE = "private/wards_wc_simplified.geojson"
+
+
+def _wavy_square(i: int) -> bytes:
+    """A 2 km square near Cape Town with a wobbly top edge, as WKB in lon/lat."""
+    west, south = 18.4 + 0.03 * i, -33.95
+    top = [(west + 0.02 * k / 40, south + 0.018 + 0.00001 * (k % 2)) for k in range(40, -1, -1)]
+    ring = [(west, south), (west + 0.02, south), *top]
+    return shapely.to_wkb(Polygon(ring))
+
+
+def _real_geometry(interim: Path) -> None:
+    path = interim / "wards_2020.parquet"
+    wards = pl.read_parquet(path).drop("geometry")
+    wards.with_columns(
+        pl.Series("area_km2", [4.0] * N, dtype=pl.Float64),
+        pl.Series("geometry", [_wavy_square(i) for i in range(N)], dtype=pl.Binary),
+    ).write_parquet(path)
+
+
+def test_the_default_export_writes_no_geometry_and_no_map_file(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = _write(tmp_path, inputs)
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+    assert not list(out.rglob("*.geojson"))
+    for name in pilot.FILES:
+        text = (out / name).read_text(encoding="utf-8").lower()
+        assert "wards_wc_simplified" not in text
+        assert "geojson" not in text
+        assert "private-map" not in text
+
+
+def test_export_command_without_the_flag_writes_no_map(
+    tmp_path: Path, inputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _real_geometry(inputs[1])
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(config, "PROCESSED_DIR", inputs[0])
+    monkeypatch.setattr(config, "INTERIM_DIR", inputs[1])
+    result = runner.invoke(app, ["export", "--pilot"])
+    assert result.exit_code == 0, result.output
+    out = tmp_path / "data" / "release" / f"pilot-{config.VERSION}"
+    assert not (out / MAP_FILE).exists()
+    assert not list(out.rglob("*.geojson"))
+
+
+def test_the_flag_writes_the_map_only_under_private(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = pilot.write_pilot(
+        out_dir=tmp_path / "out",
+        processed_dir=inputs[0],
+        interim_dir=inputs[1],
+        today=datetime.date(2026, 11, 23),
+        with_private_map=True,
+    )
+    assert sorted(_all_files(out)) == sorted([*pilot.FILES, MAP_FILE])
+    document = _load(out, MAP_FILE)
+    assert [f["properties"]["ward_id"] for f in document["features"]] == WARD_IDS
+    assert {f["properties"]["boundary_year"] for f in document["features"]} == {2020}
+    # The public files and the manifest still say nothing about it.
+    for name in pilot.PUBLIC_FILES:
+        text = (out / name).read_text(encoding="utf-8").lower()
+        assert "wards_wc_simplified" not in text
+        assert "geojson" not in text
+    assert pilot.check_release(out) == []
+
+
+def test_the_flag_without_real_geometry_fails_loudly(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    # The fixture's ward file has no area_km2 column and junk bytes as geometry.
+    with pytest.raises((pl.exceptions.PolarsError, pandera.errors.SchemaError, pilot.ExportError)):
+        pilot.write_pilot(
+            out_dir=tmp_path / "out",
+            processed_dir=inputs[0],
+            interim_dir=inputs[1],
+            today=datetime.date(2026, 11, 23),
+            with_private_map=True,
+        )
+
+
+def test_a_plain_export_deletes_a_map_file_left_by_an_earlier_flagged_run(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = pilot.write_pilot(
+        out_dir=tmp_path / "out",
+        processed_dir=inputs[0],
+        interim_dir=inputs[1],
+        today=datetime.date(2026, 11, 24),
+        with_private_map=True,
+    )
+    assert (out / MAP_FILE).is_file()
+    _write(tmp_path, inputs)
+    assert not (out / MAP_FILE).exists()
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+
+
+def test_importing_the_cli_and_the_export_loads_no_geometry_library() -> None:
+    """Hard rule 4: GeoPandas and shapely load only inside ingest, never by importing the CLI."""
+    code = (
+        "import sys; import wardpop.cli, wardpop.export.pilot; "
+        "bad = [m for m in ('geopandas', 'shapely') if m in sys.modules]; "
+        "print(','.join(bad)); sys.exit(1 if bad else 0)"
+    )
+    run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    assert run.returncode == 0, f"loaded: {run.stdout} {run.stderr[-300:]}"

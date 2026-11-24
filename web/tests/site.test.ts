@@ -49,6 +49,38 @@ beforeAll(() => {
   pilotNotice = results.pilot_notice
 }, 300_000)
 
+describe('the normal build has no private map (decision P11)', () => {
+  const TEXT = /\.(html|txt|js|css|json|map)$/
+
+  it('has no /map route', () => {
+    const names = allFiles.map((f) => path.relative(OUT, f).replaceAll('\\', '/'))
+    expect(names.filter((n) => n.startsWith('map/') || n.startsWith('map-worker/'))).toEqual([])
+    expect(names.filter((n) => n.startsWith('private-map/'))).toEqual([])
+  })
+
+  it('has no geometry file and no private-map data', () => {
+    const names = allFiles.map((f) => f.toLowerCase())
+    expect(names.filter((n) => /\.(geojson|pmtiles|fgb|shp|gpkg)$/.test(n))).toEqual([])
+    expect(names.filter((n) => /wards_wc_simplified|ward_estimates/.test(n))).toEqual([])
+  })
+
+  it('carries no MapLibre code, no flag name and no banner text in any file', () => {
+    const words = [/maplibre/i, /PRIVATE_MAP/, /private-map/i, /wards_wc_simplified/, /MDB ward geometry/]
+    const hits: string[] = []
+    for (const file of allFiles.filter((f) => TEXT.test(f))) {
+      const text = fs.readFileSync(file, 'utf-8')
+      for (const word of words) {
+        if (word.test(text)) hits.push(`${path.relative(OUT, file)}: ${word}`)
+      }
+    }
+    expect(hits).toEqual([])
+  })
+
+  it('still passes the postbuild check', () => {
+    expect(checkOut(OUT)).toEqual([])
+  })
+})
+
 describe('built pages', () => {
   it('builds the three pages and the not-found page', () => {
     const names = pages.map((p) => p.name)

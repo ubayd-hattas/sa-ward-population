@@ -34,6 +34,9 @@ out/
 web/public/data/
 web/out/
 web/.next/
+# The private ward map (decision P11): holds MDB geometry, never committed or deployed
+web/out-private/
+web/public-private/
 
 # Editors and OS
 .vscode/

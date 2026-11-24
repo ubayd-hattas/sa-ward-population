@@ -9,10 +9,12 @@
 - `manifest.json`: SHA-256 of each file written and of each input read, and the date.
 - `schema.json`: a JSON Schema for each of the other three files, and what each field means.
 
-No geometry is read or written. Ward polygons are not ours to redistribute (decision L2); a
-table keyed by ward code is allowed (L3). The wards file is read with only four attribute
-columns. The ward table is behind the preview login (decision O2); these files are not for a
-public page as they stand.
+No geometry is read or written, with one exception: `--with-private-map` also writes simplified
+outlines to `private/wards_wc_simplified.geojson` for a map on localhost (task T5.4m, decision
+P11). That file is not in the manifest and no public file mentions it. Ward polygons are not
+ours to redistribute (decision L2); a table keyed by ward code is allowed (L3). The wards file
+is read with only four attribute columns. The ward table is behind the preview login (decision
+O2); these files are not for a public page as they stand.
 
 Rounding never narrows an interval: the low end is rounded down and the high end up. The
 estimate is rounded to the nearest person, so it stays inside its interval.
@@ -646,8 +648,13 @@ def write_pilot(
     processed_dir: Path | None = None,
     interim_dir: Path | None = None,
     today: datetime.date | None = None,
+    with_private_map: bool = False,
 ) -> Path:
-    """Build the four files, check them against the schema, then write them."""
+    """Build the four files, check them against the schema, then write them.
+
+    With `with_private_map`, also write the simplified ward outlines under `private/`. Without
+    it, no geometry is read and no map file is written.
+    """
     out = release_dir() if out_dir is None else out_dir
     processed = config.PROCESSED_DIR if processed_dir is None else processed_dir
     interim = config.INTERIM_DIR if interim_dir is None else interim_dir
@@ -740,4 +747,14 @@ def write_pilot(
     written = check_release(out)
     if written:
         raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
+    if not with_private_map:
+        # A map file left by an earlier flagged run must not sit beside a plain release.
+        (out / PRIVATE_DIR / "wards_wc_simplified.geojson").unlink(missing_ok=True)
+    if with_private_map:
+        from wardpop.ingest.private_map import PrivateMapError, write_private_map
+
+        try:
+            write_private_map(wards_path, table["ward_code"].to_list(), out)
+        except PrivateMapError as err:
+            raise ExportError(str(err)) from err
     return out
