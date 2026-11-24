@@ -15,11 +15,11 @@ The map draws the 406 Western Cape pilot wards as a coloured map, for Ubayd to l
 
 ## How it is kept out of the public site
 
-- The geometry is written only by `wardpop export --pilot --with-private-map`, to `private/wards_wc_simplified.geojson` inside the release folder. A plain `wardpop export --pilot` writes no geometry and reads none. The manifest and the three public files never mention the map file.
+- The geometry is written only by `wardpop export --pilot --with-private-map`, to `private/wards_wc_simplified.geojson` inside the release folder. A plain `wardpop export --pilot` writes no geometry, reads none, and deletes a map file left there by an earlier flagged run. The manifest and the three public files never mention the map file.
 - The `/map` route lives in `web/src/app/map/page.private.tsx`. Next only treats that as a page when the environment variable `NEXT_PUBLIC_PRIVATE_MAP` is `1` (see `web/next.config.mjs`). With the variable unset the file is ignored, so the normal build holds no route, no MapLibre code, no geojson and no mention of the variable. `web/tests/site.test.ts` checks that on every test run.
-- The private build writes to `web/out-private/`, never `web/out/`. The two files it reads are copied to `web/public-private/`. Both folders are in `.gitignore` and in `web/.vercelignore`.
+- The private build writes to `web/out-private/`, never `web/out/`. The two files it reads are copied to `web/public-private/`. Both folders are in `.gitignore` and in `web/.vercelignore`. That ignore file only matters when the `web/` folder itself is deployed. It does nothing for `vercel deploy web/out`, which uploads `web/out` alone, so the real guard is that the private build never writes there.
 - `web/scripts/prepare-private-map.mjs` stops unless the variable is `1`, and refuses `web/public/` and `web/out/` as destinations.
-- `web/scripts/check-out.mjs` still refuses a `.geojson` file anywhere in `web/out/`.
+- `web/scripts/check-out.mjs` still refuses a `.geojson` file anywhere in `web/out/`. It also refuses any `map/`, `map-worker/` or `private-map/` path, and any text that mentions MapLibre, the flag name, the banner text or an unquoted `coordinates: [`. It runs in every real `npm run build`, not only in the tests.
 
 ## Run it on localhost (PowerShell)
 
@@ -55,7 +55,7 @@ Remove-Item Env:PILOT_USE_FIXTURE
 npm run serve:private
 ```
 
-Leave `NEXT_PUBLIC_PRIVATE_MAP` unset in your shell. `build:private` sets it for its own child processes. If it is set when you run `npm run build`, the build goes to `out-private/` and the normal `check-out` step stops with "does not exist".
+Leave `NEXT_PUBLIC_PRIVATE_MAP` unset in your shell. `build:private` sets it for its own child processes. If it is set when you run `npm run build`, the build goes to `out-private/`, and both `clean-out` (the first step of `npm run build`) and `check-out` (the last) stop with exit code 1 and say so, so a stale `web/out/` is never checked and passed. `npm run build` deletes `web/out/` before it starts.
 
 ## Library choice
 
