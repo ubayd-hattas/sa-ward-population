@@ -24,7 +24,16 @@ PUBLIC_COPY: tuple[str, ...] = (
 )
 SCANNED_SUFFIXES = {".md", ".mdx", ".txt", ".html", ".ts", ".tsx", ".js", ".jsx", ".json"}
 # `npm run build` writes web/out and web/.next. They hold the Next.js runtime, not our copy.
-SKIPPED_DIRS = {"node_modules", ".next", "out", "dist", "build", ".git"}
+SKIPPED_DIRS = {
+    "node_modules",
+    ".next",
+    "out",
+    "out-private",
+    "public-private",
+    "dist",
+    "build",
+    ".git",
+}
 
 # Quoted entries in the right-hand column that describe a pattern, not a phrase.
 PLACEHOLDER = re.compile(r"\bward X\b")
