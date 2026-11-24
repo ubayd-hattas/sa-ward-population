@@ -3,6 +3,8 @@
 import datetime
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -912,3 +914,31 @@ def test_the_flag_without_real_geometry_fails_loudly(
             today=datetime.date(2026, 11, 23),
             with_private_map=True,
         )
+
+
+def test_a_plain_export_deletes_a_map_file_left_by_an_earlier_flagged_run(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = pilot.write_pilot(
+        out_dir=tmp_path / "out",
+        processed_dir=inputs[0],
+        interim_dir=inputs[1],
+        today=datetime.date(2026, 11, 24),
+        with_private_map=True,
+    )
+    assert (out / MAP_FILE).is_file()
+    _write(tmp_path, inputs)
+    assert not (out / MAP_FILE).exists()
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+
+
+def test_importing_the_cli_and_the_export_loads_no_geometry_library() -> None:
+    """Hard rule 4: GeoPandas and shapely load only inside ingest, never by importing the CLI."""
+    code = (
+        "import sys; import wardpop.cli, wardpop.export.pilot; "
+        "bad = [m for m in ('geopandas', 'shapely') if m in sys.modules]; "
+        "print(','.join(bad)); sys.exit(1 if bad else 0)"
+    )
+    run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    assert run.returncode == 0, f"loaded: {run.stdout} {run.stderr[-300:]}"

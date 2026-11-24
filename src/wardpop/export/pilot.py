@@ -747,6 +747,9 @@ def write_pilot(
     written = check_release(out)
     if written:
         raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
+    if not with_private_map:
+        # A map file left by an earlier flagged run must not sit beside a plain release.
+        (out / PRIVATE_DIR / "wards_wc_simplified.geojson").unlink(missing_ok=True)
     if with_private_map:
         from wardpop.ingest.private_map import PrivateMapError, write_private_map
 
