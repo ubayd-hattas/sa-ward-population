@@ -5,7 +5,7 @@
   "description": "Static pilot site for the 2022 ward population model estimates. Reads public release files only.",
   "scripts": {
     "prepare-data": "node scripts/prepare-data.mjs",
-    "prebuild": "node scripts/prepare-data.mjs",
+    "prebuild": "node scripts/clean-out.mjs && node scripts/prepare-data.mjs",
     "dev": "npm run prepare-data && next dev",
     "build": "next build",
     "postbuild": "node scripts/check-out.mjs",

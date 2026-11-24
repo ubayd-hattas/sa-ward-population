@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript module without type declarations
-import { checkOut } from '../scripts/check-out-lib.mjs'
+import { checkOut, flagFault } from '../scripts/check-out-lib.mjs'
 
 let out: string
 
@@ -141,5 +142,69 @@ describe('checkOut', () => {
   it('still allows inline SVG inside a page', () => {
     put('about/index.html', '<svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>')
     expect(checkOut(out)).toEqual([])
+  })
+
+  it.each(['map/index.html', 'map-worker/w.mjs', 'private-map/x.txt', 'a/b/map/c.html', 'a/Private-Map/c.txt'])(
+    'refuses the private-map path %s',
+    (name) => {
+      put(name, 'x')
+      expect(checkOut(out).join('\n')).toContain('private-map part')
+    },
+  )
+
+  it.each([
+    ['page.html', '<script>import("maplibre-gl")</script>', 'mentions maplibre'],
+    ['chunk.js', 'var a="MapLibre"', 'mentions maplibre'],
+    ['worker.mjs', 'var a="maplibre"', 'mentions maplibre'],
+    ['page.html', 'NEXT_PUBLIC_PRIVATE_MAP', 'private-map flag'],
+    ['page.txt', 'Private view: contains MDB ward geometry, do not publish', 'private banner text'],
+    ['chunk.js', 'var g={type:"Polygon",coordinates:[[[1,2]]]}', 'unquoted coordinates list'],
+    ['chunk.js', 'var g={coordinates : [1]}', 'unquoted coordinates list'],
+  ])('refuses %s holding %s', (name, text, why) => {
+    put(name, text)
+    expect(checkOut(out).join('\n')).toContain(why)
+  })
+
+  it('still allows the public prose "its coordinates"', () => {
+    put('method/index.html', '<p>A ward is a place, not its coordinates.</p>')
+    expect(checkOut(out)).toEqual([])
+  })
+})
+
+describe('the private-map flag', () => {
+  const WEB = path.join(__dirname, '..')
+
+  it('is a fault in any non-empty value', () => {
+    expect(flagFault({})).toBeNull()
+    expect(flagFault({ NEXT_PUBLIC_PRIVATE_MAP: '' })).toBeNull()
+    for (const value of ['1', '0', 'true']) {
+      expect(flagFault({ NEXT_PUBLIC_PRIVATE_MAP: value })).toMatch(/stale/)
+    }
+  })
+
+  it('makes check-out.mjs exit 1 even when out/ is clean', () => {
+    const run = spawnSync(process.execPath, ['scripts/check-out.mjs'], {
+      cwd: WEB,
+      env: { ...process.env, NEXT_PUBLIC_PRIVATE_MAP: '1' },
+      encoding: 'utf-8',
+    })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('NEXT_PUBLIC_PRIVATE_MAP is set')
+  })
+
+  it('makes clean-out.mjs exit 1 and leaves out/ alone', () => {
+    const marker = path.join(WEB, 'out', 'keep-me-marker.txt')
+    const existed = fs.existsSync(path.join(WEB, 'out'))
+    if (existed) fs.writeFileSync(marker, 'x')
+    const run = spawnSync(process.execPath, ['scripts/clean-out.mjs'], {
+      cwd: WEB,
+      env: { ...process.env, NEXT_PUBLIC_PRIVATE_MAP: '1' },
+      encoding: 'utf-8',
+    })
+    expect(run.status).toBe(1)
+    if (existed) {
+      expect(fs.existsSync(marker)).toBe(true)
+      fs.rmSync(marker)
+    }
   })
 })

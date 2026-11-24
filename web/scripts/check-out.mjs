@@ -2,7 +2,14 @@
 // anything private.
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkOut } from './check-out-lib.mjs'
+import { checkOut, flagFault } from './check-out-lib.mjs'
+
+// A flagged build writes to out-private/, so web/out/ here could be stale: refuse to bless it.
+const fault = flagFault(process.env)
+if (fault) {
+  console.error(`check-out: ${fault}`)
+  process.exit(1)
+}
 
 const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'out')
 const errors = checkOut(outDir)
