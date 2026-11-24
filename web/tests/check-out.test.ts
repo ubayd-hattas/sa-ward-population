@@ -92,6 +92,8 @@ describe('checkOut', () => {
     'wards.gpkg',
     'chart.svg',
     'deep/er/WARDS.GeoJSON',
+    'private-map/wards_wc_simplified.geojson',
+    'data/wards_wc_simplified.geojson',
   ])('refuses %s anywhere in out/', (name) => {
     put(name, 'x')
     expect(checkOut(out).join('\n')).toContain(`${name}: file type is not allowed`)

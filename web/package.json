@@ -9,11 +9,14 @@
     "dev": "npm run prepare-data && next dev",
     "build": "next build",
     "postbuild": "node scripts/check-out.mjs",
+    "build:private": "node scripts/build-private-map.mjs",
+    "serve:private": "node scripts/serve-private-map.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
   },
   "dependencies": {
+    "maplibre-gl": "6.17.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
