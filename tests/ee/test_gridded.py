@@ -61,9 +61,16 @@ class GriddedFake(FakeEe):
         crs_by_ward: dict[str, str] | None = None,
         people: dict[str, float] | None = None,
         coverage: float = 1.0,
+        grid_images: int = 1,
+        grid_scale_m: float | None = None,
+        grid_crs: str | None = None,
         **kw: Any,
     ) -> None:
         super().__init__(**kw)
+        self.grid_images = grid_images
+        self.grid_scale_m = grid_scale_m
+        self.grid_crs = grid_crs
+        self.grid_calls = 0
         self.areas = dict(wards.select("ward_id", "area_km2").iter_rows())
         self.read_scale_m = read_scale_m
         self.reported_scale_m = reported_scale_m
@@ -72,6 +79,15 @@ class GriddedFake(FakeEe):
         self.people = PEOPLE if people is None else people
         self.cover = coverage
         self.gridded_batches: list[GriddedBatch] = []
+
+    def gridded_grid(self, product: Product) -> dict[str, object]:
+        """What `grid_info` reads: by default one image, in `read_crs`, at the native scale."""
+        self.grid_calls += 1
+        if self.grid_images != 1:
+            return {"images": self.grid_images}
+        scale = product.native_scale_m if self.grid_scale_m is None else self.grid_scale_m
+        crs = self.read_crs if self.grid_crs is None else self.grid_crs
+        return {"images": 1, "crs": crs, "scale_m": scale}
 
     def start_gridded_export(self, batch: GriddedBatch) -> str:
         self.gridded_batches.append(batch)
@@ -221,6 +237,65 @@ def test_worldpop_in_another_crs_is_refused(wards: pl.DataFrame, tmp_path: Path)
     fake = GriddedFake(wards, read_crs="EPSG:32734")
     with pytest.raises(GriddedError, match="native CRS is EPSG:4326"):
         run(fake, wards, tmp_path)
+    assert fake.started == []  # caught by the preflight
+
+
+def test_rows_in_another_crs_than_the_preflight_are_refused(
+    wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    fake = GriddedFake(wards, grid_crs="EPSG:4326", read_crs="EPSG:32734")
+    with pytest.raises(GriddedError, match="native CRS is EPSG:4326"):
+        run(fake, wards, tmp_path)
+
+
+# --- the preflight: checked before any export starts
+
+
+@pytest.mark.parametrize("images", [0, 2])
+def test_a_selection_of_not_exactly_one_image_starts_no_task(
+    wards: pl.DataFrame, tmp_path: Path, images: int
+) -> None:
+    fake = GriddedFake(wards, grid_images=images)
+    with pytest.raises(GriddedError, match=f"matches {images} images"):
+        run(fake, wards, tmp_path)
+    assert fake.started == []
+    assert fake.folders == set()
+
+
+def test_a_preflight_off_the_native_scale_starts_no_task(
+    wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    fake = GriddedFake(wards, grid_scale_m=2 * WORLDPOP.native_scale_m)
+    with pytest.raises(GriddedError, match=r"native scale is 92\.77 m"):
+        run(fake, wards, tmp_path)
+    assert fake.started == []
+
+
+def test_a_ghspop_preflight_with_no_crs_starts_no_task(wards: pl.DataFrame, tmp_path: Path) -> None:
+    fake = GriddedFake(wards, read_crs="ESRI:54009")
+    fake.gridded_grid = lambda product: {"images": 1, "scale_m": 100.0}  # type: ignore[method-assign]
+    with pytest.raises(GriddedError, match="reports no CRS"):
+        run(fake, wards, tmp_path, product=GHS_POP)
+    assert fake.started == []
+
+
+def test_the_preflight_runs_after_the_guard(wards: pl.DataFrame, tmp_path: Path) -> None:
+    fake = GriddedFake(wards)
+    log = tmp_path / "log.csv"
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    log.write_text(
+        f"time_utc,description,output,state,eecu_seconds\n{now},spent,spent,COMPLETED,"
+        f"{110 * 3600}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BudgetError):
+        run(fake, wards, tmp_path, log=log)
+    assert fake.grid_calls == 0
+
+
+def test_check_grid_with_no_rows_says_so() -> None:
+    with pytest.raises(GriddedError, match="no rows to check"):
+        gridded.check_grid(WORLDPOP, [])
 
 
 def test_rows_in_two_crs_are_refused(wards: pl.DataFrame, tmp_path: Path) -> None:
@@ -307,6 +382,7 @@ def test_no_task_starts_without_this_months_reading(
     with pytest.raises(BudgetError, match=r"no T0.9 reading"):
         run(fake, wards, tmp_path)
     assert fake.started == []
+    assert fake.grid_calls == 0  # the reading gate comes before any Earth Engine read
 
 
 def test_no_task_starts_past_the_110_hour_guard(wards: pl.DataFrame, tmp_path: Path) -> None:
@@ -363,15 +439,33 @@ def imports_of(path: Path) -> set[str]:
     return found
 
 
+# Baseline B3 (task A4) reads the comparison CSVs as a prediction to score, never as a feature,
+# and needs `COMPARISON_DIR`, `output_paths` and the product versions to refuse stale inputs.
+# It is the only exemption. The models that train (`gbm`, `conformal`, ...) take their columns
+# from `MODEL_FEATURES` only, which the registry test above keeps free of these columns.
+MAY_IMPORT_COMPARISONS = frozenset({"models/baselines.py"})
+
+
 @pytest.mark.parametrize("package", ["features", "models", "export", "evaluate"])
 def test_no_model_side_code_imports_the_comparison_module(package: str) -> None:
     folder = SRC / package
     if not folder.is_dir():
         pytest.skip(f"no {package} package yet")
     for path in folder.glob("*.py"):
+        if f"{package}/{path.name}" in MAY_IMPORT_COMPARISONS:
+            continue
         imported = imports_of(path)
         assert "wardpop.ee.gridded" not in imported, path.name
         assert "wardpop.ee" not in imported or "gridded" not in path.read_text(encoding="utf-8")
+
+
+def test_the_exemption_is_only_the_b3_baseline() -> None:
+    assert MAY_IMPORT_COMPARISONS == {"models/baselines.py"}
+    for name in ("gbm.py", "conformal.py", "tuning.py"):
+        path = SRC / "models" / name
+        if path.is_file():
+            assert "wardpop.ee.gridded" not in imports_of(path), name
+    assert not (SRC / "features" / "build.py").read_text(encoding="utf-8").count("gridded")
 
 
 def test_the_scanner_would_see_a_model_import(tmp_path: Path) -> None:

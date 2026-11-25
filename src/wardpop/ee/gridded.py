@@ -12,7 +12,9 @@ and the sum grows. Either way the ward totals change without any error. So:
 
 1. The reduction runs in the image's own projection at its own nominal scale, both passed by
    keyword, and each row reports the projection and scale it was read at. The laptop refuses
-   rows read at a scale more than 1% from the documented native scale, or in another CRS.
+   rows read at a scale more than 1% from the documented native scale, or in another CRS. The
+   same check runs once before any export (`preflight`), on the selected image's projection,
+   which must also be the only image the selection matches.
 2. A second band, people per m2 (count over the native cell area) times the area of the
    output pixel, gives the same total at any scale. If the two province totals differ by more
    than 0.5%, the grid was not the native one and the rows are refused.
@@ -147,6 +149,9 @@ class GriddedBatch:
 class GriddedClient(TaskClient, Protocol):
     def ensure_folder(self, relative: str) -> None: ...
 
+    def gridded_grid(self, product: "Product") -> dict[str, object]:
+        """`grid_info` for the product: image count, and CRS and scale when there is one."""
+
     def start_gridded_export(self, batch: GriddedBatch) -> str: ...
 
     def read_table(self, relative: str) -> list[dict[str, object]]: ...
@@ -175,15 +180,35 @@ def plan_product(
 # --- Earth Engine side. Exercised by live runs only.
 
 
-def native_image(product: Product) -> Any:
-    """The one image of the product for its year (and country), its band only."""
+def selected(product: Product) -> Any:
+    """The product's collection filtered to its year (and country). Must hold exactly 1 image."""
     collection = ee.ImageCollection(product.asset)
     if product.properties:
         for name, value in product.properties:
             collection = collection.filter(ee.Filter.eq(name, value))
     else:
         collection = collection.filterDate(f"{product.year}-01-01", f"{product.year + 1}-01-01")
-    return ee.Image(collection.first()).select(product.band)
+    return collection
+
+
+def native_image(product: Product) -> Any:
+    """The one image of the product for its year (and country), its band only."""
+    return ee.Image(selected(product).first()).select(product.band)
+
+
+def grid_info(product: Product) -> dict[str, object]:
+    """Image count, CRS and nominal scale of the selected image: two small interactive reads.
+
+    The size is read first, so an empty or ambiguous selection never reaches `first()`.
+    """
+    images = int(selected(product).size().getInfo())
+    if images != 1:
+        return {"images": images}
+    projection = native_image(product).projection()
+    info: dict[str, object] = ee.Dictionary(
+        {"crs": projection.crs(), "scale_m": projection.nominalScale()}
+    ).getInfo()
+    return {"images": images, **info}
 
 
 def rows(product: Product, wards: Any, points: dict[str, list[float]]) -> Any:
@@ -244,7 +269,16 @@ def output_schema(product: Product) -> pa.DataFrameSchema:
 
 
 def check_grid(product: Product, rows_: list[dict[str, object]]) -> str:
-    """Raise unless every row was read in one CRS at the native scale. Returns the CRS."""
+    """Raise unless every row was read in one CRS at the native scale. Returns the CRS.
+
+    The per-row CRS and scale confirm which grid the image was read on. They come from the
+    image's projection, so they cannot show a read Earth Engine resampled; the count-versus-
+    density check in `check_totals` is what catches an off-grid read.
+    """
+    if not rows_:
+        raise GriddedError(f"{product.key}: no rows to check")
+    if any(not r.get("read_crs") for r in rows_):
+        raise GriddedError(f"{product.key}: a row reports no CRS, so its grid is unknown")
     crs_values = {str(r.get("read_crs")) for r in rows_}
     if len(crs_values) != 1:
         raise GriddedError(f"{product.key}: rows read in several CRS {sorted(crs_values)}")
@@ -326,6 +360,27 @@ def assemble(
     return validated, facts
 
 
+def preflight(client: GriddedClient, product: Product) -> str:
+    """Before any export: exactly one image selected, read in the right CRS at the native scale.
+
+    Uses the same `check_grid` as the exported rows, so a wrong image, CRS or scale costs two
+    small reads instead of a province of exports. Returns the CRS.
+    """
+    info = client.gridded_grid(product)
+    images = info.get("images")
+    if images != 1:
+        raise GriddedError(
+            f"{product.key}: the selection {product.properties or product.year} matches "
+            f"{images} images in {product.asset}, not exactly 1"
+        )
+    row = {
+        "ward_id": "(preflight)",
+        "read_crs": info.get("crs"),
+        "read_scale_m": info.get("scale_m"),
+    }
+    return check_grid(product, [row])
+
+
 def output_paths(product: Product, province: str, out_dir: Path) -> tuple[Path, Path]:
     stem = f"{product.key}_{province}"
     return out_dir / f"{stem}.csv", out_dir / f"{stem}.meta.json"
@@ -358,11 +413,13 @@ def extract_product(
     km2 = float(wards.filter(pl.col("ward_id").is_in(ids))["area_km2"].sum())
     used = check_budget(log_path, km2 * product.eecu_per_km2_guess / 3600)
     echo(f"{product.key}: {len(batches)} batches, {km2:,.0f} km2; month so far {used:.1f} EECU-h")
+    crs = preflight(client, product)  # after the guards, as every Earth Engine read is
+    echo(f"{product.key}: one image, read in {crs} at its native scale")
     client.ensure_folder(config.EE_ASSET_FOLDER)
     client.ensure_folder(OUTPUT_FOLDER)
     specs = [ExportSpec(b.description, b.output, _starter(client, b)) for b in batches]
     outcomes = run_exports(client, specs, log_path, sleep=sleep, echo=echo)
-    for line in eecu_projection(batches, outcomes, wards):
+    for line in eecu_projection(batches, outcomes, wards, what="comparison product"):
         echo(f"{product.key}: {line}")
     rows_ = [r for b in batches for r in client.read_table(b.output)]
     table, facts = assemble(product, rows_, wards, province, ward_ids=ids if districts else None)

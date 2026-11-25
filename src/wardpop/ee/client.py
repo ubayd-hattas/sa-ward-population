@@ -295,6 +295,12 @@ class RealEeClient:
         task.start()
         return str(task.id)
 
+    def gridded_grid(self, product: Any) -> dict[str, object]:
+        """Image count, CRS and nominal scale of a comparison product's selected image."""
+        from wardpop.ee import gridded
+
+        return gridded.grid_info(product)
+
     def start_gridded_export(self, batch: Any) -> str:
         """Sum one comparison product (T1.5) over one batch of wards and export the rows."""
         from wardpop.ee import gridded
