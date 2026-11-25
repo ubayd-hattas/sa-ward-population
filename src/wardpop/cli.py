@@ -330,6 +330,57 @@ def ee_group(
         typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
 
 
+@ee_app.command("gridded")
+def ee_gridded(
+    product: Annotated[str, typer.Option(help="Comparison product, for example worldpop_2022.")],
+    province: Annotated[str, typer.Option(help="Province code, for example WC.")],
+    district: Annotated[
+        list[str] | None, typer.Option(help="Run only these districts (a pilot); no CSV.")
+    ] = None,
+) -> None:
+    """Sum a comparison product (WorldPop, GHS-POP) in each ward (T1.5). Never a feature."""
+    import ee
+
+    from wardpop.ee.budget import BudgetError
+    from wardpop.ee.client import EeSetupError
+    from wardpop.ee.gridded import COMPARISON_DIR, PRODUCTS, GriddedError, extract_product
+    from wardpop.ee.tasks import EeTaskError
+    from wardpop.ee.upload import UploadError, chunk_province
+
+    if product not in PRODUCTS:
+        typer.echo(f"Unknown product {product!r}; choose from {sorted(PRODUCTS)}", err=True)
+        raise typer.Exit(code=2)
+    wards = _ward_table()
+    try:
+        chunks = chunk_province(wards, province)
+    except UploadError as err:
+        typer.echo(_ascii(str(err)), err=True)
+        raise typer.Exit(code=2) from None
+    client = _ee_client("gridded")
+    try:
+        if any(not client.asset_exists(c.asset) for c in chunks):
+            typer.echo(
+                f"Run `uv run wardpop ee upload-wards --province {province}` first.", err=True
+            )
+            raise typer.Exit(code=2)
+        path = extract_product(
+            client,
+            PRODUCTS[product],
+            wards,
+            province,
+            chunks,
+            COMPARISON_DIR,
+            config.EE_DIR / "eecu-log.csv",
+            districts=district,
+            echo=typer.echo,
+        )
+    except (GriddedError, EeTaskError, EeSetupError, BudgetError, ee.EEException) as err:
+        typer.echo(_ascii(client.scrub(f"gridded stopped: {err}")), err=True)
+        raise typer.Exit(code=1) from None
+    if path is not None:
+        typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
+
+
 @ee_app.command("plan-national")
 def ee_plan_national(
     month: Annotated[
