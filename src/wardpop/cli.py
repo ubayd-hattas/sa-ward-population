@@ -673,7 +673,10 @@ def folds(
 def train(
     model: Annotated[
         str,
-        typer.Option(help="`baselines`, `gbm` (pilot model) or `intervals` (pilot intervals)."),
+        typer.Option(
+            help="`baselines`, `gbm` (pilot model), `intervals` (pilot intervals) or "
+            "`municipal` (pilot municipal summary)."
+        ),
     ] = "baselines",
     scheme: Annotated[
         str, typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold.")
@@ -694,7 +697,8 @@ def train(
 
     if model not in ("baselines", "gbm", "intervals", "municipal"):
         typer.echo(
-            f"train: model {model!r} is not built yet. Use `baselines`, `gbm` or `intervals`.",
+            f"train: model {model!r} is not built yet. "
+            "Use `baselines`, `gbm`, `intervals` or `municipal`.",
             err=True,
         )
         raise typer.Exit(code=2)
@@ -772,6 +776,14 @@ def export(
         bool,
         typer.Option(help="Write data/release/pilot-<version>/ from the Western Cape pilot runs."),
     ] = False,
+    with_private_map: Annotated[
+        bool,
+        typer.Option(
+            "--with-private-map",
+            help="Also write simplified ward outlines to private/ for a map on localhost. "
+            "Contains MDB geometry: never published (decision L2).",
+        ),
+    ] = False,
 ) -> None:
     if not pilot:
         typer.echo(
@@ -784,11 +796,13 @@ def export(
     from wardpop.export.pilot import ExportError, write_pilot
 
     try:
-        out = write_pilot()
+        out = write_pilot(with_private_map=with_private_map)
     except (ExportError, pandera.errors.SchemaError) as err:
         typer.echo(_ascii(f"export stopped: {err}"), err=True)
         raise typer.Exit(code=2) from None
     typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}/ (4 files, checked)")
+    if with_private_map:
+        typer.echo("Also wrote private/wards_wc_simplified.geojson: MDB geometry, never publish it")
 
 
 @app.command("all", help=STAGES["all"])

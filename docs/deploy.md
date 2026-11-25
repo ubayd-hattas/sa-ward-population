@@ -1,6 +1,6 @@
 # Deploying the pilot site
 
-Written 21 November 2026 for task T5.2p. The site is a static export, so a deploy is "build `web/out/`, upload that folder". Ubayd runs every step marked **Ubayd** (decision P4). Nothing here has been run yet.
+Written 21 November 2026 for task T5.2p. The site is a static export, so a deploy is "build `web/out/`, upload that folder". Ubayd runs every step marked **Ubayd** (decision P4). The first deploy ran on 21 November 2026 (see the end of this file). The redeploy steps below have not been run yet.
 
 ## Where it goes
 
@@ -9,11 +9,27 @@ Written 21 November 2026 for task T5.2p. The site is a static export, so a deplo
 - Address: Vercel assigns `<project name>.vercel.app` on the first production deploy, if the name is free. This follows decision W10: no custom domain and no DNS change for the pilot.
 - Protection: Vercel Authentication is on for individual deployment URLs and previews. The main `.vercel.app` address stays public. The site stays quiet by other means: `noindex, nofollow` on every page, no posts, no link from SA Data Hub (W5).
 
-## Before the first deploy
+**Never deploy `web/out-private/`** (or `web/public-private/`). They belong to the private ward map and hold MDB ward geometry (decisions L2 and P11, `docs/private-map.md`). Only `web/out` is ever uploaded.
+
+## Before each deploy
 
 1. PR #34 (RP pre-deploy changes) is merged. It changes `robots.txt` so search engines can read the `noindex` tag.
-2. `data/release/pilot-0.2.0/` exists on your laptop and is current (`uv run wardpop export --pilot`). The site build reads only `results.json` and `manifest.json` from it. The ward table in `private/` is never read.
-3. Your yes to the deploy is written at the bottom of this file, with the date.
+2. `data/release/pilot-0.2.0/` exists on your laptop and is current. The export refuses to run without the municipal step, so run both, in this order, from the repository root in the main checkout:
+
+   ```
+   uv run wardpop train --model municipal --no-write-results
+   uv run wardpop export --pilot
+   ```
+
+   The site build reads only `results.json` and `manifest.json` from the release folder. The ward table in `private/` is never read. Check the file before going on:
+
+   ```
+   sha256sum data/release/pilot-0.2.0/results.json
+   ```
+
+   The RP redeploy review built from an export that hashed to `898d90f32ff6a9cf61f6c564edd2470f4266d5728d7f82e2782572d90b01ff4f`. If yours differs, stop and tell Claude before deploying: it means the export differs from what was reviewed. Make sure `PILOT_USE_FIXTURE` is not set in your terminal (`echo $PILOT_USE_FIXTURE` prints nothing), or the site would be built from synthetic numbers.
+3. Delete the old build so a failed build can never upload it: remove the folder `web/out` (the 21 November 0.1.0 build is still there).
+4. Your yes to the redeploy is written at the bottom of this file, with the date.
 
 ## Steps
 
@@ -25,9 +41,17 @@ All commands run from the repository root in a terminal on your laptop.
 cd web
 npm ci
 npm run build
+cd ..
 ```
 
-The prebuild step copies the two public files into `web/public/data/`. The postbuild step checks `web/out/`. It must print `check-out: out/ holds no private path, ward key, geometry key or extra data file`. If it prints anything else, stop.
+The prebuild step copies the two public files into `web/public/data/` and must print a `prepare-data: copied ... pilot-0.2.0` line, not a fixture line. The postbuild step checks `web/out/` and must print `check-out: out/ holds no private path, ward key, geometry key or extra data file`. If either line is missing, stop. Then confirm what will be uploaded:
+
+```
+sha256sum web/out/data/results.json
+ls web/out
+```
+
+The hash must equal the one above, and `ls` must show `vercel.json`.
 
 **2. Log in (Ubayd).** This opens your browser.
 
@@ -41,22 +65,29 @@ vercel whoami
 **3. Preview first (Ubayd).** A preview is behind Vercel Authentication, so only you can open it.
 
 ```
-vercel --project sa-ward-population --scope ubayd-hattas-projects web/out
+vercel deploy web/out --environment preview --project sa-ward-population --scope ubayd-hattas-projects
 ```
 
-The CLI prints a preview URL. Open it while logged in to Vercel and look at all three pages at phone and desktop width. This command is from Vercel's CLI docs (`--project` deploys to a named project without linking the folder). The static-folder case has not been run on this machine. If the CLI asks to set up or link a project, answer that it is an existing project named `sa-ward-population`, with no framework and no build command, and the output folder is the folder itself.
+The CLI prints a preview URL. The first deploy on 21 November became production by accident, so the preview flag is explicit here (`--environment preview`, from the installed CLI 66.6.0 help, which lists no `--target`). Check the output says Preview, not Production. Open the URL while logged in to Vercel and look at all three pages at phone and desktop width. Check the response headers on it in the browser's network tab while logged in to Vercel (the unique preview URL needs your login, so curl cannot reach it; do not use `vercel curl`, whose protection bypass has not been checked). If the headers are missing on the preview, tell Claude: the fallback is the CLI's `-A, --local-config` option. Type the project name exactly as shown and do not add `--yes`: with `--project`, a name the CLI does not know is created as a new project. If the CLI asks to set up or link a project, answer that it is the existing project `sa-ward-population`, with no framework and no build command.
 
 **4. Production (Ubayd, needs your yes).**
 
 ```
-vercel --prod --project sa-ward-population --scope ubayd-hattas-projects web/out
+vercel deploy web/out --prod --project sa-ward-population --scope ubayd-hattas-projects
 ```
 
-The CLI prints the production URL. The first production deploy assigns `sa-ward-population.vercel.app`.
+Use the same `web/out` folder as the preview, with no rebuild in between. Do not add `--verify`: the CLI help says it creates a Protection Bypass for Automation secret. The CLI prints the production URL, and `sa-ward-population.vercel.app` now points at it.
 
 ## Checks after the production deploy
 
-Run these from any terminal. Replace the address with the one the CLI printed.
+Run these in Git Bash. PowerShell 5.1 aliases `curl` to another command and the options below fail there. Replace the address with the one the CLI printed. Also check that the served files are the 0.2.0 release: `results.json` carries `"model_version": "pilot-0.2.0"` and a `municipal_summary` key, and `manifest.json` has no `private_files` key (`grep -c` prints 0):
+
+```
+B=https://sa-ward-population.vercel.app
+curl -s $B/data/results.json | grep -o '"model_version": "[^"]*"'
+curl -s $B/data/results.json | grep -c municipal_summary
+curl -s $B/data/manifest.json | grep -c private_files
+```
 
 ```
 curl -s https://sa-ward-population.vercel.app/ | grep -i "noindex"
@@ -77,13 +108,14 @@ On the Hobby plan Vercel can roll back only to the immediately previous producti
 ## Not checked
 
 - Vercel's current Hobby plan terms and fair-use limits. Read them on Vercel's pricing and limits pages before you rely on the free tier, and note the date here.
-- Whether the first CLI deploy of a plain folder needs any prompts answered, as above.
 - The response headers from `out/vercel.json` (decision P10) are unverified until the next deploy. Whether Vercel applies `out/vercel.json` from a plain-folder deploy is unconfirmed. Until then the site relies on the meta tag.
 - Hobby plan rules about public sites that show modelled figures. Not looked at.
 
 ## Your yes
 
-Ubayd ran the CLI on 21 November 2026 expecting a preview. The CLI made a production deployment instead and aliased `https://sa-ward-population.vercel.app`, because the project had no earlier production deployment. Ubayd accepted the result and keeps it live. Lesson: the first deploy to an empty Vercel project becomes production. Next time, use `--target preview` if a preview is wanted (check the CLI help first).
+Ubayd ran the CLI on 21 November 2026 expecting a preview. The CLI made a production deployment instead and aliased `https://sa-ward-population.vercel.app`, because the project had no earlier production deployment. Ubayd accepted the result and keeps it live. Lesson: the first deploy to an empty Vercel project becomes production. Next time, pass `--environment preview` if a preview is wanted (the 66.6.0 help lists that flag and no `--target`).
+
+Redeploy to 0.2.0 (about page, municipal summary, response headers): Ubayd's yes is not yet recorded. Write the date and "preview" or "production" here when given: ______.
 
 ## Live checks (21 November 2026, after the deploy)
 

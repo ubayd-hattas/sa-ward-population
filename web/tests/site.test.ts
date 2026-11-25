@@ -49,6 +49,38 @@ beforeAll(() => {
   pilotNotice = results.pilot_notice
 }, 300_000)
 
+describe('the normal build has no private map (decision P11)', () => {
+  const TEXT = /\.(html|txt|js|css|json|map)$/
+
+  it('has no /map route', () => {
+    const names = allFiles.map((f) => path.relative(OUT, f).replaceAll('\\', '/'))
+    expect(names.filter((n) => n.startsWith('map/') || n.startsWith('map-worker/'))).toEqual([])
+    expect(names.filter((n) => n.startsWith('private-map/'))).toEqual([])
+  })
+
+  it('has no geometry file and no private-map data', () => {
+    const names = allFiles.map((f) => f.toLowerCase())
+    expect(names.filter((n) => /\.(geojson|pmtiles|fgb|shp|gpkg)$/.test(n))).toEqual([])
+    expect(names.filter((n) => /wards_wc_simplified|ward_estimates/.test(n))).toEqual([])
+  })
+
+  it('carries no MapLibre code, no flag name and no banner text in any file', () => {
+    const words = [/maplibre/i, /PRIVATE_MAP/, /private-map/i, /wards_wc_simplified/, /MDB ward geometry/]
+    const hits: string[] = []
+    for (const file of allFiles.filter((f) => TEXT.test(f))) {
+      const text = fs.readFileSync(file, 'utf-8')
+      for (const word of words) {
+        if (word.test(text)) hits.push(`${path.relative(OUT, file)}: ${word}`)
+      }
+    }
+    expect(hits).toEqual([])
+  })
+
+  it('still passes the postbuild check', () => {
+    expect(checkOut(OUT)).toEqual([])
+  })
+})
+
 describe('built pages', () => {
   it('builds the three pages and the not-found page', () => {
     const names = pages.map((p) => p.name)
@@ -219,15 +251,23 @@ describe('results page, from the synthetic fixture', () => {
     expect(statement).toContain('The median interval is 350% of the estimate wide')
     for (const sentence of [
       'measured in held-out districts, not guaranteed. There is no target for it',
-      'With 21 municipalities in 6 districts these counts are rough',
+      'With 21 municipalities these counts are rough',
       'one municipality moves coverage by about 5 points',
-      'Cape Town is one municipality and also its own district, so its width comes only from the smaller municipalities elsewhere',
+      'Results are given for the whole province only. No district or municipality is listed.',
       'The interval covers model error only',
       'two methods disagree. It does not show which is closer',
     ]) {
       expect(html).toContain(sentence)
     }
-    expect(html).toContain('Municipal totals inside the 90% interval, by held-out district')
+    expect(html).not.toContain('Districts with fewer than')
+    // One row for the whole province: no district or place label in the municipal table.
+    const table = html.match(/Municipal totals inside the 90% interval, whole Western Cape[\s\S]*?<\/table>/)?.[0] ?? ''
+    expect(table).not.toBe('')
+    expect(table.match(/<tr/g)?.length).toBe(2) // header row and one data row
+    for (const label of ['CPT', 'BB1', 'BB5', 'Cape Town', 'scope="row"']) {
+      expect(table).not.toContain(label)
+    }
+    expect(table).toMatch(/<td[^>]*>21<\/td>/)
     // No municipality code (WC0xx and the like), name or ward code reaches the page.
     expect(html).not.toMatch(/WC0\d\d/)
     expect(html).not.toMatch(/Local Municipality/)

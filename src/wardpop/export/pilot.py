@@ -5,14 +5,16 @@
 - `private/ward_estimates.json`: one record per pilot ward, keyed by ward code, with the model
   estimate, its 90% interval and Stats SA's figure in separate, labelled fields.
 - `results.json`: the pilot tables from `docs/results.md`, read from the stored run files,
-  with the municipal intervals as counts only: no municipality is named (decision W11).
+  with the municipal intervals as overall counts for the whole province only (decision W11).
 - `manifest.json`: SHA-256 of each file written and of each input read, and the date.
 - `schema.json`: a JSON Schema for each of the other three files, and what each field means.
 
-No geometry is read or written. Ward polygons are not ours to redistribute (decision L2); a
-table keyed by ward code is allowed (L3). The wards file is read with only four attribute
-columns. The ward table is behind the preview login (decision O2); these files are not for a
-public page as they stand.
+No geometry is read or written, with one exception: `--with-private-map` also writes simplified
+outlines to `private/wards_wc_simplified.geojson` for a map on localhost (task T5.4m, decision
+P11). That file is not in the manifest and no public file mentions it. Ward polygons are not
+ours to redistribute (decision L2); a table keyed by ward code is allowed (L3). The wards file
+is read with only four attribute columns. The ward table is behind the preview login (decision
+O2); these files are not for a public page as they stand.
 
 Rounding never narrows an interval: the low end is rounded down and the high end up. The
 estimate is rounded to the nearest person, so it stays inside its interval.
@@ -268,17 +270,21 @@ def results_tables(predictions_dir: Path, population_path: Path) -> dict[str, An
     }
 
 
-# Counts only, per district: no municipality code, name, estimate, interval or difference
-# (decision W11). The per-municipality table stays in data/processed.
-MUNICIPAL_DISTRICT_KEYS = (
-    "district_code",
-    "fold",
+# Overall counts for the whole province only (decision W11). No municipality or district
+# outcome is published: with 1 to 7 municipalities per district, a district row identifies
+# places by subtraction or by a uniform outcome. The per-district and per-municipality tables
+# stay in data/processed. Every published value is a number; no code or name field exists.
+MUNICIPAL_SUMMARY_KEYS = (
     "municipalities",
-    "calibration_municipalities",
     "inside",
     "below",
     "above",
+    "coverage",
+    "median_width_pct",
+    "median_abs_municipal_error",
+    "interval_level",
 )
+MUNICIPAL_COUNT_KEYS = ("municipalities", "inside", "below", "above")
 
 
 def _municipal_tables(
@@ -298,25 +304,42 @@ def _municipal_tables(
     lightgbm = next(r for r in model["results"] if r["baseline"] == "LightGBM")
     if abs(meta["median_abs_municipal_error"] - lightgbm["median_abs_municipal_error"]) > 1e-9:
         raise ExportError("the municipal summary and the model run disagree on municipal error")
-    rows = meta["summary"]
-    overall = next(r for r in rows if r["fold"] is None)
-    districts = [r for r in rows if r["fold"] is not None]
-    return {
-        "municipal_summary": {
-            "municipalities": overall["municipalities"],
-            "districts": len(districts),
-            "inside": overall["inside"],
-            "below": overall["below"],
-            "above": overall["above"],
-            "coverage": overall["coverage"],
-            "median_width_pct": overall["median_width_pct"],
-            "median_abs_municipal_error": meta["median_abs_municipal_error"],
-            "interval_level": meta["level"],
-        },
-        "municipal_coverage_by_district": [
-            {key: r[key] for key in MUNICIPAL_DISTRICT_KEYS} for r in districts
-        ],
+    overall = next((r for r in meta["summary"] if r["district_code"] == "All"), None)
+    if overall is None:
+        raise ExportError("the municipal run has no overall row")
+    summary = {
+        **{key: overall[key] for key in ("municipalities", "inside", "below", "above")},
+        "coverage": overall["coverage"],
+        "median_width_pct": overall["median_width_pct"],
+        "median_abs_municipal_error": meta["median_abs_municipal_error"],
+        "interval_level": meta["level"],
     }
+    return {"municipal_summary": municipal_summary_block(summary)}
+
+
+def municipal_summary_block(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """The published municipal block: exactly the declared keys, every value a number."""
+    if set(summary) != set(MUNICIPAL_SUMMARY_KEYS):
+        raise ExportError(
+            f"the municipal summary must hold exactly {', '.join(MUNICIPAL_SUMMARY_KEYS)}"
+        )
+    for key in MUNICIPAL_SUMMARY_KEYS:
+        value = summary[key]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+        ):
+            raise ExportError(f"municipal_summary.{key} is not a number: {value!r}")
+    for key in MUNICIPAL_COUNT_KEYS:
+        value = summary[key]
+        if not isinstance(value, int) or value < 0:  # 22.0 and -1 are refused
+            raise ExportError(
+                f"municipal_summary.{key} is not a whole count of 0 or more: {value!r}"
+            )
+    if summary["inside"] + summary["below"] + summary["above"] != summary["municipalities"]:
+        raise ExportError("municipal inside, below and above do not add up")
+    return {key: summary[key] for key in MUNICIPAL_SUMMARY_KEYS}
 
 
 def _header(model_version: str) -> dict[str, Any]:
@@ -479,8 +502,11 @@ def build_schema() -> dict[str, Any]:
             "coverage_target": _array({"type": "number"}),
             "municipal_summary": _object(
                 {
-                    "municipalities": _int("Municipalities with a municipal interval.", 1),
-                    "districts": _int("Held-out districts they fall in.", 1),
+                    "municipalities": _int(
+                        "Municipalities with a municipal interval, the whole province. No "
+                        "municipality or district is listed (decision W11).",
+                        1,
+                    ),
                     "inside": _int("Municipalities whose Stats SA total is inside.", 0),
                     "below": _int("Municipalities whose Stats SA total is under it.", 0),
                     "above": _int("Municipalities whose Stats SA total is over it.", 0),
@@ -491,21 +517,6 @@ def build_schema() -> dict[str, Any]:
                     ),
                     "interval_level": _num("Nominal level of the municipal intervals."),
                 }
-            ),
-            "municipal_coverage_by_district": _array(
-                _object(
-                    {
-                        "district_code": _str("Held-out district.", minLength=1),
-                        "fold": _int("Fold number.", 0),
-                        "municipalities": _int("Municipalities in the district.", 1),
-                        "calibration_municipalities": _int(
-                            "Municipalities outside it that set its width.", 1
-                        ),
-                        "inside": _int("Stats SA totals inside the interval.", 0),
-                        "below": _int("Stats SA totals under the interval.", 0),
-                        "above": _int("Stats SA totals over the interval.", 0),
-                    }
-                )
             ),
         }
     )
@@ -637,8 +648,13 @@ def write_pilot(
     processed_dir: Path | None = None,
     interim_dir: Path | None = None,
     today: datetime.date | None = None,
+    with_private_map: bool = False,
 ) -> Path:
-    """Build the four files, check them against the schema, then write them."""
+    """Build the four files, check them against the schema, then write them.
+
+    With `with_private_map`, also write the simplified ward outlines under `private/`. Without
+    it, no geometry is read and no map file is written.
+    """
     out = release_dir() if out_dir is None else out_dir
     processed = config.PROCESSED_DIR if processed_dir is None else processed_dir
     interim = config.INTERIM_DIR if interim_dir is None else interim_dir
@@ -726,4 +742,19 @@ def write_pilot(
     (out / PRIVATE_DIR).mkdir(parents=True, exist_ok=True)
     for name in FILES:
         (out / name).write_bytes(contents[name].encode("utf-8"))
+    # Checked again as written, against the schema.json just written, so what is on disk is
+    # what was checked.
+    written = check_release(out)
+    if written:
+        raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
+    if not with_private_map:
+        # A map file left by an earlier flagged run must not sit beside a plain release.
+        (out / PRIVATE_DIR / "wards_wc_simplified.geojson").unlink(missing_ok=True)
+    if with_private_map:
+        from wardpop.ingest.private_map import PrivateMapError, write_private_map
+
+        try:
+            write_private_map(wards_path, table["ward_code"].to_list(), out)
+        except PrivateMapError as err:
+            raise ExportError(str(err)) from err
     return out

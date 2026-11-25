@@ -318,8 +318,9 @@ export default function ResultsPage() {
         also gets a {municipalLevel}% interval, with one width per held-out district, set only
         from the municipalities in the other districts. This page shows how many of Stats
         SA&rsquo;s municipal totals (Census 2022, which Stats SA&rsquo;s ward-level small area
-        population estimates add up to) fall inside their interval. It names no municipality and
-        shows no municipal estimate, interval or difference.
+        population estimates add up to) fall inside their interval. Results are given for the
+        whole Western Cape only: no district or municipality is listed, and no municipal
+        estimate, interval or difference is shown.
       </p>
       <p className="rounded border-2 border-ink px-4 py-3 font-semibold" data-municipal-statement>
         Stats SA&rsquo;s total falls inside the interval for {municipal.inside} of{' '}
@@ -328,38 +329,28 @@ export default function ResultsPage() {
         municipal error of the estimates is {percent(municipal.median_abs_municipal_error)}.
       </p>
       <TableFigure
-        caption={`Municipal totals inside the ${municipalLevel}% interval, by held-out district`}
+        caption={`Municipal totals inside the ${municipalLevel}% interval, whole Western Cape`}
         pilotNotice={notice}
-        empty={results.municipal_coverage_by_district.length === 0}
+        empty={false}
       >
         <thead>
           <tr>
-            <th scope="col" className={th}>District</th>
             <th scope="col" className={th}>Municipalities</th>
-            <th scope="col" className={th}>Calibration municipalities</th>
             <th scope="col" className={th}>Inside the interval</th>
             <th scope="col" className={th}>Below the interval</th>
             <th scope="col" className={th}>Above the interval</th>
+            <th scope="col" className={th}>Median width, % of estimate</th>
+            <th scope="col" className={th}>Median municipal error</th>
           </tr>
         </thead>
         <tbody>
-          {results.municipal_coverage_by_district.map((row) => (
-            <tr key={row.district_code}>
-              <th scope="row" className={`${td} font-semibold`}>{districtName(row.district_code)}</th>
-              <td className={td}>{row.municipalities}</td>
-              <td className={td}>{row.calibration_municipalities}</td>
-              <td className={td}>{row.inside}</td>
-              <td className={td}>{row.below}</td>
-              <td className={td}>{row.above}</td>
-            </tr>
-          ))}
-          <tr className="bg-brand-50">
-            <th scope="row" className={`${td} font-semibold`}>All municipalities</th>
+          <tr>
             <td className={td}>{municipal.municipalities}</td>
-            <td className={td}>not applicable</td>
             <td className={td}>{municipal.inside}</td>
             <td className={td}>{municipal.below}</td>
             <td className={td}>{municipal.above}</td>
+            <td className={td}>{percent(municipal.median_width_pct, 0)}</td>
+            <td className={td}>{percent(municipal.median_abs_municipal_error)}</td>
           </tr>
         </tbody>
       </TableFigure>
@@ -369,13 +360,12 @@ export default function ResultsPage() {
           the rule was fixed before the first run and is kept whatever coverage comes out.
         </li>
         <li>
-          With {municipal.municipalities} municipalities in {municipal.districts} districts these
-          counts are rough: one municipality moves coverage by about{' '}
+          With {municipal.municipalities} municipalities these counts are rough: one
+          municipality moves coverage by about{' '}
           {Math.round(100 / Math.max(municipal.municipalities, 1))} points.
         </li>
-        <li>
-          Cape Town is one municipality and also its own district, so its width comes only from
-          the smaller municipalities elsewhere.
+        <li data-whole-province>
+          Results are given for the whole province only. No district or municipality is listed.
         </li>
         <li>
           The interval covers model error only. It does not cover uncertainty in Stats SA&rsquo;s

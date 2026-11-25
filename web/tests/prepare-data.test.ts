@@ -105,11 +105,63 @@ describe('prepareData', () => {
     ['an 8-digit string value', { note: 'see 19100001 for detail' }],
     ['a WKT POLYGON string', { shape: 'POLYGON ((0 0, 1 1, 1 0, 0 0))' }],
     ['a WKT MULTIPOLYGON string', { shape: ' multipolygon (((0 0, 1 1, 1 0, 0 0)))' }],
+    ['a muni_code key', { row: { muni_code: 'CPT' } }],
+    ['a muni_name key', { row: { muni_name: 'x' } }],
+    ['a municipality_code key', { row: { municipality_code: 'CPT' } }],
+    ['a camelCase municipalityName key', { row: { municipalityName: 'x' } }],
+    ['a WC0xx municipality code value', { note: 'WC011' }],
+    ['a WC0xx municipality code key', { WC024: 1 }],
   ]
+
+  it.each(['coverage_by_municipality', 'municipal_by_district', 'municipal_coverage_by_district'])(
+    'refuses an extra top-level key in results.json, %s',
+    (key) => {
+      const source = path.join(work, 'release')
+      writeRelease(source, { [key]: [{ inside: 1 }] })
+      expect(() =>
+        prepareData({
+          sourceDir: source,
+          fixtureDir: FIXTURE_DIR,
+          destDir: path.join(work, 'dest'),
+          useFixture: false,
+        }),
+      ).toThrow(new RegExp(`unexpected top-level keys ${key}`))
+    },
+  )
+
+  it('names the unexpected top-level key', () => {
+    const source = path.join(work, 'release')
+    writeRelease(source, { municipal_coverage_by_district: [] })
+    expect(() =>
+      prepareData({
+        sourceDir: source,
+        fixtureDir: FIXTURE_DIR,
+        destDir: path.join(work, 'dest'),
+        useFixture: false,
+      }),
+    ).toThrow(/unexpected top-level keys municipal_coverage_by_district/)
+  })
+
+  it('refuses an extra top-level key in the manifest too', () => {
+    const source = path.join(work, 'release')
+    writeRelease(source)
+    const manifest = path.join(source, 'manifest.json')
+    const document = JSON.parse(fs.readFileSync(manifest, 'utf-8'))
+    fs.writeFileSync(manifest, JSON.stringify({ ...document, municipalities: ['x'] }))
+    expect(() =>
+      prepareData({
+        sourceDir: source,
+        fixtureDir: FIXTURE_DIR,
+        destDir: path.join(work, 'dest'),
+        useFixture: false,
+      }),
+    ).toThrow(/manifest\.json: unexpected top-level keys municipalities/)
+  })
 
   it.each(refusedCases)('refuses a results file with %s', (_label, bad) => {
     const source = path.join(work, 'release')
-    writeRelease(source, bad)
+    // Nested under an allowed key, so the content scan is what refuses it, not the key list.
+    writeRelease(source, { baselines: [bad] })
     expect(() =>
       prepareData({
         sourceDir: source,
@@ -123,7 +175,9 @@ describe('prepareData', () => {
 
   it('removes private_files wherever it is nested, in either file', () => {
     const source = path.join(work, 'release')
-    writeRelease(source, { a: { b: [{ private_files: { 'private/ward_estimates.json': 'h' } }] } })
+    writeRelease(source, {
+      baselines: [{ b: [{ private_files: { 'private/ward_estimates.json': 'h' } }] }],
+    })
     const dest = path.join(work, 'dest')
     prepareData({ sourceDir: source, fixtureDir: FIXTURE_DIR, destDir: dest, useFixture: false })
     for (const name of ['results.json', 'manifest.json']) {
@@ -135,7 +189,7 @@ describe('prepareData', () => {
 
   it('does not mistake a file hash for a ward code', () => {
     const source = path.join(work, 'release')
-    writeRelease(source, { hash: 'ab12345678cd'.repeat(5).slice(0, 64) })
+    writeRelease(source, { model_version: 'ab12345678cd'.repeat(6).slice(0, 64) })
     expect(() =>
       prepareData({
         sourceDir: source,

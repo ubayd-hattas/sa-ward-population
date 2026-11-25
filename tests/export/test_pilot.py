@@ -3,12 +3,16 @@
 import datetime
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pandera.errors
 import polars as pl
 import pytest
+import shapely
+from shapely.geometry import Polygon
 from typer.testing import CliRunner
 
 from wardpop import config
@@ -85,30 +89,33 @@ def _coverage() -> list[dict[str, Any]]:
 
 
 def _municipal_summary() -> list[dict[str, Any]]:
+    """D0 holds 1 municipality and D1 holds 2: counted in All, never listed (W11)."""
+    # municipalities, inside, below, above
+    counts = {0: (1, 0, 1, 0), 1: (2, 2, 0, 0), 2: (3, 2, 0, 1)}
     rows: list[dict[str, Any]] = [
         {
             "district_code": f"D{f}",
             "fold": f,
-            "municipalities": 1,
-            "calibration_municipalities": 2,
-            "inside": 1 if f else 0,
-            "below": 0 if f else 1,
-            "above": 0,
-            "coverage": 1.0 if f else 0.0,
+            "municipalities": n,
+            "calibration_municipalities": 6 - n,
+            "inside": inside,
+            "below": below,
+            "above": above,
+            "coverage": inside / n,
             "median_width_pct": 2.0,
         }
-        for f in range(3)
+        for f, (n, inside, below, above) in counts.items()
     ]
     rows.append(
         {
             "district_code": "All",
             "fold": None,
-            "municipalities": 3,
+            "municipalities": 6,
             "calibration_municipalities": None,
-            "inside": 2,
+            "inside": 4,
             "below": 1,
-            "above": 0,
-            "coverage": 2 / 3,
+            "above": 1,
+            "coverage": 4 / 6,
             "median_width_pct": 2.0,
         }
     )
@@ -609,21 +616,132 @@ def test_a_value_json_cannot_hold_is_an_export_error() -> None:
 def test_municipal_summary_is_counts_only(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     results = _load(_write(tmp_path, inputs), "results.json")
     assert results["municipal_summary"] == {
-        "municipalities": 3,
-        "districts": 3,
-        "inside": 2,
+        "municipalities": 6,
+        "inside": 4,
         "below": 1,
-        "above": 0,
-        "coverage": pytest.approx(2 / 3),
+        "above": 1,
+        "coverage": pytest.approx(4 / 6),
         "median_width_pct": 2.0,
         "median_abs_municipal_error": 0.15,
         "interval_level": 0.9,
     }
-    rows = results["municipal_coverage_by_district"]
-    assert [r["district_code"] for r in rows] == ["D0", "D1", "D2"]
-    assert set(rows[0]) == set(pilot.MUNICIPAL_DISTRICT_KEYS)
-    # No width, estimate or interval leaves the meta file.
-    assert "width_log" not in json.dumps(rows)
+    assert list(results["municipal_summary"]) == list(pilot.MUNICIPAL_SUMMARY_KEYS)
+    assert all(
+        isinstance(v, int | float) and not isinstance(v, bool)
+        for v in results["municipal_summary"].values()
+    )
+
+
+def test_only_overall_municipal_counts_are_published(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """The meta file holds per-district rows (D0 has 1 municipality); none is exported."""
+    results = _load(_write(tmp_path, inputs), "results.json")
+    municipal_keys = [k for k in results if "municipal" in k]
+    assert municipal_keys == ["municipal_summary"]
+    block = results["municipal_summary"]
+    assert not any(isinstance(v, list | dict | str) for v in block.values())  # no rows, no codes
+    assert "district_code" not in json.dumps(block)
+    assert "fold" not in block
+    assert "width_log" not in json.dumps(block)
+    assert "municipal_coverage_by_district" not in json.dumps(pilot.build_schema())
+
+
+def test_a_name_in_the_municipal_block_is_refused() -> None:
+    good = {
+        "municipalities": 25,
+        "inside": 22,
+        "below": 3,
+        "above": 0,
+        "coverage": 0.88,
+        "median_width_pct": 4.69,
+        "median_abs_municipal_error": 0.144,
+        "interval_level": 0.9,
+    }
+    assert pilot.municipal_summary_block(good) == good
+    with pytest.raises(pilot.ExportError, match="not a number"):
+        pilot.municipal_summary_block({**good, "inside": "City of Cape Town"})
+    with pytest.raises(pilot.ExportError, match="exactly"):
+        pilot.municipal_summary_block({**good, "district_code": "CPT"})
+    with pytest.raises(pilot.ExportError, match="exactly"):
+        pilot.municipal_summary_block({k: v for k, v in good.items() if k != "above"})
+    with pytest.raises(pilot.ExportError, match="add up"):
+        pilot.municipal_summary_block({**good, "inside": 21})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"below": -1, "inside": 25 - 2},  # adds up, but a negative count
+        {"inside": 22.0},  # a float where a whole count belongs
+        {"municipalities": 25.0},
+    ],
+)
+def test_municipal_counts_must_be_whole_and_not_negative(change: dict[str, Any]) -> None:
+    good = {
+        "municipalities": 25,
+        "inside": 22,
+        "below": 3,
+        "above": 0,
+        "coverage": 0.88,
+        "median_width_pct": 4.69,
+        "median_abs_municipal_error": 0.144,
+        "interval_level": 0.9,
+    }
+    with pytest.raises(pilot.ExportError, match="whole count"):
+        pilot.municipal_summary_block({**good, **change})
+
+
+def test_the_written_files_are_checked_against_schema_json(
+    tmp_path: Path, inputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked: list[Path] = []
+    real = pilot.check_release
+
+    def spy(directory: Path) -> list[str]:
+        checked.append(directory)
+        return real(directory)
+
+    monkeypatch.setattr(pilot, "check_release", spy)
+    out = _write(tmp_path, inputs)
+    assert checked == [out]
+
+
+def test_a_written_file_that_breaks_schema_json_fails_loudly(
+    tmp_path: Path, inputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "check_release", lambda directory: ["results.json $: broken"])
+    with pytest.raises(pilot.ExportError, match=r"written files break schema\.json"):
+        _write(tmp_path, inputs)
+
+
+def test_the_web_key_lists_match_the_schema() -> None:
+    """prepare-data and parseResults allow exactly the schema's top-level keys (W11)."""
+    import re
+
+    web = Path(__file__).resolve().parents[2] / "web"
+    files = pilot.build_schema()["files"]
+    lib = (web / "scripts" / "prepare-data-lib.mjs").read_text(encoding="utf-8")
+    for name in ("results.json", "manifest.json"):
+        block = re.search(re.escape(f"'{name}': [") + r"(.*?)\]", lib, re.S)
+        assert block is not None, name
+        assert re.findall(r"'([a-z_]+)'", block.group(1)) == list(files[name]["properties"])
+    results_ts = (web / "src" / "lib" / "results.ts").read_text(encoding="utf-8")
+    block = re.search(r"RESULTS_KEYS = \[(.*?)\]", results_ts, re.S)
+    assert block is not None
+    assert re.findall(r"'([a-z_]+)'", block.group(1)) == list(files["results.json"]["properties"])
+
+
+def test_a_name_in_the_stored_overall_row_is_refused(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    meta = inputs[0] / "predictions" / "municipal_pilot_wc.meta.json"
+    document = json.loads(meta.read_text(encoding="utf-8"))
+    document["summary"][-1]["below"] = "Alpha"
+    _write_json(meta, document)
+    with pytest.raises(pilot.ExportError, match="not a number"):
+        _write(tmp_path, inputs)
+    assert not (tmp_path / "out").exists()
 
 
 def test_results_name_no_ward_or_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
@@ -631,17 +749,22 @@ def test_results_name_no_ward_or_municipality(tmp_path: Path, inputs: tuple[Path
 
     out = _write(tmp_path, inputs)
     text = (out / "results.json").read_text(encoding="utf-8")
+    results = json.loads(text)
     # No ward code: 8 digits standing alone (a long decimal fraction does not count).
     assert re.search(r"(?<![\d.])\d{8}(?![\d.])", text) is None
-    assert "WC0" not in text  # no Western Cape local municipality code
+    assert re.search(r"WC0\d\d", text) is None  # no Western Cape local municipality code
+    # District codes are allowed: they label the WARD coverage table (coverage_by_district).
+    # On the real data CPT is both a district code there and the metro's municipality code,
+    # so district codes are excluded from the municipality-code check on purpose.
+    districts = {r["district_code"] for r in results["coverage_by_district"]}
     municipalities = pl.read_parquet(inputs[1] / "municipal_population_2022.parquet")
     for code, name in municipalities.iter_rows():
-        assert f'"{code}"' not in text
+        if code not in districts:
+            assert f'"{code}"' not in text
         assert name not in text
-    for name in ("municipal_summary", "municipal_coverage_by_district"):
-        assert "pattern" not in json.dumps(
-            pilot.build_schema()["files"]["results.json"]["properties"][name]
-        )
+    assert "pattern" not in json.dumps(
+        pilot.build_schema()["files"]["results.json"]["properties"]["municipal_summary"]
+    )
 
 
 def test_schema_refuses_a_named_municipality(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
@@ -650,7 +773,10 @@ def test_schema_refuses_a_named_municipality(tmp_path: Path, inputs: tuple[Path,
     document = _load(out, "results.json")
     assert pilot.schema_errors(document, schema) == []
     named = json.loads(json.dumps(document))
-    named["municipal_coverage_by_district"][0]["municipality_name"] = "Alpha"
+    named["municipal_summary"]["municipality_name"] = "Alpha"
+    assert pilot.schema_errors(named, schema) != []
+    named = json.loads(json.dumps(document))
+    named["municipal_coverage_by_district"] = [{"district_code": "D2", "inside": 2}]
     assert pilot.schema_errors(named, schema) != []
     named = json.loads(json.dumps(document))
     named["municipal_summary"]["estimate"] = 1000
@@ -700,3 +826,119 @@ def test_export_without_pilot_exits_2() -> None:
     result = runner.invoke(app, ["export"])
     assert result.exit_code == 2
     assert "--pilot" in result.output
+
+
+# The private map (task T5.4m, decision P11) -------------------------------------------------
+
+MAP_FILE = "private/wards_wc_simplified.geojson"
+
+
+def _wavy_square(i: int) -> bytes:
+    """A 2 km square near Cape Town with a wobbly top edge, as WKB in lon/lat."""
+    west, south = 18.4 + 0.03 * i, -33.95
+    top = [(west + 0.02 * k / 40, south + 0.018 + 0.00001 * (k % 2)) for k in range(40, -1, -1)]
+    ring = [(west, south), (west + 0.02, south), *top]
+    return shapely.to_wkb(Polygon(ring))
+
+
+def _real_geometry(interim: Path) -> None:
+    path = interim / "wards_2020.parquet"
+    wards = pl.read_parquet(path).drop("geometry")
+    wards.with_columns(
+        pl.Series("area_km2", [4.0] * N, dtype=pl.Float64),
+        pl.Series("geometry", [_wavy_square(i) for i in range(N)], dtype=pl.Binary),
+    ).write_parquet(path)
+
+
+def test_the_default_export_writes_no_geometry_and_no_map_file(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = _write(tmp_path, inputs)
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+    assert not list(out.rglob("*.geojson"))
+    for name in pilot.FILES:
+        text = (out / name).read_text(encoding="utf-8").lower()
+        assert "wards_wc_simplified" not in text
+        assert "geojson" not in text
+        assert "private-map" not in text
+
+
+def test_export_command_without_the_flag_writes_no_map(
+    tmp_path: Path, inputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _real_geometry(inputs[1])
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(config, "PROCESSED_DIR", inputs[0])
+    monkeypatch.setattr(config, "INTERIM_DIR", inputs[1])
+    result = runner.invoke(app, ["export", "--pilot"])
+    assert result.exit_code == 0, result.output
+    out = tmp_path / "data" / "release" / f"pilot-{config.VERSION}"
+    assert not (out / MAP_FILE).exists()
+    assert not list(out.rglob("*.geojson"))
+
+
+def test_the_flag_writes_the_map_only_under_private(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = pilot.write_pilot(
+        out_dir=tmp_path / "out",
+        processed_dir=inputs[0],
+        interim_dir=inputs[1],
+        today=datetime.date(2026, 11, 23),
+        with_private_map=True,
+    )
+    assert sorted(_all_files(out)) == sorted([*pilot.FILES, MAP_FILE])
+    document = _load(out, MAP_FILE)
+    assert [f["properties"]["ward_id"] for f in document["features"]] == WARD_IDS
+    assert {f["properties"]["boundary_year"] for f in document["features"]} == {2020}
+    # The public files and the manifest still say nothing about it.
+    for name in pilot.PUBLIC_FILES:
+        text = (out / name).read_text(encoding="utf-8").lower()
+        assert "wards_wc_simplified" not in text
+        assert "geojson" not in text
+    assert pilot.check_release(out) == []
+
+
+def test_the_flag_without_real_geometry_fails_loudly(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    # The fixture's ward file has no area_km2 column and junk bytes as geometry.
+    with pytest.raises((pl.exceptions.PolarsError, pandera.errors.SchemaError, pilot.ExportError)):
+        pilot.write_pilot(
+            out_dir=tmp_path / "out",
+            processed_dir=inputs[0],
+            interim_dir=inputs[1],
+            today=datetime.date(2026, 11, 23),
+            with_private_map=True,
+        )
+
+
+def test_a_plain_export_deletes_a_map_file_left_by_an_earlier_flagged_run(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = pilot.write_pilot(
+        out_dir=tmp_path / "out",
+        processed_dir=inputs[0],
+        interim_dir=inputs[1],
+        today=datetime.date(2026, 11, 24),
+        with_private_map=True,
+    )
+    assert (out / MAP_FILE).is_file()
+    _write(tmp_path, inputs)
+    assert not (out / MAP_FILE).exists()
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+
+
+def test_importing_the_cli_and_the_export_loads_no_geometry_library() -> None:
+    """Hard rule 4: GeoPandas and shapely load only inside ingest, never by importing the CLI."""
+    code = (
+        "import sys; import wardpop.cli, wardpop.export.pilot; "
+        "bad = [m for m in ('geopandas', 'shapely') if m in sys.modules]; "
+        "print(','.join(bad)); sys.exit(1 if bad else 0)"
+    )
+    run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    assert run.returncode == 0, f"loaded: {run.stdout} {run.stderr[-300:]}"
