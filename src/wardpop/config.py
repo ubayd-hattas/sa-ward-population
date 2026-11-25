@@ -205,9 +205,6 @@ NATIONAL_FIXED_PARAMS: Mapping[str, object] = MappingProxyType(
         "verbosity": -1,
     }
 )
-# The 30 settings above, as `models.tuning.settings_sha256` computes it. A test pins it, so a
-# change to the space or the draw cannot pass unnoticed.
-NATIONAL_SEARCH_SHA256 = "ff99db9389a63f5f60f4099bcbf432184fb7774881e8c20746319afd569667bb"
 # Outer schemes the national model runs on, and the stored column its inner folds come from.
 # For every outer scheme the inner folds are `district_5fold` restricted to the outer training
 # wards: whole districts, never re-split (M3, M4). With a district fold held out that leaves
@@ -222,3 +219,10 @@ NATIONAL_INNER_SCHEME = "district_5fold"
 # number. Each outer fold then refits its winning setting on all of its training wards, with
 # that setting's rounds, and predicts its held-out wards once. Folds may pick different settings.
 NATIONAL_SELECTION_METRIC = "mean_abs_log_error"
+NATIONAL_TIE_BREAK = "fewer_leaves_then_lower_setting_number"
+# Everything above that M24 fixes, as `models.tuning.search_sha256` computes it: the 30
+# settings, the parameters they share, the inner fold column, the selection metric and the
+# tie-break rule. Re-pinned on 25 November 2026, before any national run, when the last three
+# were added to the hash (review of PR #55); no setting changed. A test pins it as well, so a
+# change to any of them cannot pass unnoticed.
+NATIONAL_SEARCH_SHA256 = "d12ba45a556370f676408ba9e434848d67dcd52b5321df19356f527ccf19c086"

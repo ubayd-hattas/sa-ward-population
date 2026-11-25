@@ -394,7 +394,7 @@ def test_the_schema_refuses_two_winners_or_a_worse_winner(
 # The fixed search space ---------------------------------------------------------------------
 
 # Pinned here as well as in config.py, so changing both together still fails a test.
-FIXED_SEARCH_SHA256 = "ff99db9389a63f5f60f4099bcbf432184fb7774881e8c20746319afd569667bb"
+FIXED_SEARCH_SHA256 = "d12ba45a556370f676408ba9e434848d67dcd52b5321df19356f527ccf19c086"
 
 
 def test_the_search_space_is_the_one_fixed_in_m24() -> None:
@@ -402,6 +402,45 @@ def test_the_search_space_is_the_one_fixed_in_m24() -> None:
     assert len(settings) == config.NATIONAL_SEARCH_SETTINGS == 30
     assert tuning.search_sha256(settings) == config.NATIONAL_SEARCH_SHA256 == FIXED_SEARCH_SHA256
     assert config.NATIONAL_SEARCH_SEED == 2022
+    assert config.NATIONAL_INNER_SCHEME == "district_5fold"
+    assert config.NATIONAL_SELECTION_METRIC == tuning.SELECTION_METRIC == "mean_abs_log_error"
+    assert config.NATIONAL_TIE_BREAK == tuning.TIE_BREAK
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("NATIONAL_INNER_SCHEME", "random_5fold"),
+        ("NATIONAL_SELECTION_METRIC", "median_abs_pct_error"),
+        ("NATIONAL_TIE_BREAK", "lower_setting_number"),
+        ("NATIONAL_FIXED_PARAMS", {**config.NATIONAL_FIXED_PARAMS, "seed": 1}),
+    ],
+)
+def test_the_hash_covers_every_fixed_rule(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: object
+) -> None:
+    settings = tuning.search_settings()
+    monkeypatch.setattr(config, name, value)
+    assert tuning.search_sha256(settings) != FIXED_SEARCH_SHA256
+
+
+def test_a_rule_name_the_code_does_not_implement_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config, "NATIONAL_SELECTION_METRIC", "median_abs_pct_error")
+    with pytest.raises(tuning.TuningError, match="implements"):
+        tuning.run_national("district_5fold", track=False)
+
+
+def test_the_committed_results_file_has_every_national_section() -> None:
+    # The real run writes into these markers; without them it stops after writing its files.
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "results.md").read_text(encoding="utf-8")
+    for scheme in config.NATIONAL_SCHEMES:
+        key = tuning.results_key(scheme)
+        start, end = f"<!-- {key}:start -->", f"<!-- {key}:end -->"
+        assert doc.count(start) == 1 and doc.count(end) == 1, key
+        assert doc.index(start) < doc.index(end), key
+        baselines.replace_section(doc, key, "body")  # the CLI's own writer accepts it
 
 
 def test_every_setting_follows_the_written_rules() -> None:
@@ -693,6 +732,25 @@ def test_train_national_writes_the_results_section(national_files: pl.DataFrame)
     assert f"| LightGBM | {outside} |" in doc
     assert "Without the Western Cape" in doc
     assert "Shuffled-target check passes" in doc
+
+
+def test_a_failed_shuffled_check_is_reported_even_if_results_cannot_be_written(
+    national_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failing = {
+        "model_median_abs_pct_error": 0.1,
+        "b0b_median_abs_pct_error": 0.5,
+        "margin": 0.02,
+        "passes": False,
+    }
+    monkeypatch.setattr(tuning, "shuffled_target_check", lambda *args: failing)
+    (config.REPO_ROOT / "docs" / "results.md").write_text("no markers\n", encoding="utf-8")
+    result = CliRunner().invoke(
+        app, ["train", "--model", "national", "--scheme", "district_5fold", "--no-track"]
+    )
+    assert result.exit_code == 1
+    assert "shuffled-target check FAILED" in result.output
+    assert "results not written" in result.output
 
 
 def test_train_national_refuses_the_pilot_scheme() -> None:

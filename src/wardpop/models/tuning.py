@@ -49,6 +49,10 @@ from wardpop.models.baselines import TARGET
 from wardpop.validation.metrics import log_errors
 
 INNER_SCHEME = config.NATIONAL_INNER_SCHEME
+# The rules `selection_score` and `select` implement. The run refuses a config.py that names
+# other ones, so the names in the M24 hash always describe the code that ran.
+SELECTION_METRIC = "mean_abs_log_error"
+TIE_BREAK = "fewer_leaves_then_lower_setting_number"
 # Schemes where every district sits in one outer fold, so a held-out district must never be
 # seen. In the random scheme a district is spread over every fold by design (reference only).
 GROUPED_SCHEMES = ("district_5fold", "province_lopo")
@@ -155,13 +159,23 @@ def search_settings(
     return tuple(out)
 
 
-def search_sha256(
-    settings: Sequence[Setting], fixed: Mapping[str, object] = config.NATIONAL_FIXED_PARAMS
-) -> str:
-    """SHA-256 of the settings and the parameters they share, as canonical JSON."""
-    document = {"fixed": dict(fixed), "settings": [s.as_dict() for s in settings]}
+def search_sha256(settings: Sequence[Setting]) -> str:
+    """SHA-256 of everything M24 fixes, as canonical JSON: the settings, the parameters they
+    share, the inner fold column, the selection metric and the tie-break rule (from config)."""
+    document = {
+        "fixed": dict(config.NATIONAL_FIXED_PARAMS),
+        "inner_scheme": config.NATIONAL_INNER_SCHEME,
+        "selection_metric": config.NATIONAL_SELECTION_METRIC,
+        "tie_break": config.NATIONAL_TIE_BREAK,
+        "settings": [s.as_dict() for s in settings],
+    }
     text = json.dumps(document, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def results_key(scheme: str) -> str:
+    """The marker key of a national results section in docs/results.md."""
+    return f"national:{scheme}"
 
 
 # Scoring and selection ----------------------------------------------------------------------
@@ -435,6 +449,12 @@ def run_national(
             f"the national model runs on {', '.join(config.NATIONAL_SCHEMES)}, not {scheme!r}. "
             "The pilot scheme keeps its fixed settings (M13)."
         )
+    named = (config.NATIONAL_SELECTION_METRIC, config.NATIONAL_TIE_BREAK)
+    if named != (SELECTION_METRIC, TIE_BREAK):
+        raise TuningError(
+            f"config.py names the selection rule {named}, but this code implements "
+            f"{(SELECTION_METRIC, TIE_BREAK)} (decision M24)"
+        )
     fixed_search = settings is None
     run_settings = search_settings() if settings is None else tuple(settings)
     sha = search_sha256(run_settings)
@@ -516,6 +536,7 @@ def run_national(
         "search_seed": config.NATIONAL_SEARCH_SEED,
         "search_sha256": sha,
         "selection_metric": config.NATIONAL_SELECTION_METRIC,
+        "tie_break": config.NATIONAL_TIE_BREAK,
         "inner_scheme": INNER_SCHEME,
         "fixed_params": dict(config.NATIONAL_FIXED_PARAMS),
         "settings": [s.as_dict() for s in run_settings],
@@ -545,6 +566,7 @@ def run_national(
                 "search_sha256": sha,
                 "fixed_search": fixed_search,
                 "selection_metric": config.NATIONAL_SELECTION_METRIC,
+                "tie_break": config.NATIONAL_TIE_BREAK,
                 "inner_scheme": INNER_SCHEME,
                 **{f"fixed_{k}": v for k, v in config.NATIONAL_FIXED_PARAMS.items()},
                 **{f"fold_{s['fold']}_setting": s["candidate"] for s in selected},

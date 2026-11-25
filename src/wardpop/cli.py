@@ -793,6 +793,7 @@ def train(
                 NATIONAL_LABELS,
                 TuningError,
                 national_markdown,
+                results_key,
                 run_national,
             )
 
@@ -802,7 +803,7 @@ def train(
                 raise BaselineError(str(err)) from err
             meta, path = run.meta, run.path
             label = NATIONAL_LABELS.get(scheme, scheme)
-            key, table = f"national:{scheme}", national_markdown(run)
+            key, table = results_key(scheme), national_markdown(run)
         else:
             from wardpop.models.gbm import ModelError, run_model, shuffled_check_line
 
@@ -819,6 +820,11 @@ def train(
     typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
     typer.echo(label)
     typer.echo(_ascii(body))
+    # Said before the results are written, so it is never lost if that write fails.
+    checked = model in ("gbm", "national")
+    shuffled_failed = checked and not meta["shuffled_target_check"]["passes"]  # type: ignore[index]
+    if shuffled_failed:
+        typer.echo("train: the shuffled-target check FAILED. Stop and report (P3).", err=True)
     if write_results:
         doc = config.REPO_ROOT / "docs" / "results.md"
         try:
@@ -828,9 +834,7 @@ def train(
             raise typer.Exit(code=1) from None
         doc.write_text(text, encoding="utf-8")
         typer.echo("Updated docs/results.md")
-    checked = model in ("gbm", "national")
-    if checked and not meta["shuffled_target_check"]["passes"]:  # type: ignore[index]
-        typer.echo("train: the shuffled-target check FAILED. Stop and report (P3).", err=True)
+    if shuffled_failed:
         raise typer.Exit(code=1)
     if not coverage_inside:
         low, high = (round(100 * v) for v in COVERAGE_TARGET)

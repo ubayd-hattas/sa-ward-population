@@ -195,3 +195,23 @@ about 81 of them.
 - Municipal error sums each municipality's out-of-fold ward predictions and compares the sum
   with the summed Stats SA ward figures, which equal the Census 2022 municipal totals.
 - No R² is reported (decision M7b).
+
+## National
+
+Not run yet. The sections below are filled by `uv run wardpop train --model national --scheme
+<scheme>` (task T3.2, decision M24).
+
+### National model beside the baselines, district-grouped 5-fold
+
+<!-- national:district_5fold:start -->
+<!-- national:district_5fold:end -->
+
+### National model beside the baselines, leave one province out
+
+<!-- national:province_lopo:start -->
+<!-- national:province_lopo:end -->
+
+### National model beside the baselines, random 5-fold (reference only)
+
+<!-- national:random_5fold:start -->
+<!-- national:random_5fold:end -->
