@@ -148,3 +148,77 @@ PILOT_LGBM_PARAMS: Mapping[str, object] = MappingProxyType(
         "verbosity": -1,
     }
 )
+
+# National model search (task T3.2, decisions M4, M10, M24). Fixed on 25 November 2026 in the
+# code-only PR, before any national feature table, baseline or model score existed, and never
+# changed after (P3). Chosen from M1, M10, M19 and row counts only. The Western Cape pilot
+# scores informed nothing here, and the pilot setting is not added as a candidate. This search
+# space was written after the pilot results existed, so docs/notes/leakage-check.md lists it
+# (decision M15).
+#
+# Row counts: 4,468 wards and 44 allowed features. An outer district-fold training set holds
+# 3,525 to 3,616 wards; an inner training set (one more district fold held out) about 2,600 to
+# 2,760; with a province held out, inner training sets hold about 2,800 to 3,500.
+#
+# - The objective stays "regression_l1" (M1, M19): it estimates the median of log density. It
+#   defines what the estimate is, so it is not searched.
+# - Tree size: depth 2 to 5 with 2^depth leaves (4 to 32). Small trees (M10); the pilot's 8
+#   leaves at depth 3 is one of the shapes.
+# - At least 20, 40 or 80 wards per leaf. At 2,600 inner rows and 60% bagging a tree sees about
+#   1,560 rows, so even 80 per leaf leaves room for about 19 leaves.
+# - Learning rate 0.02, 0.05 or 0.1, with a step budget (learning rate times rounds) of 10, 20
+#   or 40, so rounds run from 100 to 2,000. Trees needed scale with 1 / learning rate; tying
+#   rounds to the rate keeps every draw from being plainly under- or over-trained. The pilot's
+#   budget is 15 (0.05 x 300).
+# - Rounds are part of each setting and are chosen by the inner folds like every other value.
+#   No early stopping anywhere: stopping on a held-out score would tune on that fold (M19).
+# - Feature fraction 0.5, 0.7 or 0.9, bagging fraction 0.6, 0.8 or 1.0 (1.0 means no
+#   bagging), L2 penalty 0, 1 or 10: more regularisation choices (M10).
+#
+# 4 x 3 x 3 x 3 x 3 x 3 x 3 = 2,916 combinations; 30 distinct ones are drawn (M10, about 30).
+# Draw d sets each value from SHA-256 of "<seed>:<d>:<name>" modulo the number of values, in
+# the order below, and a draw that repeats an earlier setting is skipped. No library random
+# generator is involved, so the same 30 settings come out on any machine (as for the folds,
+# M19). The seed was set once and no other seed was tried.
+NATIONAL_SEARCH_SEED = 2022
+NATIONAL_SEARCH_SETTINGS = 30
+NATIONAL_SEARCH_SPACE: Mapping[str, tuple[float, ...]] = MappingProxyType(
+    {
+        "max_depth": (2, 3, 4, 5),
+        "min_data_in_leaf": (20, 40, 80),
+        "learning_rate": (0.02, 0.05, 0.1),
+        "step_budget": (10, 20, 40),
+        "feature_fraction": (0.5, 0.7, 0.9),
+        "bagging_fraction": (0.6, 0.8, 1.0),
+        "lambda_l2": (0.0, 1.0, 10.0),
+    }
+)
+# Settings every candidate shares. Same determinism as the pilot (architecture.md).
+NATIONAL_FIXED_PARAMS: Mapping[str, object] = MappingProxyType(
+    {
+        "objective": "regression_l1",
+        "bagging_freq": 1,
+        "seed": FOLD_SEED,
+        "deterministic": True,
+        "force_row_wise": True,
+        "num_threads": 4,
+        "verbosity": -1,
+    }
+)
+# The 30 settings above, as `models.tuning.settings_sha256` computes it. A test pins it, so a
+# change to the space or the draw cannot pass unnoticed.
+NATIONAL_SEARCH_SHA256 = "ff99db9389a63f5f60f4099bcbf432184fb7774881e8c20746319afd569667bb"
+# Outer schemes the national model runs on, and the stored column its inner folds come from.
+# For every outer scheme the inner folds are `district_5fold` restricted to the outer training
+# wards: whole districts, never re-split (M3, M4). With a district fold held out that leaves
+# the other four; with a province or a random fold held out, all five, minus the held-out
+# wards.
+NATIONAL_SCHEMES: tuple[str, ...] = ("district_5fold", "province_lopo", "random_5fold")
+NATIONAL_INNER_SCHEME = "district_5fold"
+# Selection: the lowest mean absolute log error, |ln(predicted) - ln(actual)| averaged over
+# every outer training ward, each predicted once by an inner model that did not train on its
+# district fold. That is the loss the L1 objective minimises, counted over every ward (the
+# median would ignore half of them). An exact tie goes to fewer leaves, then the lower setting
+# number. Each outer fold then refits its winning setting on all of its training wards, with
+# that setting's rounds, and predicts its held-out wards once. Folds may pick different settings.
+NATIONAL_SELECTION_METRIC = "mean_abs_log_error"
