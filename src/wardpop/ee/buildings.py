@@ -222,7 +222,10 @@ class HasWards(Protocol):
 
 
 def eecu_projection(
-    batches: Sequence[HasWards], outcomes: list[ExportOutcome], wards: pl.DataFrame
+    batches: Sequence[HasWards],
+    outcomes: list[ExportOutcome],
+    wards: pl.DataFrame,
+    what: str = "feature group",
 ) -> list[str]:
     """EECU of the batches that ran now, per km2, and scaled to every ward in the table.
 
@@ -240,7 +243,7 @@ def eecu_projection(
         f"EECU: {seconds:,.0f} s ({seconds / 3600:.2f} h) for {area:,.0f} km2 "
         f"({seconds / area:.4f} s per km2)",
         f"Projected for all {wards.height:,} wards at this rate: {national / 3600:.1f} EECU-hours "
-        "for this feature group",
+        f"for this {what}",
     ]
 
 

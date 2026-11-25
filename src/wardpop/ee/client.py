@@ -295,6 +295,30 @@ class RealEeClient:
         task.start()
         return str(task.id)
 
+    def gridded_grid(self, product: Any) -> dict[str, object]:
+        """Image count, CRS and nominal scale of a comparison product's selected image."""
+        from wardpop.ee import gridded
+
+        return gridded.grid_info(product)
+
+    def start_gridded_export(self, batch: Any) -> str:
+        """Sum one comparison product (T1.5) over one batch of wards and export the rows."""
+        from wardpop.ee import gridded
+
+        wards = (
+            ee.FeatureCollection([ee.FeatureCollection(self._abs(a)) for a in batch.source_assets])
+            .flatten()
+            .filter(ee.Filter.inList("ward_id", list(batch.ward_ids)))
+        )
+        points = {w: list(p) for w, p in zip(batch.ward_ids, batch.points, strict=True)}
+        task = ee.batch.Export.table.toAsset(
+            collection=gridded.rows(batch.product, wards, points),
+            description=batch.description,
+            assetId=self._abs(batch.output),
+        )
+        task.start()
+        return str(task.id)
+
     def group_table(self, batch: Any) -> Any:
         """The rows a group export writes: raw columns per ward, at a point inside the ward."""
         from wardpop.ee.feature_groups import MODULES
