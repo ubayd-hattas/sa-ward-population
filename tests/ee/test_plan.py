@@ -47,8 +47,8 @@ def test_steps_follow_the_t21b_order() -> None:
         "buildings 2022",
         "buildings 2016",
         "terrain, lights, GHSL, dense distance",
-        "land cover 2021",
         "V3 polygons",
+        "land cover 2021",
     ]
     small = STEPS[2].outputs
     assert [o.csv for o in small] == [
@@ -106,7 +106,7 @@ def test_a_2016_run_at_8_m_does_not_count_as_the_16_m_run(tmp_path: Path) -> Non
 
 
 def test_group_status_checks_the_group_version(tmp_path: Path) -> None:
-    out = STEPS[3].outputs[0]
+    out = next(s for s in STEPS if s.name.startswith("land cover")).outputs[0]
     write_group(tmp_path, "landcover_2021", "EC", GROUPS["landcover_2021"].version)
     assert output_status(out, tmp_path, "EC") == "done"
     write_group(tmp_path, "landcover_2021", "EC", "old")
@@ -163,7 +163,7 @@ def test_cached_provinces_cost_nothing_and_do_not_block(tmp_path: Path) -> None:
 
 def test_fit_is_judged_on_the_guard_projection_when_it_is_higher(tmp_path: Path) -> None:
     # V3 logs about 0 EECU, but the command's guard projects it at 0.1 EECU-s per km2 first.
-    v3 = Step(STEPS[-1].name, (Output("v3_{p}.csv", lambda _: None),), Rate(None, "t"), 0.1, ())
+    v3 = Step("V3 polygons", (Output("v3_{p}.csv", lambda _: None),), Rate(None, "t"), 0.1, ())
     wards = ward_areas({"EC": 36_000.0, "NC": 396_000.0})  # guard: 1 h and 11 h
     items = build_plan(tmp_path, 100.0, wards, guard_hours=110.0, steps=(v3,))
     ec, nc = (next(i for i in items if i.province == p) for p in ("EC", "NC"))
@@ -174,7 +174,7 @@ def test_fit_is_judged_on_the_guard_projection_when_it_is_higher(tmp_path: Path)
     assert "waits for next month (guard projects 11.00 h)" in text
 
 
-def test_december_run_order_v3_waits_from_the_northern_cape(tmp_path: Path) -> None:
+def test_december_run_order_fits_v3_and_land_cover(tmp_path: Path) -> None:
     # Province areas behind the step 6 table in docs/ee-setup.md (hours at 0.178 EECU-s per km2).
     hours_2022 = {
         "EC": 8.35,
@@ -192,8 +192,9 @@ def test_december_run_order_v3_waits_from_the_northern_cape(tmp_path: Path) -> N
     assert all(i.fits for i in landcover)
     assert landcover[-1].cumulative_hours == pytest.approx(103.26, abs=0.1)
     v3 = {i.province: i.fits for i in items if i.step.name.startswith("V3")}
-    assert [p for p in hours_2022 if v3[p]] == ["EC", "FS", "GT", "KZN", "LIM", "MP"]
-    assert not v3["NC"] and not v3["NW"]
+    assert all(v3[p] for p in hours_2022)  # V3 runs before land cover (C11)
+    names = [i.step.name for i in items]
+    assert names.index("V3 polygons") < names.index("land cover 2021 (10 m)")
 
 
 def test_without_a_ward_table_the_eight_provinces_use_r1s_area(tmp_path: Path) -> None:
