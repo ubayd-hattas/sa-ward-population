@@ -79,6 +79,7 @@ Every decision made so far, one line each. Started at review R1 on 16 November 2
 | D8 | 15 Nov | Comparison products (B3) are WorldPop R2025A and GHS-POP. Meta's product is left out. | Meta's census year could not be confirmed. |
 | D9 | 15 Nov | OpenStreetMap is not used in version 1. | Share-alike terms and laptop memory. |
 | D10 | 15 Nov | The IEC check (T3.7) stays conditional on Ubayd finding 2021 ward registration data on usable terms. | Not found by search, and the IEC site blocked the fetch. |
+| D11 | 25 Nov | T1.5 reads WorldPop R2025A for 2022 (the `ZAF` image) and the GHS-POP R2023A 2020 epoch, not the 2025 projection. Each is summed on its own grid: the image's own projection at its nominal scale. Rows read more than 1% off the documented native scale (92.77 m, 100 m), WorldPop rows outside EPSG:4326, or a province where the count sum and the density sum differ by more than 0.5% are refused. The CSVs go to `data/interim/ee/comparison/`, which the features stage never reads. | A sum of people counts read off the native grid changes the totals without any error. 2022 is census year; GHS-POP's nearest estimate is 2020 (D8, M5). |
 
 ## Licence
 
