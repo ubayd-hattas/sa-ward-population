@@ -152,11 +152,18 @@ that date no national feature table existed (national extraction starts on 1 Dec
 no national baseline or model had been scored. Every run in that PR used synthetic wards. The
 first real run starts only after the PR is merged, and its result is recorded as it comes out.
 
-**The 30 settings.** SHA-256 of the settings and the parameters they share:
-`ff99db9389a63f5f60f4099bcbf432184fb7774881e8c20746319afd569667bb`. `run_national` stops if
-`config.py` no longer gives this hash, and the tests pin it twice (in `config.py` and in
+**The 30 settings and the rules.** One SHA-256 covers the 30 settings, the parameters they
+share, the inner fold column, the selection metric and the tie-break rule:
+`d12ba45a556370f676408ba9e434848d67dcd52b5321df19356f527ccf19c086`. `run_national` stops if
+`config.py` no longer gives this hash, or if it names a selection metric or tie-break rule other
+than the ones the code implements. The tests pin the hash twice (in `config.py` and in
 `tests/models/test_tuning.py`), so editing both the space and one pin still fails. The meta
 file and the MLflow run of every national run record the hash.
+
+The first pin, `ff99db93...67bb`, covered only the settings and the shared parameters. At the
+review of PR #55 on 25 November 2026 the inner fold column, the metric and the tie-break rule
+were added to the hashed document and the hash was re-pinned. That happened before any
+national run: no national feature table existed. No setting and no rule changed.
 
 **How the search is kept away from the held-out wards.**
 
@@ -172,10 +179,11 @@ file and the MLflow run of every national run record the hash.
   shares a district with the wards it is scored on.
 - Ratios, scalers, thresholds: there are none. LightGBM's bin edges are computed in each fit
   from that fit's training rows, because its `Dataset` is built from them alone. No imputation:
-  LightGBM handles empty values per tree.
+  LightGBM handles empty values per split.
 - Early stopping: none. Rounds are a searched value, chosen by the inner score like the rest.
-- Features: every booster's own feature list must equal `MODEL_FEATURES`; the run stops
-  otherwise and logs the list it saw (review item A1).
+- Features: every booster's own feature list must equal `MODEL_FEATURES`, or the run stops with
+  an error and writes nothing. When it passes, the list the boosters used is written to the
+  meta file and the MLflow run (review item A1).
 
 **Tests** (`tests/models/test_tuning.py`, synthetic only):
 
@@ -200,14 +208,19 @@ file and the MLflow run of every national run record the hash.
 - The shuffled-target check runs the whole nested procedure, search included. It passes on
   synthetic wards and fails when the shuffled target is planted in a feature.
 
-**Checked against the source as well.** A script in the session scratchpad edited
-`tuning.py` four ways, ran the leakage tests against each and restored the file: an outer split
-that keeps the held-out wards, inner scores taken on the held-out fold, inner folds read from
-the random column (all three with the guard off), and a refit on every ward. Each made at
-least three tests fail: the watching test, in all three schemes, every time, and the real-model
-tests for the first, second and fourth. For the second, the run stopped first on the check
-that every outer training ward is scored exactly once; the planted-fault test above shows the
-audit catches the same fault by itself.
+**A one-off manual check against the source.** On 25 November 2026 the builder edited
+`tuning.py` four ways with a throwaway script that is not in the repo and does not rerun, ran
+the leakage tests against each edit and restored the file: an outer split that keeps the
+held-out wards, inner scores taken on the held-out fold, inner folds read from the random
+column (all three with the guard off), and a refit on every ward. Each edit made at least three
+tests fail: the watching test, in all three schemes, every time, and the real-model tests for
+the first, second and fourth. For the second, the run stopped first on the check that every
+outer training ward is scored exactly once.
+
+The committed tests that cover the same faults are `test_the_audit_catches_a_planted_leak` and
+`test_the_guard_stops_a_leaky_split` for the first three (planted by replacing functions in the
+test, not by editing the source), and `test_a_held_out_population_never_reaches_its_predictions`
+for the refit: a refit on held-out wards would change the held-out predictions it compares.
 
 **Cost of the real run.** Measured on synthetic data only: 4,468 synthetic wards in 52
 synthetic districts with noise features, on this laptop (8 logical CPUs, LightGBM on 4
