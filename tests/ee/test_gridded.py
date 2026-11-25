@@ -460,7 +460,7 @@ def test_no_model_side_code_imports_the_comparison_module(package: str) -> None:
 
 
 def test_the_exemption_is_only_the_b3_baseline() -> None:
-    assert MAY_IMPORT_COMPARISONS == {"models/baselines.py"}
+    assert sorted(MAY_IMPORT_COMPARISONS) == ["models/baselines.py"]
     for name in ("gbm.py", "conformal.py", "tuning.py"):
         path = SRC / "models" / name
         if path.is_file():

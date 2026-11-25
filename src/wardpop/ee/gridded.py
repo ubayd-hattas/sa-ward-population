@@ -205,9 +205,10 @@ def grid_info(product: Product) -> dict[str, object]:
     if images != 1:
         return {"images": images}
     projection = native_image(product).projection()
-    info: dict[str, object] = ee.Dictionary(
-        {"crs": projection.crs(), "scale_m": projection.nominalScale()}
-    ).getInfo()
+    info: dict[str, object] = (
+        ee.Dictionary({"crs": projection.crs(), "scale_m": projection.nominalScale()}).getInfo()
+        or {}
+    )
     return {"images": images, **info}
 
 
