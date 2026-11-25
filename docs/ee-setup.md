@@ -226,7 +226,20 @@ with the projection.
    | NC | 1.33 | 1.73 | 72.68 |
    | NW | 0.37 | 0.49 | 73.06 |
 
-9. Land cover 2021, 10 m:
+9. V3 polygons, before land cover (decision C11, changed on 25 November):
+   `uv run wardpop ee group --group v3_sizes --province <P>`. These tasks log about 0 EECU, so
+   there is no measured projection and the month total stays at about 73 h. The guard inside
+   the command projects V3 at 0.1 EECU-seconds per km² (`polygons.py`) before it starts. The
+   largest, the Northern Cape, is about 10.4 h by the guard, so all eight provinces can start.
+   Note each province's wall-clock time.
+
+   **Then Ubayd reads Google's counter again** and adds a second December row to the monthly
+   readings table. This rule was set on 25 November, before any national V3 run: a land cover
+   province starts only if the latest Google figure plus its projected hours is at most
+   120 h (our own cap, decision C1). Read the counter again if V3 tasks finished after the
+   last reading. A province that does not meet the rule waits for January.
+
+10. Land cover 2021, 10 m:
    `uv run wardpop ee group --group landcover_2021 --province <P>`. Run
    `uv run wardpop ee plan-national` before each province. The guard inside the command projects
    land cover at 0.10 EECU-seconds per km², just above the measured 0.0997
@@ -243,16 +256,6 @@ with the projection.
    | MP | 2.12 | 2.75 | 90.04 |
    | NC | 10.32 | 13.41 | 100.35 |
    | NW | 2.90 | 3.77 | 103.26 |
-
-10. V3 polygons, last in the month (decision C5):
-    `uv run wardpop ee group --group v3_sizes --province <P>`. These tasks log about 0 EECU, so
-    there is no measured projection and the month total stays at about 103 h. But the guard
-    inside the command projects V3 at 0.1 EECU-seconds per km² (`polygons.py`) before it starts,
-    and `plan-national` judges fit the same way, on the larger of the measured and the guard
-    projection. From 103.26 h that lets EC, FS, GT, KZN, LIM and MP start (the largest, EC, is
-    about 4.7 h by the guard). The Northern Cape is about 10.4 h by the guard, which passes 110,
-    so NC and then NW wait for January: the plan keeps the order. Note each province's
-    wall-clock time, and take the real cost from the January T0.9 reading.
 
 ### Stop and report if
 

@@ -67,7 +67,8 @@ RATE_LANDCOVER = Rate(
 RATE_V3 = Rate(
     None,
     "ee-setup.md line 119: V3 polygon tasks log about 0 EECU while running 5 to 90 minutes. "
-    "Decision C5: plan by wall-clock time, take the cost from Cloud Monitoring, run last",
+    "Decision C5: plan by wall-clock time, take the cost from Cloud Monitoring. "
+    "Run before land cover (C11)",
 )
 
 
@@ -124,8 +125,8 @@ def _group_output(key: str) -> Output:
 SMALL_GROUP_KEYS = ("terrain_srtm", "lights_2022", "ghsl_2020", "context_dense_2022")
 
 # The T2.1b order from docs/implementation-plan.md: the rest of buildings 2022, buildings 2016
-# at the scale T2.1a decided (16 m, decision F19), terrain, lights, GHSL, dense distance, land
-# cover, then V3 last.
+# at the scale T2.1a decided (16 m, decision F19), terrain, lights, GHSL, dense distance, V3,
+# then land cover. V3 moved ahead of land cover on 25 November (decision C11).
 STEPS: tuple[Step, ...] = (
     Step(
         "buildings 2022 (8 m, version 3)",
@@ -149,18 +150,18 @@ STEPS: tuple[Step, ...] = (
         tuple(f"uv run wardpop ee group --group {k} --province {{p}}" for k in SMALL_GROUP_KEYS),
     ),
     Step(
+        "V3 polygons",
+        (_group_output("v3_sizes"),),
+        RATE_V3,
+        GROUPS["v3_sizes"].eecu_per_km2_guess,
+        ("uv run wardpop ee group --group v3_sizes --province {p}",),
+    ),
+    Step(
         "land cover 2021 (10 m)",
         (_group_output("landcover_2021"),),
         RATE_LANDCOVER,
         GROUPS["landcover_2021"].eecu_per_km2_guess,
         ("uv run wardpop ee group --group landcover_2021 --province {p}",),
-    ),
-    Step(
-        "V3 polygons (last)",
-        (_group_output("v3_sizes"),),
-        RATE_V3,
-        GROUPS["v3_sizes"].eecu_per_km2_guess,
-        ("uv run wardpop ee group --group v3_sizes --province {p}",),
     ),
 )
 
