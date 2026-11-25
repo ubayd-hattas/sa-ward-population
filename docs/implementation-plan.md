@@ -37,7 +37,7 @@ Twelve weeks, Monday 16 November 2026 to Sunday 7 February 2027. Week 6 contains
 | T1.4 | Other feature groups, Western Cape | PR #12. |
 | R1 | Review, early | `docs/review-notes/R1.md`. Go for the slice. National run waits for T1.9. |
 
-Finished 16 to 24 November (details in `docs/progress-log.md`): T0.7 (email sent, follow-up
+Finished 16 to 24 November (see `docs/progress-log.md` and the merged PRs): T0.7 (email sent, follow-up
 due 30 November), T0.9 (November reading), T1.9, T1.6, T2.1a, T2.2, T2.3 (pilot), T3.0, T4.0,
 T4.4p, T5.6, T5.4p, T5.4m, RP, T5.2p, T4.5. Ubayd skipped the T1.7 and T3.1 notebooks. The
 national extraction code for T2.1b is prepared (PRs #42 and #45). The run itself starts on
@@ -196,7 +196,7 @@ If nothing national runs in November, December carries all of buildings 2022 (42
 | The version 3 extract costs much more than version 2 | Low | T1.9 stops if the Cape Town batch costs more than 1.3 times its old cost. Then drop `presence_area_m2` first, keep built volume. |
 | Unmasked volume turns out badly contaminated in rural provinces | Medium | Both volume columns are extracted and both B2 rows are reported. The model sees both. |
 | The 16 m check for 2016 fails | Low | 2016 runs at 8 m. December still fits (78 to 95 hours) if buildings 2022 started in November. If not, 2016 moves to January. |
-| Cloud Monitoring shows much more use than the log | Unknown | Lower the guard by the gap. V3 moves to January. |
+| Cloud Monitoring shows much more use than the log | Unknown | Lower the guard by the gap. Land cover moves to January (C11). |
 | Earth Engine quota exceeded anyway | Low | Over quota is slower, not blocked. Wait for the next month. Never add a billing account. |
 | The pilot model does not beat B0b or the simple baselines | Real possibility | Publish that, as a pilot. It is an honest result and the site still works. |
 | The national model does not beat the baselines | Real possibility | Publish that. "Building volume alone gets within X%, and extra features add little" uses the same pipeline, intervals and site. |

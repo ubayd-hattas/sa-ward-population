@@ -234,28 +234,31 @@ with the projection.
    Note each province's wall-clock time.
 
    **Then Ubayd reads Google's counter again** and adds a second December row to the monthly
-   readings table. This rule was set on 25 November, before any national V3 run: a land cover
-   province starts only if the latest Google figure plus its projected hours is at most
-   120 h (our own cap, decision C1). Read the counter again if V3 tasks finished after the
-   last reading. A province that does not meet the rule waits for January.
+   readings table. Keep the "Read on" cell a bare date, such as "3 Dec 2026", because any
+   other text there stops every command. This rule was set on 25 November, before any national
+   V3 run: a land cover province starts only if the latest Google figure, plus the land cover
+   hours logged since that reading, plus this province's projected hours, is at most 120 h
+   (our own cap, decision C1). Read the counter again if V3 tasks finished after the last
+   reading. A province that does not meet the rule waits for January. `plan-national` and the
+   guard do not check this rule, so check it by hand before each province.
 
 10. Land cover 2021, 10 m:
-   `uv run wardpop ee group --group landcover_2021 --province <P>`. Run
-   `uv run wardpop ee plan-national` before each province. The guard inside the command projects
-   land cover at 0.10 EECU-seconds per km², just above the measured 0.0997
-   (`docs/notes/feature-groups.md`). It was 0.05 until 23 November; changing it does not make
-   the cached Western Cape land cover look stale.
+    `uv run wardpop ee group --group landcover_2021 --province <P>`. Run
+    `uv run wardpop ee plan-national` before each province. The guard inside the command projects
+    land cover at 0.10 EECU-seconds per km², just above the measured 0.0997
+    (`docs/notes/feature-groups.md`). It was 0.05 until 23 November; changing it does not make
+    the cached Western Cape land cover look stale.
 
-   | Province | Projected h | Stop at h | Month total after |
-   |---|---|---|---|
-   | EC | 4.68 | 6.08 | 77.73 |
-   | FS | 3.59 | 4.67 | 81.32 |
-   | GT | 0.50 | 0.65 | 81.83 |
-   | KZN | 2.61 | 3.39 | 84.44 |
-   | LIM | 3.48 | 4.52 | 87.92 |
-   | MP | 2.12 | 2.75 | 90.04 |
-   | NC | 10.32 | 13.41 | 100.35 |
-   | NW | 2.90 | 3.77 | 103.26 |
+    | Province | Projected h | Stop at h | Month total after |
+    |---|---|---|---|
+    | EC | 4.68 | 6.08 | 77.73 |
+    | FS | 3.59 | 4.67 | 81.32 |
+    | GT | 0.50 | 0.65 | 81.83 |
+    | KZN | 2.61 | 3.39 | 84.44 |
+    | LIM | 3.48 | 4.52 | 87.92 |
+    | MP | 2.12 | 2.75 | 90.04 |
+    | NC | 10.32 | 13.41 | 100.35 |
+    | NW | 2.90 | 3.77 | 103.26 |
 
 ### Stop and report if
 

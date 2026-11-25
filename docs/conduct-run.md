@@ -23,7 +23,8 @@ Command, from the main checkout:
   `git rev-list --count origin/main..origin/<branch>` is 0.
 - Stops for Ubayd: a change to method, licence or wording rules, a change to published data,
   a deploy, a post, work in another repo, Earth Engine sign-in, quota readings, Ubayd tasks
-  and every review point.
+  and every review point. Every other stop in `CLAUDE.md` still applies, including
+  `data/raw`, secrets, branch protection, DNS changes and making a repo public.
 - Pushing branches and opening pull requests is allowed.
 - On a usage limit: stop, report the reset time, and resume stopped agents one at a time.
 - Builders' worktrees have no `data/` folder. Real data runs happen in the main checkout,
@@ -38,7 +39,7 @@ Code and tests only, on synthetic data. No national result is produced. In this 
 | A1 | T1.5 comparison products, code | Opus, medium | `src/wardpop/ee/gridded.py`, `src/wardpop/cli.py`, `tests/ee/` | Fake Earth Engine runs pass, `scale` and `crs` set, output has a schema |
 | A2 | T3.2 national model and nested search, code. The search space is fixed here, before any national score | Opus, xhigh | `src/wardpop/models/{gbm,tuning}.py`, `src/wardpop/config.py`, `tests/models/`, `docs/notes/leakage-check.md` | A test proves inner folds never see the test districts. Anything changed since the pilot results is listed (M15) |
 | A3 | T3.5 settlement typing and error analysis, code | Opus, high | `src/wardpop/evaluate/{typology,errors}.py`, `tests/evaluate/` | Rules use building features only and are committed before any per-type error table. Moran's I matches hand values |
-| A4 | B3 baseline code, after A1 | Sonnet, medium | `src/wardpop/models/baselines.py`, `tests/models/` | Synthetic data passes, stale inputs are refused |
+| A4 | B3 baseline code, after A1 (part of T2.3n, which assumes it exists) | Sonnet, medium | `src/wardpop/models/baselines.py`, `tests/models/` | Synthetic data passes, stale inputs are refused |
 | A5 | T3.3 ablations and SHAP, code, after A2 | Opus, high | `src/wardpop/evaluate/{ablation,shap}.py`, `tests/evaluate/` | Synthetic data passes. A new dependency is explained in the PR |
 
 A task's code merging does not make the task done. T1.5, T3.2, T3.3 and T3.5 are done after
