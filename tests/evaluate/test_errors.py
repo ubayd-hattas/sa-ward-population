@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 import numpy as np
+import pandera.errors
 import polars as pl
 import pytest
 import shapely
@@ -34,7 +35,7 @@ from wardpop.evaluate.errors import (
     public_types,
     row_standardised,
 )
-from wardpop.validation.metrics import summary
+from wardpop.validation.metrics import median_abs_municipal_error, summary
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "wardpop"
@@ -323,20 +324,27 @@ def make_stored(
         "features_sha256": sha(processed / "features.parquet"),
         "population_sha256": sha(interim / "ward_population_2022.parquet"),
     }
-    meta = {**hashes, "fixed_search": True, "search_sha256": config.NATIONAL_SEARCH_SHA256}
+    meta = {
+        **hashes,
+        "tuning_code_sha256": errors.tuning_code_sha256(),
+        "fixed_search": True,
+        "search_sha256": config.NATIONAL_SEARCH_SHA256,
+    }
     (processed / "predictions" / "gbm_national_district_5fold.meta.json").write_text(
         json.dumps(meta), encoding="utf-8"
     )
     monkeypatch.setattr(errors, "data_hashes", lambda: dict(hashes))
-    provinces = pl.DataFrame(
+    groups = pl.DataFrame(
         {
             "ward_id": ids,
             "boundary_year": [2020] * 100,
             "province_code": [w[0] for w in ids],
             "province": [("WC", "EC", "NC")[int(w[0]) - 1] for w in ids],
+            # Four municipalities per province, each inside one province.
+            "muni_code": [f"M{w[0]}{i % 4}" for i, w in enumerate(ids)],
         }
     ).with_columns(pl.col("boundary_year").cast(pl.Int16))
-    monkeypatch.setattr(errors, "load_provinces", lambda: provinces)
+    monkeypatch.setattr(errors, "load_ward_groups", lambda: groups)
     cells = [
         box(
             18.0 + 0.01 * (i % 10),
@@ -348,7 +356,14 @@ def make_stored(
     ]
     wkb = [shapely.to_wkb(c) for c in cells]
     monkeypatch.setattr(errors, "load_geometry", lambda: (list(ids), wkb))
-    return {"ids": ids, "kinds": kinds, "actual": actual, "predicted": predicted, "meta": meta}
+    return {
+        "ids": ids,
+        "kinds": kinds,
+        "actual": actual,
+        "predicted": predicted,
+        "meta": meta,
+        "groups": groups,
+    }
 
 
 def test_run_errors_writes_groups_residuals_and_meta(stored: dict[str, object]) -> None:
@@ -371,6 +386,18 @@ def test_run_errors_writes_groups_residuals_and_meta(stored: dict[str, object]) 
         assert row[key] == pytest.approx(value), key
     provinces = groups.filter(pl.col("grouping") == "province")
     assert provinces["group"].to_list() == ["WC", "EC", "NC"]
+    assert provinces["municipalities"].to_list() == [4, 4, 4]
+    # Municipal error per province, from the shared metric function on that province's wards.
+    ward_groups = stored["groups"]
+    assert isinstance(ward_groups, pl.DataFrame)
+    wards = ward_groups.with_columns(pl.Series("actual", actual), pl.Series("predicted", predicted))
+    for code, name in (("1", "WC"), ("2", "EC"), ("3", "NC")):
+        part = wards.filter(pl.col("province_code") == code)
+        want = median_abs_municipal_error(part, "muni_code", "actual", "predicted")
+        got = provinces.filter(pl.col("group") == name)["median_abs_municipal_error"][0]
+        assert got == pytest.approx(want), name
+    others = groups.filter(pl.col("grouping") != "province")
+    assert others["municipalities"].null_count() == others.height
     public = groups.filter(pl.col("grouping") == "settlement_type_public")
     assert public["group"].to_list() == ["suburban", "rural_village", errors.POOLED]
     assert run.moran.morans_i > 0.5 and run.moran.p_value == pytest.approx(0.001)
@@ -386,7 +413,11 @@ def test_run_errors_writes_groups_residuals_and_meta(stored: dict[str, object]) 
 def test_stale_predictions_are_refused(stored: dict[str, object]) -> None:
     typology.run_typology()
     meta_path = config.PROCESSED_DIR / "predictions" / "gbm_national_district_5fold.meta.json"
-    for key, value in (("features_sha256", "older"), ("fixed_search", False)):
+    for key, value in (
+        ("features_sha256", "older"),
+        ("tuning_code_sha256", "older"),
+        ("fixed_search", False),
+    ):
         meta = dict(stored["meta"])  # type: ignore[call-overload]
         meta[key] = value
         meta_path.write_text(json.dumps(meta), encoding="utf-8")
@@ -405,6 +436,95 @@ def test_types_from_other_features_are_refused(stored: dict[str, object]) -> Non
         errors.run_errors("district_5fold")
 
 
+def test_types_from_other_code_are_refused(stored: dict[str, object]) -> None:
+    typology.run_typology()
+    meta_path = config.PROCESSED_DIR / "settlement_types.meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["typology_code_sha256"] = "older"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(typology.TypologyError, match="other code"):
+        errors.run_errors("district_5fold")
+
+
+def test_a_municipality_across_provinces_is_refused() -> None:
+    table = pl.DataFrame(
+        {
+            "province_code": ["1", "1", "2", "2"],
+            "muni_code": ["A", "B", "B", "C"],
+            "actual": [100.0] * 4,
+            "predicted": [110.0] * 4,
+        }
+    )
+    with pytest.raises(ErrorsError, match="spans"):
+        errors.province_municipal(table)
+
+
+def test_province_municipal_error_by_hand() -> None:
+    # Province 1: A sums 100 + 100 against 150 + 90 (error 0.2), B 200 against 150 (0.25),
+    # C 100 against 130 (0.3). Median of 0.2, 0.25, 0.3 is 0.25.
+    table = pl.DataFrame(
+        {
+            "province_code": ["1", "1", "1", "1"],
+            "muni_code": ["A", "A", "B", "C"],
+            "actual": [100.0, 100.0, 200.0, 100.0],
+            "predicted": [150.0, 90.0, 150.0, 130.0],
+        }
+    )
+    row = errors.province_municipal(table).row(0, named=True)
+    assert row["municipalities"] == 3
+    assert row["median_abs_municipal_error"] == pytest.approx(0.25)
+
+
+def test_a_province_of_one_municipality_is_not_published(stored: dict[str, object]) -> None:
+    typology.run_typology()
+    run = errors.run_errors("district_5fold")
+    one = run.groups.with_columns(
+        pl.when(pl.col("group") == "NC")
+        .then(pl.lit(1, dtype=pl.Int64))
+        .otherwise(pl.col("municipalities"))
+        .alias("municipalities")
+    )
+    with pytest.raises(ErrorsError, match="single municipality"):
+        errors.errors_markdown(
+            errors.ErrorsRun(one, run.public_types, run.moran, run.meta, run.path)
+        )
+
+
+def test_the_group_schema_keeps_municipal_columns_to_provinces(
+    stored: dict[str, object],
+) -> None:
+    typology.run_typology()
+    groups = errors.run_errors("district_5fold").groups
+    bad = groups.with_columns(pl.lit(3, dtype=pl.Int64).alias("municipalities"))
+    with pytest.raises(pandera.errors.SchemaError):
+        schemas.ERROR_GROUPS.validate(bad)
+
+
+def test_ward_geometry_is_read_with_only_three_columns(tmp_path: Path) -> None:
+    import geopandas as gpd
+
+    from wardpop.wards import read_ward_geometry
+
+    frame = gpd.GeoDataFrame(
+        {
+            "ward_id": ["10000001", "10000002"],
+            "boundary_year": pl.Series([2020, 2020], dtype=pl.Int16).to_numpy(),
+            "ward_no": pl.Series([1, 2], dtype=pl.Int16).to_numpy(),
+            "muni_code": ["CPT", "CPT"],
+        },
+        geometry=[box(18.4, -33.9, 18.41, -33.89), box(18.41, -33.9, 18.42, -33.89)],
+        crs="EPSG:4326",
+    )
+    frame.to_parquet(tmp_path / "wards_2020.parquet")
+    out = read_ward_geometry(2020, tmp_path)
+    assert out.columns == ["ward_id", "boundary_year", "geometry"]
+    assert out.schema["geometry"] == pl.Binary
+    assert shapely.from_wkb(out["geometry"][0]).equals(box(18.4, -33.9, 18.41, -33.89))
+    frame.to_crs("EPSG:3857").to_parquet(tmp_path / "wards_2020.parquet")
+    with pytest.raises(ValueError, match="EPSG:4326"):
+        read_ward_geometry(2020, tmp_path)
+
+
 def test_only_the_district_scheme_is_analysed() -> None:
     with pytest.raises(ErrorsError, match="district_5fold"):
         errors.run_errors("random_5fold")
@@ -417,6 +537,9 @@ def test_cli_evaluate_writes_the_results_section(stored: dict[str, object]) -> N
     assert "| Suburban | 40 |" in doc
     assert f"| {errors.POOLED_LABEL} | 30 |" in doc
     assert "| WC | 34 |" in doc
+    assert "| Municipalities | Median abs. municipal % error |" in doc
+    type_header = next(line for line in doc.splitlines() if line.startswith("| Settlement type"))
+    assert type_header.endswith("| Within 50% |")  # municipalities span types: no column there
     assert "Moran's I of the log errors is" in doc
     assert "cluster in space" in doc
     ids = stored["ids"]

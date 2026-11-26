@@ -42,7 +42,12 @@ import polars as pl
 
 from wardpop import config, schemas
 from wardpop.evaluate import typology
-from wardpop.validation.metrics import WITHIN_LEVELS, log_errors, summary_by
+from wardpop.validation.metrics import (
+    WITHIN_LEVELS,
+    log_errors,
+    median_abs_municipal_error,
+    summary_by,
+)
 
 ERROR_SCHEMES: tuple[str, ...] = ("district_5fold",)
 MIN_PUBLIC_WARDS = 30  # one ward moves a share by at most 3.3 points (M25)
@@ -276,6 +281,35 @@ def public_types(table: pl.DataFrame, min_wards: int = MIN_PUBLIC_WARDS) -> pl.D
     return group_metrics(relabelled, "settlement_type", (*typology.SETTLEMENT_TYPES, POOLED))
 
 
+def province_municipal(table: pl.DataFrame) -> pl.DataFrame:
+    """Per province code: its municipalities and the median absolute municipal error, from the
+    existing `median_abs_municipal_error` (method.md section 4). A municipality lies in one
+    province, so each province sums whole municipalities."""
+    spread = table.group_by("muni_code").agg(pl.col("province_code").n_unique().alias("n"))
+    if spread.filter(pl.col("n") > 1).height:
+        raise ErrorsError("a municipality spans more than one province")
+    rows = []
+    for code in sorted(set(table["province_code"].to_list())):
+        part = table.filter(pl.col("province_code") == code)
+        rows.append(
+            {
+                "province_code": code,
+                "municipalities": part["muni_code"].n_unique(),
+                "median_abs_municipal_error": median_abs_municipal_error(
+                    part, "muni_code", "actual", "predicted"
+                ),
+            }
+        )
+    return pl.DataFrame(
+        rows,
+        schema={
+            "province_code": pl.String,
+            "municipalities": pl.Int64,
+            "median_abs_municipal_error": pl.Float64,
+        },
+    )
+
+
 # Running on the stored files ---------------------------------------------------------------
 
 
@@ -297,7 +331,8 @@ def load_predictions(scheme: str, hashes: Mapping[str, str]) -> pl.DataFrame:
             f"`uv run wardpop train --model national --scheme {scheme}` first"
         )
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    stale = [key for key, value in hashes.items() if meta.get(key) != value]
+    expected = {**hashes, "tuning_code_sha256": tuning_code_sha256()}
+    stale = [key for key, value in expected.items() if meta.get(key) != value]
     if stale:
         raise ErrorsError(
             f"the national predictions were made from other data ({', '.join(stale)}): rerun them"
@@ -310,6 +345,13 @@ def load_predictions(scheme: str, hashes: Mapping[str, str]) -> pl.DataFrame:
     if set(validated["scheme"].to_list()) != {scheme}:
         raise ErrorsError(f"the predictions file holds another scheme than {scheme}")
     return validated
+
+
+def tuning_code_sha256() -> str:
+    """Hash of the national model code, as `run_national` records it."""
+    from wardpop.models import tuning
+
+    return _sha256(Path(tuning.__file__))
 
 
 def data_hashes() -> dict[str, str]:
@@ -330,22 +372,27 @@ def load_population() -> pl.DataFrame:
     )
 
 
-def load_provinces() -> pl.DataFrame:
-    """`ward_id`, `province_code` and `province` for every 2020 ward, from the folds file."""
-    from wardpop.validation.folds import read_folds, read_ward_groups
+def load_ward_groups() -> pl.DataFrame:
+    """`ward_id`, `boundary_year`, `province_code`, `province` and `muni_code` for every 2020
+    ward: the province code from the folds file, the rest from the ward table (no geometry)."""
+    from wardpop.validation.folds import read_folds
+    from wardpop.wards import ward_table_path
 
     folds = read_folds().select("ward_id", "boundary_year", "province_code")
-    names = read_ward_groups(2020).select("ward_id", "province")
+    path = ward_table_path(2020)
+    if not path.is_file():
+        raise ErrorsError("no 2020 ward table: run the ingest stage first")
+    names = pl.read_parquet(path, columns=["ward_id", "province", "muni_code"])
     return folds.join(names, on="ward_id", how="left", validate="1:1")
 
 
 def load_geometry() -> tuple[list[str], list[bytes]]:
     """Ward IDs and their stored WKB (EPSG:4326). Read for the neighbour list only."""
-    from wardpop.wards import read_wards, ward_table_path
+    from wardpop.wards import read_ward_geometry, ward_table_path
 
     if not ward_table_path(2020).is_file():
         raise ErrorsError("no 2020 ward table: run the ingest stage first")
-    wards = read_wards(2020).select("ward_id", "geometry")
+    wards = read_ward_geometry(2020)
     return wards["ward_id"].to_list(), wards["geometry"].to_list()
 
 
@@ -363,7 +410,7 @@ def ward_table(
         .join(types, on=keys, how="left", validate="1:1")
         .join(provinces, on=keys, how="left", validate="1:1")
     )
-    for column in ("actual", "settlement_type", "province_code", "province"):
+    for column in ("actual", "settlement_type", "province_code", "province", "muni_code"):
         if table[column].null_count():
             raise ErrorsError(f"{table[column].null_count()} predicted wards have no {column}")
     for name, other in (("population", population), ("settlement types", types)):
@@ -389,24 +436,35 @@ def run_errors(scheme: str = "district_5fold") -> ErrorsRun:
     hashes = data_hashes()
     predictions = load_predictions(scheme, hashes)
     types = typology.load_types(hashes["features_sha256"])
-    table = ward_table(predictions, load_population(), types, load_provinces())
+    table = ward_table(predictions, load_population(), types, load_ward_groups())
 
+    no_municipal = (
+        pl.lit(None, dtype=pl.Int64).alias("municipalities"),
+        pl.lit(None, dtype=pl.Float64).alias("median_abs_municipal_error"),
+    )
     by_type = group_metrics(table, "settlement_type", typology.SETTLEMENT_TYPES)
     codes = sorted(set(table["province_code"].to_list()))
-    by_province = group_metrics(table, "province_code", codes)
+    by_province = group_metrics(table, "province_code", codes).join(
+        province_municipal(table), left_on="group", right_on="province_code", how="left"
+    )
     names = dict(table.select("province_code", "province").unique().iter_rows())
     published = public_types(table)
     parts = [
-        by_type.with_columns(pl.lit("settlement_type").alias("grouping")),
+        by_type.with_columns(pl.lit("settlement_type").alias("grouping"), *no_municipal),
         by_province.with_columns(
             pl.col("group").replace_strict(names, return_dtype=pl.String),
             pl.lit("province").alias("grouping"),
         ),
     ]
     if published is not None:
-        parts.append(published.with_columns(pl.lit("settlement_type_public").alias("grouping")))
+        parts.append(
+            published.with_columns(
+                pl.lit("settlement_type_public").alias("grouping"), *no_municipal
+            )
+        )
+    columns = [c for c in schemas.ERROR_GROUPS.columns if c != "scheme"]
     groups: pl.DataFrame = schemas.ERROR_GROUPS.validate(
-        pl.concat(parts)
+        pl.concat([part.select(columns) for part in parts])
         .with_columns(pl.lit(scheme).alias("scheme"))
         .select(*schemas.ERROR_GROUPS.columns)
     )
@@ -464,18 +522,26 @@ def results_key(scheme: str) -> str:
     return f"errors:{scheme}"
 
 
-def _metrics_table(rows: pl.DataFrame, label: str, names: Mapping[str, str]) -> str:
+def _metrics_table(
+    rows: pl.DataFrame, label: str, names: Mapping[str, str], municipal: bool = False
+) -> str:
+    extra = " Municipalities | Median abs. municipal % error |" if municipal else ""
     lines = [
         f"| {label} | Wards | Median abs. % error | RMSE log density | Mean signed log error "
-        "| Within 10% | Within 25% | Within 50% |",
-        "|---|---|---|---|---|---|---|---|",
+        f"| Within 10% | Within 25% | Within 50% |{extra}",
+        "|---|---|---|---|---|---|---|---|" + ("---|---|" if municipal else ""),
     ]
     for r in rows.iter_rows(named=True):
+        cells = (
+            f" {r['municipalities']} | {100 * r['median_abs_municipal_error']:.1f}% |"
+            if municipal
+            else ""
+        )
         lines.append(
             f"| {names.get(r['group'], r['group'])} | {r['wards']} "
             f"| {100 * r['median_abs_pct_error']:.1f}% | {r['rmse_log_density']:.3f} "
             f"| {r['mean_signed_log_error']:+.3f} | {100 * r['within_10pct']:.1f}% "
-            f"| {100 * r['within_25pct']:.1f}% | {100 * r['within_50pct']:.1f}% |"
+            f"| {100 * r['within_25pct']:.1f}% | {100 * r['within_50pct']:.1f}% |{cells}"
         )
     return "\n".join(lines)
 
@@ -484,7 +550,7 @@ def moran_sentence(moran: MoranResult) -> str:
     clustered = moran.p_value <= CLUSTER_P and moran.morans_i > moran.expected_i
     reading = (
         "The log errors cluster in space: neighbouring wards tend to differ from Stats SA's "
-        "figures in the same direction. That points to a regional factor the building features "
+        "figures in the same direction. That may point to a regional factor the building features "
         "do not carry, such as household size."
         if clustered
         else f"At the {100 * CLUSTER_P:.0f}% mark fixed before the run, this does not show "
@@ -512,6 +578,10 @@ def errors_markdown(run: ErrorsRun) -> str:
     small = provinces.filter(pl.col("wards") < MIN_PUBLIC_WARDS)
     if small.height:
         raise ErrorsError(f"{small.height} provinces have fewer than {MIN_PUBLIC_WARDS} wards")
+    single = provinces.filter(pl.col("municipalities") < 2)
+    if single.height:
+        # A median over one municipality is that municipality's own error (W11).
+        raise ErrorsError(f"{single.height} provinces hold a single municipality")
     type_names = {**typology.TYPE_LABELS, POOLED: POOLED_LABEL}
     wards = run.meta["wards"]
     return "\n".join(
@@ -523,9 +593,12 @@ def errors_markdown(run: ErrorsRun) -> str:
             "",
             _metrics_table(run.public_types, "Settlement type", type_names),
             "",
-            "By province, in province code order:",
+            "By province, in province code order. Municipal error sums each municipality's "
+            "out-of-fold ward estimates and compares the sum with the summed Stats SA ward "
+            "figures. Only the median over each province's municipalities is shown; no "
+            "municipality is listed (decision W11).",
             "",
-            _metrics_table(provinces, "Province", {}),
+            _metrics_table(provinces, "Province", {}, municipal=True),
             "",
             moran_sentence(run.moran),
             "",

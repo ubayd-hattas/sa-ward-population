@@ -186,8 +186,9 @@ about 81 of them.
 
 - **B0**: training-fold mean density (total people over total area) times ward area.
 - **B0b**: every ward gets the training-fold median ward population (decision M7).
-- **B1**: building count times training-fold people per building (one ratio; the
-  per-settlement-type variant waits for T3.5).
+- **B1**: building count times training-fold people per building (one ratio). The
+  per-settlement-type variant in `method.md` section 5 is not built yet; the settlement types
+  it needs now exist (T3.5, decision M25).
 - **B2**: least squares of log population on log(volume + 1 m³), once with unmasked volume
   (`B2_volume`) and once with volume over built pixels (`B2_volume_built`), decision F15.
 - Error percentages compare the out-of-fold prediction with Stats SA's ward figure. A
@@ -219,9 +220,10 @@ Not run yet. The sections below are filled by `uv run wardpop train --model nati
 ### Error analysis, district-grouped 5-fold
 
 Not run yet. Filled by `uv run wardpop evaluate` (task T3.5, decision M25): the model's ward
-metrics per settlement type and per province, and Moran's I on the log errors. Settlement types
-come from fixed rules on building features only, written down on 26 November 2026 before any
-per-type table existed. Coverage per type waits for the national intervals (T4.1).
+metrics per settlement type and per province, the median municipal error per province, and
+Moran's I on the log errors. Settlement types come from fixed rules on building features only,
+written down on 26 November 2026 before any per-type table existed. Coverage per type waits for
+the national intervals (T4.1).
 
 <!-- errors:district_5fold:start -->
 <!-- errors:district_5fold:end -->

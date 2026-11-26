@@ -363,7 +363,19 @@ ERROR_GROUPS = pa.DataFrameSchema(
         "within_10pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
         "within_25pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
         "within_50pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "municipalities": pa.Column(pl.Int64, pa.Check.ge(1), nullable=True),
+        "median_abs_municipal_error": pa.Column(pl.Float64, pa.Check.ge(0), nullable=True),
     },
+    checks=[
+        _row_check(
+            ((pl.col("grouping") == "province") == pl.col("municipalities").is_not_null())
+            & (
+                pl.col("municipalities").is_not_null()
+                == pl.col("median_abs_municipal_error").is_not_null()
+            ),
+            "municipal columns are filled for provinces only",
+        ),
+    ],
     strict=True,
     ordered=True,
     unique=["grouping", "group"],

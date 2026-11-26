@@ -3,13 +3,14 @@
 Each 2020 ward gets one of the seven types in method.md section 8, from fixed rules on five
 building columns of the features table. The rules are data (`RULES`), checked in order; the
 first rule whose conditions all hold gives the type, and the last rule has no condition, so
-every ward gets exactly one type. A condition on an empty value is false.
+every ward gets exactly one type. A condition on an empty value is false; an empty
+building density (D) is refused and stops the run.
 
 Inputs, all on the model allow-list and all from Open Buildings:
 
-- `building_count_per_km2` (D): buildings per kmÂ² of ward (2022 temporal layer, F16).
+- `building_count_per_km2` (D): buildings per km² of ward (2022 temporal layer, F16).
 - `height_mean_m` (H): mean modelled height of built pixels; empty with no built area (F5).
-- `v3_share_lt60`: share of the ward's V3 polygons under 60 mÂ², the sum of the two smallest
+- `v3_share_lt60`: share of the ward's V3 polygons under 60 m², the sum of the two smallest
   size bins of decision F10 (`v3_share_lt20` + `v3_share_20_60`); empty with no polygons.
 - `dense_distance_km`: distance from a point inside the ward to the nearest 1 km cell with at
   least 1,000 buildings (F10, F11).
@@ -68,9 +69,9 @@ SUMS: dict[str, tuple[str, ...]] = {"v3_share_lt60": ("v3_share_lt20", "v3_share
 # The thresholds (decision M25). Reasons in full in docs/decisions.md.
 URBAN_PER_KM2 = 1_000.0  # F10's dense mark (`ee.context.DENSE_PER_KM2`), applied to the ward
 HIGH_RISE_MEAN_HEIGHT_M = 12.0  # four storeys of about 3 m
-SMALL_MAJORITY = 0.5  # most V3 footprints under 60 mÂ² (F10 bin edge)
+SMALL_MAJORITY = 0.5  # most V3 footprints under 60 m² (F10 bin edge)
 TOWN_DISTANCE_KM = 1.0  # within one cell of F10's 1 km dense grid
-SPARSE_PER_KM2 = 1.0  # fewer than one building per kmÂ²
+SPARSE_PER_KM2 = 1.0  # fewer than one building per km²
 VILLAGE_PER_KM2 = 10.0  # a decade above sparse
 
 OPERATORS = (">=", "<", "<=")
@@ -201,6 +202,11 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def code_sha256() -> str:
+    """Hash of this file, so stored types can be matched to the code that made them."""
+    return _sha256(Path(__file__))
+
+
 def types_path() -> Path:
     return config.PROCESSED_DIR / OUTPUT_FILE
 
@@ -227,7 +233,7 @@ def run_typology() -> tuple[pl.DataFrame, dict[str, object], Path]:
         "rules_sha256": sha,
         "rules": rules_document(),
         "features_sha256": _sha256(features_file),
-        "typology_code_sha256": _sha256(Path(__file__)),
+        "typology_code_sha256": code_sha256(),
         "wards_per_type": counts,
     }
     path = types_path()
@@ -248,5 +254,7 @@ def load_types(features_sha256: str) -> pl.DataFrame:
         raise TypologyError("the stored settlement types come from other rules: rerun them")
     if meta.get("features_sha256") != features_sha256:
         raise TypologyError("the stored settlement types come from other features: rerun them")
+    if meta.get("typology_code_sha256") != code_sha256():
+        raise TypologyError("the stored settlement types come from other code: rerun them")
     validated: pl.DataFrame = schemas.SETTLEMENT_TYPES.validate(pl.read_parquet(path))
     return validated
