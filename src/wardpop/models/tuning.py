@@ -397,16 +397,51 @@ def load_national_table(scheme: str) -> pl.DataFrame:
     return with_fold_columns(baselines.load_table(scheme, columns=MODEL_FEATURES), read_folds())
 
 
+def _baseline_meta(scheme: str) -> dict[str, object]:
+    path = config.PROCESSED_DIR / "predictions" / f"baselines_{scheme}.meta.json"
+    meta: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    return meta
+
+
+def _check_appended(scheme: str, added: set[str]) -> None:
+    """Refuse added baseline rows whose recorded inputs or code have changed since.
+
+    This module only hashes the recorded files. It never reads their contents and never
+    imports the module that does.
+    """
+    meta = _baseline_meta(scheme)
+    inputs = meta.get("appended_input_sha256") or {}
+    code = meta.get("appended_code_sha256") or {}
+    assert isinstance(inputs, dict) and isinstance(code, dict)
+    if added and not (inputs and code):
+        raise TuningError(
+            f"stored baselines for {scheme} hold {', '.join(sorted(added))} with no record of "
+            "their inputs: rerun the baselines"
+        )
+    files = [
+        *((config.INTERIM_DIR / name, name, sha) for name, sha in inputs.items()),
+        *((Path(__file__).parent / name, name, sha) for name, sha in code.items()),
+    ]
+    stale = [n for path, n, sha in files if not path.is_file() or baselines._sha256(path) != sha]
+    if stale:
+        raise TuningError(
+            f"rows added to the {scheme} baselines were made from files that have changed "
+            f"({', '.join(sorted(stale))}): rerun the baselines, then the step that added them"
+        )
+
+
 def stored_baselines(
     scheme: str, hashes: Mapping[str, str], table: pl.DataFrame
 ) -> tuple[pl.DataFrame, tuple[str, ...]]:
     """The stored baseline predictions and their names, refused if stale or for other wards.
 
     Every baseline the file holds is reported, in the order of `baselines.BASELINES` and then
-    by name, so rows added later (B3) join the table without a change here.
+    by name, so rows added later (B3) join the table. A step that adds rows records the hashes
+    of its inputs and code in the meta file, and they are checked again here.
     """
     stored = gbm._baseline_predictions(scheme, hashes)
     present = set(stored["baseline"].unique().to_list())
+    _check_appended(scheme, present - set(baselines.BASELINES))
     missing = [name for name in baselines.BASELINES if name not in present]
     if missing:
         raise TuningError(f"stored baselines for {scheme} lack {', '.join(missing)}: rerun them")
@@ -547,6 +582,7 @@ def run_national(
         "fits_model": model_fits,
         "fits_with_shuffled_check": fits,
         "seconds": round(seconds, 1),
+        "baseline_notes": _baseline_meta(scheme).get("baseline_notes", []),
         "results": results.to_dicts(),
         "results_outside_western_cape": results_outside.to_dicts(),
         "shuffled_target_check": check,
@@ -605,6 +641,10 @@ def national_markdown(run: NationalRun) -> str:
     assert isinstance(selected, list)
     chosen = ", ".join(f"fold {s['fold']} setting {s['candidate']}" for s in selected)
     sha = str(meta["search_sha256"])
+    notes = meta.get("baseline_notes") or []
+    assert isinstance(notes, list)
+    if not any(str(m).startswith("B3") for m in run.results["baseline"].to_list()):
+        notes = ["B3, the comparison products, is not in these tables."]
     return "\n".join(
         [
             f"{NATIONAL_LABELS.get(str(meta['scheme']), str(meta['scheme']))}. Out-of-fold for "
@@ -619,6 +659,7 @@ def national_markdown(run: NationalRun) -> str:
             "",
             baselines.results_markdown(run.results_without_western_cape, label="Method"),
             "",
+            *(line for note in notes for line in (str(note), "")),
             gbm.shuffled_check_line(run.check),
             "",
             f"Settings chosen by the inner folds: {chosen}. Search space SHA-256 `{sha[:16]}`, "

@@ -725,7 +725,8 @@ def train(
     model: Annotated[
         str,
         typer.Option(
-            help="`baselines`, `gbm` (pilot model), `intervals` (pilot intervals), "
+            help="`baselines`, `b3` (adds the comparison products to a national scheme's "
+            "baselines), `gbm` (pilot model), `intervals` (pilot intervals), "
             "`municipal` (pilot municipal summary) or `national` (national model with its "
             "nested search, district_5fold, province_lopo or random_5fold)."
         ),
@@ -748,10 +749,10 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    if model not in ("baselines", "gbm", "intervals", "municipal", "national"):
+    if model not in ("baselines", "b3", "gbm", "intervals", "municipal", "national"):
         typer.echo(
             f"train: model {model!r} is not built yet. "
-            "Use `baselines`, `gbm`, `intervals`, `municipal` or `national`.",
+            "Use `baselines`, `b3`, `gbm`, `intervals`, `municipal` or `national`.",
             err=True,
         )
         raise typer.Exit(code=2)
@@ -762,6 +763,13 @@ def train(
         if model == "baselines":
             _, results, path = run_baselines(scheme)
             key, table = f"baselines:{scheme}", results_markdown(results)
+        elif model == "b3":  # comparison products beside the stored national baselines
+            # Imported only here: this module reads the comparison sums (M5, D11).
+            from wardpop.models.b3 import SCHEME_TITLES, b3_markdown, run_b3
+
+            results, path = run_b3(scheme)
+            label = SCHEME_TITLES[scheme]
+            key, table = f"national_baselines:{scheme}", b3_markdown(results)
         elif model == "intervals":
             from wardpop.models.conformal import (
                 COVERAGE_TARGET,
