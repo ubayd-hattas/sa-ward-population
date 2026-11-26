@@ -306,6 +306,28 @@ NATIONAL_SEARCH = pa.DataFrameSchema(
 )
 
 
+# Settlement types (task T3.5, decision M25), the same list as `evaluate.typology`. One row per
+# 2020 ward.
+SETTLEMENT_TYPE_NAMES: tuple[str, ...] = (
+    "dense_small_structure",
+    "suburban",
+    "high_rise_apartment",
+    "small_town",
+    "rural_village",
+    "farmland",
+    "sparse",
+)
+SETTLEMENT_TYPES = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "settlement_type": pa.Column(pl.String, pa.Check.isin(list(SETTLEMENT_TYPE_NAMES))),
+    },
+    strict=True,
+    ordered=True,
+    name="settlement_types",
+)
+
 # The calibration scores behind the pilot widths (task T4.0). One row per ward and covered
 # fold: the ward's own fold, the fold whose width it helps set, the inner model's prediction
 # and the score |ln(actual) - ln(predicted)|. A ward never calibrates its own fold.
