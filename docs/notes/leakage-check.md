@@ -141,10 +141,121 @@ found the lower boundary untested at first; that test was added before the merge
 The meta file also records the SHA-256 of the T3.0 estimates file and of `conformal.py`, so
 a later stage can tell when the intervals are older than the estimates they surround.
 
+## National model and its search (T3.2 code, 25 November 2026)
+
+Code: `models/tuning.py`, run by `uv run wardpop train --model national --scheme <scheme>` for
+`district_5fold`, `province_lopo` and `random_5fold`. Rules: decision M24. Values: `config.py`.
+
+**Order of events.** The search space, its draw, the selection rule and the handling of rounds
+were written into `config.py` and decision M24 in the code-only PR on 25 November 2026. On
+that date no national feature table existed (national extraction starts on 1 December, O1), so
+no national baseline or model had been scored. Every run in that PR used synthetic wards. The
+first real run starts only after the PR is merged, and its result is recorded as it comes out.
+
+**The 30 settings and the rules.** One SHA-256 covers the 30 settings, the parameters they
+share, the inner fold column, the selection metric and the tie-break rule:
+`d12ba45a556370f676408ba9e434848d67dcd52b5321df19356f527ccf19c086`. `run_national` stops if
+`config.py` no longer gives this hash, or if it names a selection metric or tie-break rule other
+than the ones the code implements. The tests pin the hash twice (in `config.py` and in
+`tests/models/test_tuning.py`), so editing both the space and one pin still fails. The meta
+file and the MLflow run of every national run record the hash.
+
+The first pin, `ff99db93...67bb`, covered only the settings and the shared parameters. At the
+review of PR #55 on 25 November 2026 the inner fold column, the metric and the tie-break rule
+were added to the hashed document and the hash was re-pinned. That happened before any
+national run: no national feature table existed. No setting and no rule changed.
+
+**How the search is kept away from the held-out wards.**
+
+- Outer folds come from `folds.parquet`. Inner folds are its `district_5fold` column restricted
+  to the outer training wards: whole districts, never re-split. With a district fold held out,
+  the other four are the inner folds; with a province or a random fold held out, all five are,
+  minus the held-out wards.
+- For outer fold k, each inner model trains on all inner folds but one and predicts the one
+  left out. A setting's score uses only those predictions. The winner is refitted on every
+  outer training ward and predicts the held-out wards of k once.
+- A guard checks every split while it runs: no held-out ward, and in the district and province
+  schemes no held-out district, in any training or scoring set; and an inner training set never
+  shares a district with the wards it is scored on.
+- Ratios, scalers, thresholds: there are none. LightGBM's bin edges are computed in each fit
+  from that fit's training rows, because its `Dataset` is built from them alone. No imputation:
+  LightGBM handles empty values per split.
+- Early stopping: none. Rounds are a searched value, chosen by the inner score like the rest.
+- Features: every booster's own feature list must equal `MODEL_FEATURES`, or the run stops with
+  an error and writes nothing. When it passes, the list the boosters used is written to the
+  meta file and the MLflow run (review item A1).
+
+**Tests** (`tests/models/test_tuning.py`, synthetic only):
+
+- `test_the_search_never_sees_the_held_out_districts`, for all three schemes. A stand-in model
+  logs the wards of every training set it receives and of every set it predicts. A spy logs the
+  wards behind every selection score, and the true held-out wards of each outer fold. An audit
+  then checks the log: no fit, prediction or score made for outer fold k touches a district of
+  k (in the random scheme, a ward of k); every inner model predicts only districts it did not
+  train on; each score covers every outer training ward once; the refit trains on all of them
+  with the winning setting and predicts exactly the held-out wards. The test also counts the
+  logged events, so an empty log cannot pass.
+- `test_the_audit_catches_a_planted_leak`. With the guard switched off, each of three faults
+  makes the audit report a violation: an outer split that keeps the held-out wards, plain
+  cross-validation that picks settings on the held-out fold, and inner folds read from the
+  random column instead of the district column.
+- `test_the_guard_stops_a_leaky_split`. With the guard on, the first and third faults stop the
+  run. (The second replaces the search itself, so only the watching test can see it.)
+- With the real LightGBM: changing the population and every feature of one district fold leaves
+  that outer fold's search scores and winner the same to the last bit, while the scores of a
+  fold that trains on it change (`test_a_held_out_folds_rows_never_move_its_search` and its
+  positive control). Multiplying a fold's population by 100 leaves its predictions unchanged.
+- The shuffled-target check runs the whole nested procedure, search included. It passes on
+  synthetic wards and fails when the shuffled target is planted in a feature.
+
+**A one-off manual check against the source.** On 25 November 2026 the builder edited
+`tuning.py` four ways with a throwaway script that is not in the repo and does not rerun, ran
+the leakage tests against each edit and restored the file: an outer split that keeps the
+held-out wards, inner scores taken on the held-out fold, inner folds read from the random
+column (all three with the guard off), and a refit on every ward. Each edit made at least three
+tests fail: the watching test, in all three schemes, every time, and the real-model tests for
+the first, second and fourth. For the second, the run stopped first on the check that every
+outer training ward is scored exactly once.
+
+The committed tests that cover the same faults are `test_the_audit_catches_a_planted_leak` and
+`test_the_guard_stops_a_leaky_split` for the first three (planted by replacing functions in the
+test, not by editing the source), and `test_a_held_out_population_never_reaches_its_predictions`
+for the refit: a refit on held-out wards would change the held-out predictions it compares.
+
+**Cost of the real run.** Measured on synthetic data only: 4,468 synthetic wards in 52
+synthetic districts with noise features, on this laptop (8 logical CPUs, LightGBM on 4
+threads). The district scheme took 605 fits (5 outer folds, each 30 settings times 4 inner
+folds plus 1 refit) in 408 seconds, 0.67 seconds a fit. One province fold took 150 inner fits
+in 106 seconds on 3,952 training wards. Peak memory was 273 MB. The shuffled-target check
+repeats every fit, so the three schemes need 1,210 (district), 2,718 (province) and 1,510
+(random) fits: 5,438 in all, about an hour. Real features may grow trees differently, so the
+real time can differ.
+
+**Without the Western Cape (M15).** The Western Cape wards were seen in the pilot before this
+search was written. Each national results section therefore has a second table: the same
+out-of-fold predictions, scored on the 4,062 wards outside the Western Cape, for the model and
+every baseline. Nothing is retrained for it. A large gap between the two tables is a note for
+R2, with the numbers (review item A9).
+
+**Checklist for the national model.** Signed off item by item after the real run, which is
+when T3.2 is done. The code side of each item is above; the real-run side is still open.
+
 ## Changes after results existed
 
 The first results table (pilot baselines, task T2.3) was written on 16 November 2026, after the
 folds and the pilot settings were merged (PR #19). From here, any change to the features, the
-search space, the pilot settings or the folds is listed below with its reason.
+search space, the pilot settings or the folds is listed below with its reason. Checked on 25
+November 2026 with `git log --since="2026-11-16 17:00"` over the feature registry, the
+features stage, the Earth Engine feature groups, the folds code and the model code.
 
-None yet.
+| Date | What changed | Why, and what decided it |
+|---|---|---|
+| 25 Nov | The national search space, new (T3.2, decision M24): 30 settings, inner folds, selection rule, rounds. | Needed for the national model (M4, M10). Written after the pilot results existed, which is why it is listed. Its values come from M1, M10, M19 and row counts. No pilot score was used, the pilot setting is not a candidate, and nothing national had been scored. |
+| 23 Nov | Growth reads the 2016 buildings at 16 m for the eight provinces outside the Western Cape (commits aacb832, b0571f6, 808efd7; decisions F9, F19, F20). `count_2016`, `volume_2016_m3` and the four growth columns built from them keep their definitions; only the read scale changes outside the Western Cape, which stays at 8 m. | Earth Engine cost. Decided by the T2.1a scale check against stored 8 m values (median difference 0.026% for count and 0.020% for volume, marks fixed at R1), not by any model score. |
+
+Not changed since the first results table: the allow-list `MODEL_FEATURES` (last changed in
+abf2bd3, 16 November 15:32), the features stage (`src/wardpop/features/`, last changed in
+1d14b46, 16 November 15:33), the folds code (last changed in b12aafb, 16 November 17:08) and the pilot settings
+(15890a3, pinned by `test_the_pilot_settings_are_unchanged`). Two later changes are not
+features: the T1.5 comparison products (D11) feed baseline B3 only and the features stage never
+reads them, and c6665d4 changed the land cover quota projection, not what is extracted.

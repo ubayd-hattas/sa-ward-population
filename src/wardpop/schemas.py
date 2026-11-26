@@ -266,6 +266,46 @@ MODEL_INTERVALS = pa.DataFrameSchema(
 )
 
 
+# The national model's nested search (task T3.2, decision M24). One row per outer fold and
+# setting: the setting's values, how many inner folds and outer training wards scored it, its
+# inner score, and whether it won that fold. Exactly one winner per fold, with the lowest score.
+NATIONAL_SEARCH = pa.DataFrameSchema(
+    {
+        "scheme": pa.Column(
+            pl.String, pa.Check.isin(["district_5fold", "province_lopo", "random_5fold"])
+        ),
+        "outer_fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "candidate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "max_depth": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "num_leaves": pa.Column(pl.Int64, pa.Check.ge(2)),
+        "min_data_in_leaf": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "learning_rate": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.le(1)]),
+        "rounds": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "feature_fraction": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.le(1)]),
+        "bagging_fraction": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.le(1)]),
+        "lambda_l2": pa.Column(pl.Float64, pa.Check.ge(0)),
+        "inner_folds": pa.Column(pl.Int8, pa.Check.ge(2)),
+        "inner_wards": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "score": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "selected": pa.Column(pl.Boolean),
+    },
+    checks=[
+        _row_check(
+            pl.col("selected").cast(pl.Int64).sum().over("outer_fold") == 1,
+            "exactly one setting wins each outer fold",
+        ),
+        _row_check(
+            ~pl.col("selected") | (pl.col("score") == pl.col("score").min().over("outer_fold")),
+            "the winner has its fold's lowest inner score",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["outer_fold", "candidate"],
+    name="national_search",
+)
+
+
 # The calibration scores behind the pilot widths (task T4.0). One row per ward and covered
 # fold: the ward's own fold, the fold whose width it helps set, the inner model's prediction
 # and the score |ln(actual) - ln(predicted)|. A ward never calibrates its own fold.

@@ -725,12 +725,14 @@ def train(
     model: Annotated[
         str,
         typer.Option(
-            help="`baselines`, `gbm` (pilot model), `intervals` (pilot intervals) or "
-            "`municipal` (pilot municipal summary)."
+            help="`baselines`, `gbm` (pilot model), `intervals` (pilot intervals), "
+            "`municipal` (pilot municipal summary) or `national` (national model with its "
+            "nested search, district_5fold, province_lopo or random_5fold)."
         ),
     ] = "baselines",
     scheme: Annotated[
-        str, typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold.")
+        str,
+        typer.Option(help="Fold column: pilot_wc, random_5fold, district_5fold, province_lopo."),
     ] = "pilot_wc",
     write_results: Annotated[
         bool, typer.Option(help="Replace this scheme's table in docs/results.md.")
@@ -746,15 +748,16 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    if model not in ("baselines", "gbm", "intervals", "municipal"):
+    if model not in ("baselines", "gbm", "intervals", "municipal", "national"):
         typer.echo(
             f"train: model {model!r} is not built yet. "
-            "Use `baselines`, `gbm`, `intervals` or `municipal`.",
+            "Use `baselines`, `gbm`, `intervals`, `municipal` or `national`.",
             err=True,
         )
         raise typer.Exit(code=2)
     extra = ""
     coverage_inside = True
+    label = SCHEME_LABELS.get(scheme, scheme)
     try:
         if model == "baselines":
             _, results, path = run_baselines(scheme)
@@ -784,6 +787,23 @@ def train(
                 raise BaselineError(str(err)) from err
             error = float(municipal_meta["median_abs_municipal_error"])  # type: ignore[arg-type]
             key, table = f"municipal:{scheme}", summary_markdown(summary, error)
+        elif model == "national":  # national model with its nested search (T3.2, M24)
+            from wardpop.models.gbm import ModelError
+            from wardpop.models.tuning import (
+                NATIONAL_LABELS,
+                TuningError,
+                national_markdown,
+                results_key,
+                run_national,
+            )
+
+            try:
+                run = run_national(scheme, track=track)
+            except (TuningError, ModelError) as err:
+                raise BaselineError(str(err)) from err
+            meta, path = run.meta, run.path
+            label = NATIONAL_LABELS.get(scheme, scheme)
+            key, table = results_key(scheme), national_markdown(run)
         else:
             from wardpop.models.gbm import ModelError, run_model, shuffled_check_line
 
@@ -798,8 +818,13 @@ def train(
         raise typer.Exit(code=2) from None
     body = "\n\n".join(part for part in (table, extra) if part)
     typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
-    typer.echo(SCHEME_LABELS.get(scheme, scheme))
+    typer.echo(label)
     typer.echo(_ascii(body))
+    # Said before the results are written, so it is never lost if that write fails.
+    checked = model in ("gbm", "national")
+    shuffled_failed = checked and not meta["shuffled_target_check"]["passes"]  # type: ignore[index]
+    if shuffled_failed:
+        typer.echo("train: the shuffled-target check FAILED. Stop and report (P3).", err=True)
     if write_results:
         doc = config.REPO_ROOT / "docs" / "results.md"
         try:
@@ -809,8 +834,7 @@ def train(
             raise typer.Exit(code=1) from None
         doc.write_text(text, encoding="utf-8")
         typer.echo("Updated docs/results.md")
-    if model == "gbm" and not meta["shuffled_target_check"]["passes"]:  # type: ignore[index]
-        typer.echo("train: the shuffled-target check FAILED. Stop and report (P3).", err=True)
+    if shuffled_failed:
         raise typer.Exit(code=1)
     if not coverage_inside:
         low, high = (round(100 * v) for v in COVERAGE_TARGET)
