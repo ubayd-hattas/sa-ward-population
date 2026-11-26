@@ -36,7 +36,7 @@ STAGES: dict[str, str] = {
 
 # Stages with real commands of their own. Everything else in STAGES is a stub.
 IMPLEMENTED: frozenset[str] = frozenset(
-    {"ingest", "crosswalk", "ee", "features", "folds", "train", "export", "all"}
+    {"ingest", "crosswalk", "ee", "features", "folds", "train", "evaluate", "export", "all"}
 )
 
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
@@ -843,6 +843,59 @@ def train(
             "(P3); review checklist C2 treats it as a should-change.",
             err=True,
         )
+
+
+@app.command("evaluate", help=STAGES["evaluate"])
+def evaluate(
+    step: Annotated[
+        str,
+        typer.Option(
+            help="`types` (settlement types from building features only), `errors` (metrics "
+            "per type and province, Moran's I) or `all` (both, types first)."
+        ),
+    ] = "all",
+    scheme: Annotated[str, typer.Option(help="Fold column of the national predictions.")] = (
+        "district_5fold"
+    ),
+    write_results: Annotated[
+        bool, typer.Option(help="Replace the error analysis section in docs/results.md.")
+    ] = True,
+) -> None:
+    """Task T3.5, decision M25. Reads stored files only; trains nothing."""
+    from wardpop.evaluate.errors import ErrorsError, errors_markdown, results_key, run_errors
+    from wardpop.evaluate.typology import TYPE_LABELS, TypologyError, run_typology
+    from wardpop.models.baselines import BaselineError, replace_section
+    from wardpop.validation.folds import FoldsError
+
+    if step not in ("types", "errors", "all"):
+        typer.echo(f"evaluate: unknown step {step!r}. Use `types`, `errors` or `all`.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        if step in ("types", "all"):
+            _, meta, path = run_typology()
+            typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
+            counts = meta["wards_per_type"]
+            assert isinstance(counts, dict)
+            for name, label in TYPE_LABELS.items():
+                typer.echo(f"  {label}: {counts[name]} wards")
+        if step == "types":
+            return
+        run = run_errors(scheme)
+        typer.echo(f"Wrote {run.path.relative_to(config.REPO_ROOT).as_posix()}")
+        body = errors_markdown(run)
+    except (TypologyError, ErrorsError, FoldsError, FileNotFoundError) as err:
+        typer.echo(_ascii(f"evaluate stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(_ascii(body))
+    if write_results:
+        doc = config.REPO_ROOT / "docs" / "results.md"
+        try:
+            text = replace_section(doc.read_text(encoding="utf-8"), results_key(scheme), body)
+        except (BaselineError, FileNotFoundError) as err:
+            typer.echo(_ascii(f"results not written: {err}"), err=True)
+            raise typer.Exit(code=1) from None
+        doc.write_text(text, encoding="utf-8")
+        typer.echo("Updated docs/results.md")
 
 
 @app.command("export", help=STAGES["export"])
