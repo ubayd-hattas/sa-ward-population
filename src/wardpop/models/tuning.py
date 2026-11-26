@@ -404,24 +404,33 @@ def _baseline_meta(scheme: str) -> dict[str, object]:
 
 
 def _check_appended(scheme: str, added: set[str]) -> None:
-    """Refuse added baseline rows whose recorded inputs or code have changed since.
+    """Refuse added baseline rows whose recorded files have changed since.
 
-    This module only hashes the recorded files. It never reads their contents and never
-    imports the module that does.
+    Inputs are named from the interim data folder and code from the package root. This
+    module only hashes those files. It never reads comparison figures and never imports the
+    code that does.
     """
     meta = _baseline_meta(scheme)
-    inputs = meta.get("appended_input_sha256") or {}
-    code = meta.get("appended_code_sha256") or {}
-    assert isinstance(inputs, dict) and isinstance(code, dict)
-    if added and not (inputs and code):
+    inputs = meta.get("appended_input_sha256", {})
+    code = meta.get("appended_code_sha256", {})
+    predictions_sha = meta.get("appended_predictions_sha256")
+    if not isinstance(inputs, dict) or not isinstance(code, dict):
+        raise TuningError(
+            f"the {scheme} baselines meta has a malformed record of added rows: rerun the baselines"
+        )
+    if added and not (inputs and code and predictions_sha):
         raise TuningError(
             f"stored baselines for {scheme} hold {', '.join(sorted(added))} with no record of "
             "their inputs: rerun the baselines"
         )
+    package = Path(__file__).resolve().parents[1]
     files = [
         *((config.INTERIM_DIR / name, name, sha) for name, sha in inputs.items()),
-        *((Path(__file__).parent / name, name, sha) for name, sha in code.items()),
+        *((package / name, name, sha) for name, sha in code.items()),
     ]
+    if predictions_sha is not None:
+        name = f"baselines_{scheme}.parquet"
+        files.append((config.PROCESSED_DIR / "predictions" / name, name, predictions_sha))
     stale = [n for path, n, sha in files if not path.is_file() or baselines._sha256(path) != sha]
     if stale:
         raise TuningError(
@@ -642,7 +651,8 @@ def national_markdown(run: NationalRun) -> str:
     chosen = ", ".join(f"fold {s['fold']} setting {s['candidate']}" for s in selected)
     sha = str(meta["search_sha256"])
     notes = meta.get("baseline_notes") or []
-    assert isinstance(notes, list)
+    if not isinstance(notes, list):
+        raise TuningError("the baseline notes in the meta file are not a list: rerun the baselines")
     if not any(str(m).startswith("B3") for m in run.results["baseline"].to_list()):
         notes = ["B3, the comparison products, is not in these tables."]
     return "\n".join(

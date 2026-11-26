@@ -7,6 +7,8 @@ against the fake client and checks that B3 accepts its real output.
 
 import json
 import math
+import os
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
@@ -446,14 +448,96 @@ def test_the_national_run_refuses_b3_rows_from_changed_files(
         tuning.run_national(SCHEME, track=False)
 
 
-def test_the_national_run_refuses_b3_rows_from_changed_code(setup: pl.DataFrame) -> None:
-    b3.run_b3(SCHEME)
+def _edit_baseline_meta(change: Callable[[Any], None]) -> None:
     _, meta_path = _baseline_paths()
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    meta["appended_code_sha256"] = {"b3.py": "older"}
+    change(meta)
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
-    with pytest.raises(tuning.TuningError, match=r"b3\.py"):
+
+
+def test_b3_records_the_bytes_of_its_code_and_the_product_definitions(
+    setup: pl.DataFrame,
+) -> None:
+    b3.run_b3(SCHEME)
+    path, meta_path = _baseline_paths()
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    package = Path(gridded.__file__).parents[1]
+    assert meta["appended_code_sha256"] == {
+        name: baselines._sha256(package / name) for name in ("models/b3.py", "ee/gridded.py")
+    }
+    assert meta["appended_predictions_sha256"] == baselines._sha256(path)
+    assert not list(path.parent.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("name", ["models/b3.py", "ee/gridded.py"])
+def test_the_national_run_refuses_b3_rows_from_changed_code(setup: pl.DataFrame, name: str) -> None:
+    b3.run_b3(SCHEME)
+    _edit_baseline_meta(lambda m: m["appended_code_sha256"].update({name: "older"}))
+    with pytest.raises(tuning.TuningError, match=f"files that have changed \\({name}"):
         tuning.run_national(SCHEME, track=False)
+
+
+def test_the_national_run_refuses_a_parquet_the_meta_was_not_written_with(
+    setup: pl.DataFrame,
+) -> None:
+    b3.run_b3(SCHEME)
+    path, _ = _baseline_paths()
+    pl.read_parquet(path).with_columns(pl.col("predicted") * 2).write_parquet(path)
+    with pytest.raises(tuning.TuningError, match=r"baselines_district_5fold\.parquet"):
+        tuning.run_national(SCHEME, track=False)
+
+
+@pytest.mark.parametrize("key", ["appended_input_sha256", "appended_code_sha256"])
+def test_a_malformed_record_is_refused(setup: pl.DataFrame, key: str) -> None:
+    b3.run_b3(SCHEME)
+    _edit_baseline_meta(lambda m: m.update({key: ["not", "a", "table"]}))
+    with pytest.raises(tuning.TuningError, match="malformed record"):
+        tuning.run_national(SCHEME, track=False)
+
+
+@pytest.mark.parametrize("failing", [".parquet", ".meta.json"])
+@pytest.mark.parametrize("earlier_run", [False, True])
+def test_a_failed_write_leaves_no_meta_vouching_for_another_parquet(
+    setup: pl.DataFrame, monkeypatch: pytest.MonkeyPatch, failing: str, earlier_run: bool
+) -> None:
+    if earlier_run:
+        b3.run_b3(SCHEME)
+        _edit_csv(
+            gridded.WORLDPOP,
+            "WC",
+            lambda f: f.with_columns(pl.col(gridded.WORLDPOP.column) * 2),
+        )
+    path, meta_path = _baseline_paths()
+    before = path.read_bytes(), meta_path.read_bytes()
+    real = os.replace
+
+    def replace(source: Path, target: Path) -> None:
+        if str(target).endswith(failing):
+            raise OSError("disk full")
+        real(source, target)
+
+    monkeypatch.setattr(b3.os, "replace", replace)
+    with pytest.raises(OSError, match="disk full"):
+        b3.run_b3(SCHEME)
+    assert meta_path.read_bytes() == before[1]
+    if failing == ".parquet":
+        assert path.read_bytes() == before[0]
+    else:  # new rows beside the old meta: the national run must not accept them
+        with pytest.raises(tuning.TuningError, match=r"no record of|files that have changed"):
+            tuning.run_national(SCHEME, track=False)
+    monkeypatch.setattr(b3.os, "replace", real)
+    b3.run_b3(SCHEME)  # running the step again repairs the pair
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["appended_predictions_sha256"] == baselines._sha256(path)
+
+
+def test_a_comparison_folder_outside_the_interim_data_is_refused(
+    setup: pl.DataFrame, tmp_path: Path
+) -> None:
+    outside = tmp_path / "elsewhere"
+    shutil.copytree(gridded.COMPARISON_DIR, outside)
+    with pytest.raises(b3.B3Error, match="inside the interim data folder"):
+        b3.run_b3(SCHEME, comparison_dir=outside)
 
 
 def test_the_national_run_refuses_added_rows_with_no_record(setup: pl.DataFrame) -> None:
@@ -503,3 +587,4 @@ def test_the_b3_notes_follow_the_wording_rules() -> None:
         assert phrase.lower() not in text, phrase
     assert "census inputs" in text
     assert "not evidence of accuracy" in text
+    assert "docs/" not in text and ".md" not in text

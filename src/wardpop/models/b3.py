@@ -27,7 +27,8 @@ CSV beside it. Every ward must be present once for both products.
 import datetime
 import json
 import math
-from collections.abc import Mapping
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -47,6 +48,9 @@ PRODUCT_BASELINES: Mapping[str, str] = {
     gridded.GHS_POP.key: "B3_ghspop_2020",
 }
 B3_BASELINES: tuple[str, ...] = tuple(PRODUCT_BASELINES.values())
+# The code that decides what the B3 rows are, named from the package root: this module and the
+# product definitions. `tuning.stored_baselines` hashes these files again.
+CODE_FILES: tuple[str, ...] = ("models/b3.py", "ee/gridded.py")
 SCHEME_TITLES: Mapping[str, str] = {
     "district_5fold": "National baselines, district-grouped 5-fold",
     "province_lopo": "National baselines, leave one province out",
@@ -70,8 +74,8 @@ B3_NOTES: tuple[str, ...] = (
     "municipal totals across wards.",
     "B3_ghspop_2020 is GHS-POP R2023A, 2020 epoch, two years before the census. It "
     "disaggregates CIESIN GPW v4.11, which rests on census inputs, using GHSL built-up. The "
-    "census year behind it for South Africa is not recorded in docs/data-sources.md. Part of "
-    "a difference from the 2022 figures can come from the older year and inputs.",
+    "project has not recorded which census year it uses for South Africa. Part of a "
+    "difference from the 2022 figures can come from the older year and inputs.",
 )
 
 # One row per ward and product. Same columns as the other stored baseline rows. A sum of 0
@@ -123,7 +127,19 @@ class ProductSums:
 
 
 def _relative(path: Path) -> str:
-    return path.relative_to(config.INTERIM_DIR).as_posix()
+    try:
+        return path.relative_to(config.INTERIM_DIR).as_posix()
+    except ValueError:
+        raise B3Error(
+            f"{path.name}: the comparison folder must be inside the interim data folder"
+        ) from None
+
+
+def _write_replacing(path: Path, write: Callable[[Path], object]) -> None:
+    """Write to a temporary file beside `path`, then swap it in, as the pipeline manifest does."""
+    temporary = path.with_name(f"{path.name}.tmp")
+    write(temporary)
+    os.replace(temporary, path)
 
 
 def _read_province(
@@ -310,19 +326,24 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
     # The other rows and their stored results are carried over, not computed again.
     kept = [r for r in meta["results"] if r["baseline"] not in B3_BASELINES]
     results = [*kept, *baselines.score(table, b3_rows, names=B3_BASELINES).to_dicts()]
+    # The predictions go first and the meta, which records their hash, second. If either write
+    # fails, no meta vouches for a file it was not written with.
+    combined = pl.concat([others, b3_rows])
+    _write_replacing(path, combined.write_parquet)
+    package = Path(__file__).resolve().parents[1]
     meta.update(
         {
             "results": results,
             "baseline_notes": list(B3_NOTES),
-            # `tuning.stored_baselines` hashes these again before it reports the rows.
+            # `tuning.stored_baselines` hashes all of these again before it reports the rows.
+            "appended_predictions_sha256": baselines._sha256(path),
             "appended_input_sha256": inputs,
-            "appended_code_sha256": {Path(__file__).name: baselines._sha256(Path(__file__))},
+            "appended_code_sha256": {n: baselines._sha256(package / n) for n in CODE_FILES},
             "b3": {"written": datetime.date.today().isoformat(), "products": products},
         }
     )
-    # Meta first: if the second write fails, no B3 row is left without its recorded inputs.
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    pl.concat([others, b3_rows]).write_parquet(path)
+    text = json.dumps(meta, indent=2)
+    _write_replacing(meta_path, lambda p: p.write_text(text, encoding="utf-8"))
     return pl.DataFrame(results).select(baselines.RESULT_COLUMNS), path
 
 
