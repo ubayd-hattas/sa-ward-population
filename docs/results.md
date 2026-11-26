@@ -215,3 +215,13 @@ Not run yet. The sections below are filled by `uv run wardpop train --model nati
 
 <!-- national:random_5fold:start -->
 <!-- national:random_5fold:end -->
+
+### Error analysis, district-grouped 5-fold
+
+Not run yet. Filled by `uv run wardpop evaluate` (task T3.5, decision M25): the model's ward
+metrics per settlement type and per province, and Moran's I on the log errors. Settlement types
+come from fixed rules on building features only, written down on 26 November 2026 before any
+per-type table existed. Coverage per type waits for the national intervals (T4.1).
+
+<!-- errors:district_5fold:start -->
+<!-- errors:district_5fold:end -->
