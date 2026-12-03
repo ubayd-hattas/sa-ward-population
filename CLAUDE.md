@@ -28,7 +28,7 @@ Done means all four checks pass and you paste the real output.
 ## Hard rules
 
 1. Never download raw building polygons or rasters to the laptop. Reduce in Earth Engine, export small per-ward tables.
-2. Never make a request to statssa.gov.za. Stats SA files are placed by hand in `data/raw/`, kept with their downloaded names, never committed, and listed in `data/raw-manifest.json`.
+2. No script, pipeline or agent loop makes a request to statssa.gov.za. The one exception: the `browse-for-me` skill in Ubayd's own Chrome, while Ubayd is there, a few pages at a time, stopping at any block, with Ubayd's yes before each download. Stats SA files go into `data/raw/` unchanged, keep their downloaded names, are never committed, and are listed in `data/raw-manifest.json`.
 3. Never commit data files, secrets or `.env`. Variable names go in `.env.example`.
 4. Memory: 8 GB laptop. Polars or DuckDB for tables. GeoPandas only in `ingest/`. No stage holds more than the feature table.
 5. IDs (`ward_id`, municipality codes) are strings. Every ward table carries `boundary_year`. Never join two ward vintages (2011, 2016, 2020) by code: codes are reused for different polygons. Use the crosswalk tables.
