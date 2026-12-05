@@ -74,7 +74,8 @@ def test_upload_creates_and_verifies_then_rerun_skips(
     [
         ({"public": True}, "readable by anyone"),
         ({"drop_feature": True}, "features, expected"),
-        ({"scale_area": 1.01}, "more than the 0.4%"),
+        ({"scale_area": 1.01}, "median over the chunk"),
+        ({"scale_area": 0.997}, "median over the chunk"),
         ({"scale_first_ward": 1.01}, "in Earth Engine and"),
         ({"scale_area": 1.0026, "scale_first_ward": 0.997}, "in Earth Engine and"),
     ],
@@ -97,3 +98,24 @@ def test_sphere_offset_shared_by_every_ward_passes(
     """
     fake = FakeEe(scale_area=offset)
     upload_province(fake, wards, "WC", tmp_path / "log.csv", echo=quiet, sleep=nosleep)
+
+
+@pytest.mark.parametrize(
+    ("setting", "passes"),
+    [
+        ({"scale_area": 1.0026}, True),
+        ({"scale_area": 0.9965}, False),
+        ({"scale_area": 1.0026, "scale_first_ward": 1.003}, False),
+    ],
+)
+def test_small_chunk_checks_each_ward_against_the_sphere_range(
+    wards: pl.DataFrame, tmp_path: Path, setting: dict[str, float], passes: bool
+) -> None:
+    """With one ward the median is the ward itself, so each gap must be one the sphere explains."""
+    one = wards.filter(pl.col("province") == "WC").head(1)
+    fake = FakeEe(**setting)  # type: ignore[arg-type]
+    if passes:
+        upload_province(fake, one, "WC", tmp_path / "log.csv", echo=quiet, sleep=nosleep)
+    else:
+        with pytest.raises(UploadError, match="the sphere can explain"):
+            upload_province(fake, one, "WC", tmp_path / "log.csv", echo=quiet, sleep=nosleep)

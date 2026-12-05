@@ -31,10 +31,15 @@ from wardpop.ee.tasks import TaskClient, run_export, short_hash
 # 34.5 S, 0.19% at 26 S and 0.26% at 22 S (pyproj, sphere of radius 6,371,008.8 m). Gauteng's
 # first chunk came out 0.15% to 0.22% high on 5 December 2026, which the old flat 0.2% check
 # refused. So each ward is compared with the chunk's median gap: a dropped part or filled hole
-# moves one ward by far more than 0.2% from its neighbours. The median itself must stay under
-# 0.4%, which the sphere effect never reaches inside South Africa.
+# moves one ward by far more than 0.2% from its neighbours. The median itself must lie between
+# -0.05% and +0.4%: the sphere only pushes areas up, and never past 0.4% inside South Africa.
+# Gauteng also spread about 0.03% wider than the sphere predicts, perhaps from Earth Engine's
+# own edge handling (not checked). A chunk of fewer than three wards has no useful median, so
+# there each ward's own gap must lie in that range.
 AREA_TOLERANCE = 0.002
-SHARED_OFFSET_LIMIT = 0.004
+SHARED_OFFSET_LOW = -0.0005
+SHARED_OFFSET_HIGH = 0.004
+MIN_WARDS_FOR_MEDIAN = 3
 WARDS_FOLDER = f"{config.EE_ASSET_FOLDER}/wards_2020"
 
 
@@ -136,6 +141,10 @@ def chunk_province(
     return chunks
 
 
+def _offset_in_range(gap: float) -> bool:
+    return SHARED_OFFSET_LOW <= gap <= SHARED_OFFSET_HIGH
+
+
 def verify_chunk(client: UploadClient, chunk: WardChunk, wards: pl.DataFrame) -> None:
     summary = client.ward_asset_summary(chunk.asset)
     if summary.public:
@@ -153,11 +162,21 @@ def verify_chunk(client: UploadClient, chunk: WardChunk, wards: pl.DataFrame) ->
     )
     gaps = {w: (summary.area_km2[w] - stored[w]) / stored[w] for w in chunk.ward_ids}
     shared = statistics.median(gaps.values())
-    if abs(shared) > SHARED_OFFSET_LIMIT:
+    if len(gaps) < MIN_WARDS_FOR_MEDIAN:
+        outside = [w for w in chunk.ward_ids if not _offset_in_range(gaps[w])]
+        if outside:
+            w = outside[0]
+            raise UploadError(
+                f"{chunk.asset}: ward {w} has area {summary.area_km2[w]:.4f} km2 in Earth "
+                f"Engine and {stored[w]:.4f} km2 in the ward table ({gaps[w]:+.3%}), outside "
+                f"the {SHARED_OFFSET_LOW:+.2%} to {SHARED_OFFSET_HIGH:+.1%} the sphere can explain"
+            )
+        return
+    if not _offset_in_range(shared):
         raise UploadError(
             f"{chunk.asset}: Earth Engine areas differ from the ward table by {shared:+.3%} "
-            f"(median over the chunk), more than the {SHARED_OFFSET_LIMIT:.1%} the sphere "
-            "can explain"
+            f"(median over the chunk), outside the {SHARED_OFFSET_LOW:+.2%} to "
+            f"{SHARED_OFFSET_HIGH:+.1%} the sphere can explain"
         )
     worst = max(gaps, key=lambda w: abs(gaps[w] - shared))
     if abs(gaps[worst] - shared) > AREA_TOLERANCE:
