@@ -6,11 +6,13 @@ per chunk. A chunk's asset name ends in a hash of its ward codes and geometry, s
 wards table produces new assets instead of reusing stale ones.
 
 After upload each asset is checked inside Earth Engine: the feature count, the exact set of
-ward codes, every ward's area against `area_km2`, and that the asset is not public. The MDB
-boundaries are licensed for internal use only, so they must stay private.
+ward codes, every ward's area against `area_km2` (after the chunk's shared offset), and that
+the asset is not public. The MDB boundaries are licensed for internal use only, so they must
+stay private.
 """
 
 import json
+import statistics
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,9 +26,15 @@ import shapely
 from wardpop import config
 from wardpop.ee.tasks import TaskClient, run_export, short_hash
 
-# Earth Engine's ward areas came out 3e-4 to 5e-4 above ours on live wards; a dropped part or
-# filled hole moves a ward's area by far more than 0.2%.
+# Earth Engine measures area on a sphere and `area_km2` is on the WGS84 ellipsoid, so every
+# ward in a chunk reads a little high, by an amount that depends on latitude: about 0.02% at
+# 34.5 S, 0.19% at 26 S and 0.26% at 22 S (pyproj, sphere of radius 6,371,008.8 m). Gauteng's
+# first chunk came out 0.15% to 0.22% high on 5 December 2026, which the old flat 0.2% check
+# refused. So each ward is compared with the chunk's median gap: a dropped part or filled hole
+# moves one ward by far more than 0.2% from its neighbours. The median itself must stay under
+# 0.4%, which the sphere effect never reaches inside South Africa.
 AREA_TOLERANCE = 0.002
+SHARED_OFFSET_LIMIT = 0.004
 WARDS_FOLDER = f"{config.EE_ASSET_FOLDER}/wards_2020"
 
 
@@ -143,12 +151,20 @@ def verify_chunk(client: UploadClient, chunk: WardChunk, wards: pl.DataFrame) ->
         .select("ward_id", "area_km2")
         .iter_rows()
     )
-    gaps = {w: abs(summary.area_km2[w] - stored[w]) / stored[w] for w in chunk.ward_ids}
-    worst = max(gaps, key=lambda w: gaps[w])
-    if gaps[worst] > AREA_TOLERANCE:
+    gaps = {w: (summary.area_km2[w] - stored[w]) / stored[w] for w in chunk.ward_ids}
+    shared = statistics.median(gaps.values())
+    if abs(shared) > SHARED_OFFSET_LIMIT:
+        raise UploadError(
+            f"{chunk.asset}: Earth Engine areas differ from the ward table by {shared:+.3%} "
+            f"(median over the chunk), more than the {SHARED_OFFSET_LIMIT:.1%} the sphere "
+            "can explain"
+        )
+    worst = max(gaps, key=lambda w: abs(gaps[w] - shared))
+    if abs(gaps[worst] - shared) > AREA_TOLERANCE:
         raise UploadError(
             f"{chunk.asset}: ward {worst} has area {summary.area_km2[worst]:.4f} km2 in Earth "
-            f"Engine and {stored[worst]:.4f} km2 in the ward table"
+            f"Engine and {stored[worst]:.4f} km2 in the ward table, {gaps[worst]:+.3%} against "
+            f"the chunk's {shared:+.3%}"
         )
 
 

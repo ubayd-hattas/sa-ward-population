@@ -74,7 +74,9 @@ def test_upload_creates_and_verifies_then_rerun_skips(
     [
         ({"public": True}, "readable by anyone"),
         ({"drop_feature": True}, "features, expected"),
-        ({"scale_area": 1.01}, "in Earth Engine and"),
+        ({"scale_area": 1.01}, "more than the 0.4%"),
+        ({"scale_first_ward": 1.01}, "in Earth Engine and"),
+        ({"scale_area": 1.0026, "scale_first_ward": 0.997}, "in Earth Engine and"),
     ],
 )
 def test_verification_catches_bad_assets(
@@ -83,3 +85,15 @@ def test_verification_catches_bad_assets(
     fake = FakeEe(**setting)  # type: ignore[arg-type]
     with pytest.raises(UploadError, match=message):
         upload_province(fake, wards, "WC", tmp_path / "log.csv", echo=quiet, sleep=nosleep)
+
+
+@pytest.mark.parametrize("offset", [1.0005, 1.0022, 1.0026])
+def test_sphere_offset_shared_by_every_ward_passes(
+    wards: pl.DataFrame, tmp_path: Path, offset: float
+) -> None:
+    """Earth Engine's spherical areas sit high by the same latitude effect for every ward.
+
+    Gauteng read 0.15% to 0.22% high on 5 December 2026; 22 S reads about 0.26% high.
+    """
+    fake = FakeEe(scale_area=offset)
+    upload_province(fake, wards, "WC", tmp_path / "log.csv", echo=quiet, sleep=nosleep)
