@@ -125,6 +125,8 @@ Monthly readings (task T0.9, Ubayd, on the first of each month):
 | Month | Log, batch (h) | Google's count, all use (h) | Read on |
 |---|---|---|---|
 | November 2026 | 70.23 on 16 Nov (after T2.1a) | 60.64 (218,294 of 540,000 EECU-seconds, 40.42%) | 16 Nov 2026 |
+| November 2026 | 70.23 (full month, last task 16 Nov) | 58.85 (about 211,869.8 EECU-seconds, full month, Metrics Explorer) | 5 Dec 2026 |
+| December 2026 | 0.00 (no tasks by 5 Dec) | 0.0003 (1 of 540,000 EECU-seconds, quota row) | 5 Dec 2026 |
 
 The November reading came from Cloud Console, IAM & Admin, Quotas, row "Noncommercial
 EECU-seconds per month", read by Ubayd on 16 November 2026. That row gives one total, not
@@ -137,6 +139,17 @@ higher figure, so it is the conservative one: the 110-hour guard stays on our ow
 counter may lag behind finished tasks, or it may not charge the 13.6 hours of the failed
 first run on 15 November in the same way. Next month's reading on 1 December shows whether
 the gap persists.
+
+The two rows read on 5 December 2026 were taken by Ubayd in project `sa-ward-population`.
+November's full month from Metrics Explorer (a PromQL increase over the month, so
+approximate) is 58.85 h, slightly below the 60.64 h the quota row showed on 16 November.
+A monthly total cannot fall, so the likely reason is the approximation in the Metrics
+Explorer figure. Not checked.
+Google's November figure is 11.38 h below our log, not above it, so the T0.9 stop rule (more
+than 5 h above the log) does not apply. December use was 1 of 540,000 EECU-seconds. Other
+facts read the same day: the daily EECU limit is unlimited, the read limit is 6,000 requests
+per minute, the project is on the Community noncommercial tier with eligibility to 15 May
+2028, and no export tasks ran in the 10 days before.
 
 This is the first reading decision C8 asked for. With O1 answered (no national extraction
 in November), C8 is met, and the national 2022 extract starts on 1 December (T2.1b).
