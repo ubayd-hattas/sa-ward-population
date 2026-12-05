@@ -451,9 +451,7 @@ def run_ablation(track: bool = True) -> AblationRun:
     started = time.perf_counter()
     fits = ablation_out_of_fold(table, settings, rows, recording_fitter_for)
     seconds = time.perf_counter() - started
-    for row in rows:
-        if used[row.name] != {row.features}:
-            raise AblationError(f"{row.name} was trained on other features than its own")
+    # Each booster's own feature names were checked as it was fitted (`gbm_fitter_for`).
     predictions: pl.DataFrame = schemas.ABLATION_PREDICTIONS.validate(
         fits.predictions.with_columns(
             pl.lit(2020, dtype=pl.Int16).alias("boundary_year"),
@@ -569,7 +567,8 @@ def ablation_markdown(run: AblationRun) -> str:
         [
             f"Out-of-fold on the district-grouped folds, {run.meta['wards']} wards. Each row "
             "reruns the whole nested search on the features it keeps (decision M26). A positive "
-            "change means the error is higher without that group.",
+            "change means the error is higher without that group, or for the intensive-only "
+            "row, higher without ward area and the ward totals.",
             "",
             _table(everyone),
             "",

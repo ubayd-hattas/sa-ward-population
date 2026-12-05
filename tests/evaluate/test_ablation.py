@@ -149,6 +149,14 @@ def test_gbm_refuses_a_feature_list_outside_the_allow_list(features: tuple[str, 
         gbm.check_features(features)
 
 
+def test_gbm_refuses_a_feature_list_outside_the_allow_list_when_predicting(
+    wards: pl.DataFrame,
+) -> None:
+    booster = gbm.fit_fold(wards.select("ward_id", TARGET, *MODEL_FEATURES), rounds=2)
+    with pytest.raises(gbm.ModelError, match="allow-list"):
+        gbm.predict_fold(booster, wards.select(*MODEL_FEATURES), (*MODEL_FEATURES, "population"))
+
+
 # Every row's columns -----------------------------------------------------------------------
 
 

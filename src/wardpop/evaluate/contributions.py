@@ -39,6 +39,7 @@ import polars as pl
 
 from wardpop import config, schemas
 from wardpop.ee.feature_groups import MODEL_FEATURES
+from wardpop.evaluate import ablation
 from wardpop.evaluate.ablation import FEATURE_GROUPS, check_groups
 from wardpop.models import baselines, gbm, tuning
 from wardpop.models.baselines import TARGET
@@ -275,6 +276,12 @@ def run_contributions() -> ContributionsRun:
     from wardpop.evaluate import errors
 
     check_groups()
+    procedure_sha = ablation.procedure_sha256(config.NATIONAL_SEARCH_SHA256)
+    if procedure_sha != ablation.PROCEDURE_SHA256:
+        raise ContributionsError(
+            f"the feature groups are not the ones fixed in decision M26 (hash "
+            f"{procedure_sha[:12]}, fixed {ablation.PROCEDURE_SHA256[:12]})"
+        )
     hashes = gbm.data_hashes()
     stored = errors.load_predictions(SCHEME, hashes)
     path = search_path()

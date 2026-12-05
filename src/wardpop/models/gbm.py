@@ -87,6 +87,7 @@ def predict_fold(
     booster: lgb.Booster, rows: pl.DataFrame, features: Sequence[str] = MODEL_FEATURES
 ) -> list[float]:
     """People per held-out ward. Rows must not carry the population."""
+    check_features(features)
     if TARGET in rows.columns:
         raise ModelError("held-out rows must not carry the population column")
     if booster.feature_name() != list(features):

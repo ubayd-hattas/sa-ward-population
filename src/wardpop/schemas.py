@@ -613,6 +613,7 @@ WARD_CONTRIBUTIONS = pa.DataFrameSchema(
     ],
     strict=True,
     ordered=True,
+    unique=["ward_id"],
     name="ward_contributions",
 )
 

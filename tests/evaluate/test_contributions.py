@@ -218,6 +218,17 @@ def test_run_contributions_refuses_a_setting_outside_the_fixed_search(
         contributions.run_contributions()
 
 
+def test_run_contributions_refuses_changed_feature_groups(
+    national_files: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wardpop.evaluate import ablation
+
+    groups = {**FEATURE_GROUPS, "terrain": FEATURE_GROUPS["terrain"][::-1]}
+    monkeypatch.setattr(ablation, "FEATURE_GROUPS", groups)
+    with pytest.raises(ContributionsError, match="M26"):
+        contributions.run_contributions()
+
+
 def test_evaluate_contributions_writes_the_results_section(national_files: Path) -> None:
     result = CliRunner().invoke(app, ["evaluate", "--step", "contributions"])
     assert result.exit_code == 0, result.output
