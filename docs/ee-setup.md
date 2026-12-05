@@ -143,7 +143,8 @@ the gap persists.
 The two rows read on 5 December 2026 were taken by Ubayd in project `sa-ward-population`.
 November's full month from Metrics Explorer (a PromQL increase over the month, so
 approximate) is 58.85 h, slightly below the 60.64 h the quota row showed on 16 November.
-A monthly total cannot fall, so the gap is the approximation in the Metrics Explorer figure.
+A monthly total cannot fall, so the likely reason is the approximation in the Metrics
+Explorer figure. Not checked.
 Google's November figure is 11.38 h below our log, not above it, so the T0.9 stop rule (more
 than 5 h above the log) does not apply. December use was 1 of 540,000 EECU-seconds. Other
 facts read the same day: the daily EECU limit is unlimited, the read limit is 6,000 requests
