@@ -918,6 +918,7 @@ def _evaluate_t33(step: str, scheme: str, write_results: bool) -> None:
     from wardpop.evaluate import ablation, contributions
     from wardpop.evaluate.errors import ErrorsError
     from wardpop.models.baselines import BaselineError, replace_section
+    from wardpop.models.gbm import ModelError
     from wardpop.models.tuning import TuningError
     from wardpop.validation.folds import FoldsError
 
@@ -937,6 +938,8 @@ def _evaluate_t33(step: str, scheme: str, write_results: bool) -> None:
         contributions.ContributionsError,
         ErrorsError,
         TuningError,
+        ModelError,
+        BaselineError,
         FoldsError,
         FileNotFoundError,
     ) as err:

@@ -252,11 +252,14 @@ def predict_columns(features: Sequence[str]) -> tuple[str, ...]:
 FitterFor = Callable[[tuple[str, ...]], tuning.Fitter]
 
 
-def gbm_fitter_for(features: tuple[str, ...]) -> tuning.Fitter:
+def gbm_fitter_for(
+    features: tuple[str, ...], on_fit: Callable[[lgb.Booster], None] | None = None
+) -> tuning.Fitter:
     """A fitter for `tuning.nested_out_of_fold` that trains and predicts on `features` only.
 
     The nested loop hands over every allowed column. This cuts them down before LightGBM
-    sees anything, so a removed column never reaches a fit or a prediction.
+    sees anything, so a removed column never reaches a fit or a prediction. Each booster's
+    own feature names are checked against `features` and handed to `on_fit`.
     """
     gbm.check_features(features)
 
@@ -264,6 +267,10 @@ def gbm_fitter_for(features: tuple[str, ...]) -> tuning.Fitter:
         booster = gbm.fit_fold(
             train.select(fit_columns(features)), setting.params(), setting.rounds, features
         )
+        if tuple(booster.feature_name()) != features:
+            raise AblationError("a booster was trained on other features than its row's")
+        if on_fit is not None:
+            on_fit(booster)
 
         def predict(rows: pl.DataFrame) -> list[float]:
             return gbm.predict_fold(booster, rows.select(predict_columns(features)), features)
@@ -433,16 +440,13 @@ def run_ablation(track: bool = True) -> AblationRun:
 
     def recording_fitter_for(features: tuple[str, ...]) -> tuning.Fitter:
         name = next(row.name for row in rows if row.features == features)
-        inner = gbm_fitter_for(features)
 
-        def fit(train: pl.DataFrame, setting: tuning.Setting) -> tuning.Predictor:
+        def record(booster: lgb.Booster) -> None:
             nonlocal fits_made
             fits_made += 1
-            predict = inner(train, setting)
-            used[name].add(features)
-            return predict
+            used[name].add(tuple(booster.feature_name()))
 
-        return fit
+        return gbm_fitter_for(features, on_fit=record)
 
     started = time.perf_counter()
     fits = ablation_out_of_fold(table, settings, rows, recording_fitter_for)
@@ -474,7 +478,12 @@ def run_ablation(track: bool = True) -> AblationRun:
         "search_sha256": search_sha,
         "procedure": procedure_document(search_sha),
         "rows": [
-            {"ablation": r.name, "removed": list(r.removed), "features": list(r.features)}
+            {
+                "ablation": r.name,
+                "removed": list(r.removed),
+                "features": list(r.features),
+                "features_used": list(next(iter(used[r.name]))),
+            }
             for r in rows
         ],
         **hashes,

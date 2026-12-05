@@ -347,6 +347,31 @@ def test_run_ablation_writes_results_predictions_search_and_meta(
     assert "Without night lights" in text and "Intensive features only" in text
 
 
+def test_run_ablation_records_the_boosters_own_feature_names(
+    national_files: Path, two_rows: None
+) -> None:
+    run = ablation.run_ablation(track=False)
+    for row in run.meta["rows"]:  # type: ignore[attr-defined]
+        assert row["features_used"] == row["features"]
+
+
+def test_a_fit_on_the_full_list_stops_the_run(
+    national_files: Path, two_rows: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Planted fault: the frame keeps every column and the fit ignores the row's list.
+    real_fit = gbm.fit_fold
+    monkeypatch.setattr(
+        ablation, "fit_columns", lambda features: ("ward_id", TARGET, *MODEL_FEATURES)
+    )
+    monkeypatch.setattr(
+        gbm,
+        "fit_fold",
+        lambda train, params, rounds, features=MODEL_FEATURES: real_fit(train, params, rounds),
+    )
+    with pytest.raises(AblationError, match="other features"):
+        ablation.run_ablation(track=False)
+
+
 def test_run_ablation_logs_to_mlflow(national_files: Path, two_rows: None) -> None:
     run = ablation.run_ablation(track=True)
     assert run.meta["mlflow_run_id"]

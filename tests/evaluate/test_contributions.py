@@ -85,6 +85,25 @@ def test_every_ward_is_explained_by_the_model_that_held_it_out(
     assert explained.contributions.height == wards.height * len(MODEL_FEATURES)
 
 
+def test_a_held_out_folds_population_never_reaches_its_contributions(
+    wards: pl.DataFrame, chosen: dict[int, tuning.Setting], explained: contributions.Explained
+) -> None:
+    # Observed, not self-reported: fold 2's population times 100. Fold 2's model never
+    # trained on it, so its contributions and base value must not move by one bit. Every
+    # other fold's model trained on it, so theirs must move.
+    changed = wards.with_columns(
+        pl.when(pl.col(SCHEME) == 2).then(pl.col(TARGET) * 100).otherwise(pl.col(TARGET))
+    )
+    again = contributions.explain_out_of_fold(changed, chosen)
+    for fold in range(5):
+        before = explained.contributions.filter(pl.col("fold") == fold)["contribution"]
+        after = again.contributions.filter(pl.col("fold") == fold)["contribution"]
+        base_before = explained.wards.filter(pl.col("fold") == fold)["base_value"]
+        base_after = again.wards.filter(pl.col("fold") == fold)["base_value"]
+        same = before.to_list() == after.to_list() and base_before.to_list() == base_after.to_list()
+        assert same == (fold == 2), fold
+
+
 def test_a_leaky_split_is_refused(
     wards: pl.DataFrame, chosen: dict[int, tuning.Setting], monkeypatch: pytest.MonkeyPatch
 ) -> None:
