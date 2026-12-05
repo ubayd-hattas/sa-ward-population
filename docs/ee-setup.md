@@ -159,7 +159,9 @@ in November), C8 is met, and the national 2022 extract starts on 1 December (T2.
 - Three live wards (two in Cape Town, one west of 18 degrees east) gave the same results in
   UTM 34S and 33S to within 0.01%, and valid-pixel area equal to ward area.
 - Earth Engine's area for those wards was 3e-4 to 5e-4 above the stored `area_km2`. Upload
-  verification allows 0.2%.
+  verification allows 0.2% per ward around the chunk's median gap, and the median must lie
+  between -0.05% and +0.4% (each ward's own gap, in a chunk of fewer than three wards). Earth Engine measures area on a sphere, so wards read high by about 0.02% at 34.5 S
+  and 0.26% at 22 S (Gauteng: 0.15% to 0.22%, 5 Dec 2026).
 
 Asset paths in logs, reports and the metadata JSON are relative to the asset root, so the
 project ID does not appear in them.
