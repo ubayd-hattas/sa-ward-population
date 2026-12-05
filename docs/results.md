@@ -261,7 +261,8 @@ wards. Each row reruns the whole nested search on the features it keeps.
 Not run yet. Filled by `uv run wardpop evaluate --step contributions` (task T3.3): tree SHAP
 values of the national model, each ward explained by the fold model that did not train on its
 district. Mean absolute contribution per group, pooled and per fold, and the ten largest
-features.
+features. The two figures are drawn from the written figure data in a later step; T3.3 is not
+done without them.
 
 <!-- contributions:district_5fold:start -->
 <!-- contributions:district_5fold:end -->
