@@ -31,6 +31,7 @@ Asset facts, all from the Earth Engine catalog pages read on 25 November 2026:
   CRS read is recorded in the meta file and must be the same in every row.
 """
 
+import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -435,6 +436,8 @@ def extract_product(
         "purpose": "comparison only (baseline B3); never a model feature (decision M5)",
         "product": asdict(product),
         **facts,
+        # Baseline B3 refuses a CSV that is not the one this meta describes.
+        "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
         "batches": [
             {
                 "district": b.district,

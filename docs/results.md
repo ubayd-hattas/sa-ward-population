@@ -202,6 +202,24 @@ about 81 of them.
 Not run yet. The sections below are filled by `uv run wardpop train --model national --scheme
 <scheme>` (task T3.2, decision M24).
 
+The national baseline tables (B0 to B3) are filled by `uv run wardpop train --model b3 --scheme
+<scheme>`, after `--model baselines` for the same scheme (task T2.3n).
+
+### National baselines, district-grouped 5-fold
+
+<!-- national_baselines:district_5fold:start -->
+<!-- national_baselines:district_5fold:end -->
+
+### National baselines, leave one province out
+
+<!-- national_baselines:province_lopo:start -->
+<!-- national_baselines:province_lopo:end -->
+
+### National baselines, random 5-fold (reference only)
+
+<!-- national_baselines:random_5fold:start -->
+<!-- national_baselines:random_5fold:end -->
+
 ### National model beside the baselines, district-grouped 5-fold
 
 <!-- national:district_5fold:start -->

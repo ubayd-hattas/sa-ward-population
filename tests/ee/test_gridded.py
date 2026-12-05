@@ -30,6 +30,7 @@ from wardpop.ee.gridded import (
     extract_product,
 )
 from wardpop.ee.upload import chunk_province
+from wardpop.models import b3
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "wardpop"
 WC = ["10101001", "10101002", "19100001", "19100002"]
@@ -151,6 +152,21 @@ def test_worldpop_writes_one_checked_csv(wards: pl.DataFrame, tmp_path: Path) ->
     assert [b["district"] for b in meta["batches"]] == ["CPT", "DC1"]
     # Every batch is in the Western Cape only: the Eastern Cape ward is left alone.
     assert {w for b in fake.gridded_batches for w in b.ward_ids} == set(WC)
+
+
+def test_baseline_b3_accepts_what_this_stage_writes(
+    wards: pl.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path)
+    out = tmp_path / "ee" / "comparison"
+    people = {w: p + 1.0 for w, p in PEOPLE.items()}
+    run(GriddedFake(wards, people=people), wards, out)
+    read = b3.read_product(WORLDPOP, wards.filter(pl.col("province") == "WC"), out)
+    assert dict(read.sums.iter_rows()) == people
+    assert sorted(read.inputs) == [
+        "ee/comparison/worldpop_2022_WC.csv",
+        "ee/comparison/worldpop_2022_WC.meta.json",
+    ]
 
 
 def test_ghspop_records_whatever_single_crs_it_was_read_in(
@@ -441,9 +457,9 @@ def imports_of(path: Path) -> set[str]:
 
 # Baseline B3 (task A4) reads the comparison CSVs as a prediction to score, never as a feature,
 # and needs `COMPARISON_DIR`, `output_paths` and the product versions to refuse stale inputs.
-# It is the only exemption. The models that train (`gbm`, `conformal`, ...) take their columns
-# from `MODEL_FEATURES` only, which the registry test above keeps free of these columns.
-MAY_IMPORT_COMPARISONS = frozenset({"models/baselines.py"})
+# It is the only exemption, and it has a module of its own: `gbm.py` and `conformal.py` import
+# `baselines.py`, so an exemption there would put the comparisons within reach of training.
+MAY_IMPORT_COMPARISONS = frozenset({"models/b3.py"})
 
 
 @pytest.mark.parametrize("package", ["features", "models", "export", "evaluate"])
@@ -460,12 +476,108 @@ def test_no_model_side_code_imports_the_comparison_module(package: str) -> None:
 
 
 def test_the_exemption_is_only_the_b3_baseline() -> None:
-    assert sorted(MAY_IMPORT_COMPARISONS) == ["models/baselines.py"]
-    for name in ("gbm.py", "conformal.py", "tuning.py"):
-        path = SRC / "models" / name
-        if path.is_file():
-            assert "wardpop.ee.gridded" not in imports_of(path), name
+    assert sorted(MAY_IMPORT_COMPARISONS) == ["models/b3.py"]
+    assert "wardpop.ee.gridded" in imports_of(SRC / "models" / "b3.py")
     assert not (SRC / "features" / "build.py").read_text(encoding="utf-8").count("gridded")
+
+
+def module_files(src: Path) -> dict[str, Path]:
+    """Every module of the package in `src` (the `wardpop` folder), by dotted name."""
+    found = {}
+    for path in src.rglob("*.py"):
+        parts = list(path.relative_to(src.parent).with_suffix("").parts)
+        if parts[-1] == "__init__":
+            parts.pop()
+        found[".".join(parts)] = path
+    return found
+
+
+def reached_from(
+    start: str, modules: dict[str, Path], skip: frozenset[tuple[str, str]] = frozenset()
+) -> set[str]:
+    """Every package module `start` imports, directly or through others, at any depth.
+
+    Imports inside functions count too. Importing a module also runs its parent packages.
+    `skip` leaves out the named (importer, imported) steps.
+    """
+    seen: set[str] = set()
+    queue = [start]
+    while queue:
+        name = queue.pop()
+        if name in seen or name not in modules:
+            continue
+        seen.add(name)
+        for imported in imports_of(modules[name]):
+            parts = imported.split(".")
+            names = (".".join(parts[: i + 1]) for i in range(len(parts)))
+            queue.extend(n for n in names if (name, n) not in skip)
+    return seen
+
+
+COMPARISON_MODULES = {"wardpop.ee.gridded", "wardpop.models.b3"}
+# One path to `gridded` is older than B3: the feature registry leads to the Earth Engine
+# adapter, which imports `gridded` inside its two comparison export methods. That one step is
+# left out of the walk, and the test below holds the adapter to the Earth Engine side.
+ADAPTER_STEP = frozenset({("wardpop.ee.client", "wardpop.ee.gridded")})
+TRAINING_SIDE = ("models", "features", "validation", "export", "evaluate")
+
+
+def test_no_training_module_reaches_the_comparisons_even_indirectly() -> None:
+    modules = module_files(SRC)
+    checked = {
+        name
+        for name in modules
+        if name.count(".") >= 1
+        and name.split(".")[1] in TRAINING_SIDE
+        and name != "wardpop.models.b3"
+    }
+    assert {f"wardpop.models.{m}" for m in ("baselines", "gbm", "conformal", "tuning")} <= checked
+    for name in sorted(checked):
+        assert "wardpop.models.b3" not in reached_from(name, modules), name
+        reached = reached_from(name, modules, ADAPTER_STEP) & COMPARISON_MODULES
+        assert not reached, (name, sorted(reached))
+    # The walk does find them from the one module that may read them.
+    assert reached_from("wardpop.models.b3", modules) >= COMPARISON_MODULES
+    # The walk follows a second step: gbm reaches baselines' own imports.
+    assert "wardpop.validation.metrics" in reached_from("wardpop.models.gbm", modules)
+
+
+def test_the_adapter_uses_gridded_only_to_query_earth_engine() -> None:
+    tree = ast.parse((SRC / "ee" / "client.py").read_text(encoding="utf-8"))
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "gridded"
+    }
+    assert used == {"grid_info", "rows"}  # neither reads a local file
+    assert "COMPARISON_DIR" not in (SRC / "ee" / "client.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from wardpop.models import b3",
+        "def f() -> None:\n    from wardpop.models.b3 import run_b3",
+        "import wardpop.ee.gridded",
+    ],
+)
+def test_the_walk_sees_an_indirect_import(tmp_path: Path, line: str) -> None:
+    package = tmp_path / "wardpop"
+    for relative, text in {
+        "__init__.py": "",
+        "models/__init__.py": "",
+        "models/gbm.py": "from wardpop.models import helper\n",
+        "models/helper.py": f"{line}\n",
+        "models/b3.py": "from wardpop.ee import gridded\n",
+        "ee/__init__.py": "",
+        "ee/gridded.py": "",
+    }.items():
+        (package / relative).parent.mkdir(parents=True, exist_ok=True)
+        (package / relative).write_text(text, encoding="utf-8")
+    found = reached_from("wardpop.models.gbm", module_files(package), ADAPTER_STEP)
+    assert found & COMPARISON_MODULES
 
 
 def test_the_scanner_would_see_a_model_import(tmp_path: Path) -> None:
