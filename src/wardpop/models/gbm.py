@@ -16,7 +16,7 @@ import datetime
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import lightgbm as lgb
@@ -40,17 +40,36 @@ class ModelError(ValueError):
     """The model cannot be trained or applied to these rows."""
 
 
-def _matrix(rows: pl.DataFrame) -> np.ndarray:
-    """The allow-listed features in allow-list order. Empty values become NaN for LightGBM."""
-    return rows.select(MODEL_FEATURES).cast(pl.Float64).to_numpy()
+def _matrix(rows: pl.DataFrame, features: Sequence[str] = MODEL_FEATURES) -> np.ndarray:
+    """The given features in the given order. Empty values become NaN for LightGBM."""
+    return rows.select(features).cast(pl.Float64).to_numpy()
+
+
+def check_features(features: Sequence[str]) -> None:
+    """Refuse a feature list that is empty, repeats a name or goes beyond the allow-list (F7).
+
+    A shorter list is allowed: the T3.3 ablations train on the allow-list minus a group.
+    """
+    if not features:
+        raise ModelError("no features to train on")
+    if len(set(features)) != len(features):
+        raise ModelError("a feature is listed twice")
+    outside = [f for f in features if f not in MODEL_FEATURES]
+    if outside:
+        raise ModelError(f"not on the allow-list (F7): {', '.join(outside)}")
 
 
 def fit_fold(
     train: pl.DataFrame,
     params: Mapping[str, object] = config.PILOT_LGBM_PARAMS,
     rounds: int = config.PILOT_LGBM_ROUNDS,
+    features: Sequence[str] = MODEL_FEATURES,
 ) -> lgb.Booster:
-    """Train on training rows: allow-listed features plus population."""
+    """Train on training rows: the features plus population, and ward area for the target.
+
+    Ward area divides the population into a density whether or not it is also a feature.
+    """
+    check_features(features)
     if train.height == 0:
         raise ModelError("no training rows")
     rows = train.sort("ward_id")  # bagging depends on row order
@@ -58,17 +77,21 @@ def fit_fold(
     area = rows["ward_area_km2"].to_numpy()
     if (pop <= 0).any() or (area <= 0).any():
         raise ModelError("population and ward area must be above 0 for a log density")
-    data = lgb.Dataset(_matrix(rows), label=np.log(pop / area), feature_name=list(MODEL_FEATURES))
+    data = lgb.Dataset(
+        _matrix(rows, features), label=np.log(pop / area), feature_name=list(features)
+    )
     return lgb.train(dict(params), data, num_boost_round=rounds)
 
 
-def predict_fold(booster: lgb.Booster, rows: pl.DataFrame) -> list[float]:
+def predict_fold(
+    booster: lgb.Booster, rows: pl.DataFrame, features: Sequence[str] = MODEL_FEATURES
+) -> list[float]:
     """People per held-out ward. Rows must not carry the population."""
     if TARGET in rows.columns:
         raise ModelError("held-out rows must not carry the population column")
-    if booster.feature_name() != list(MODEL_FEATURES):
-        raise ModelError("the booster was trained on other features than the allow-list")
-    log_density = np.asarray(booster.predict(_matrix(rows)), dtype=float)
+    if booster.feature_name() != list(features):
+        raise ModelError("the booster was trained on other features than the ones given")
+    log_density = np.asarray(booster.predict(_matrix(rows, features)), dtype=float)
     area = rows["ward_area_km2"].to_numpy()
     return [math.exp(d) * a for d, a in zip(log_density.tolist(), area.tolist(), strict=True)]
 
