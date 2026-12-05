@@ -306,6 +306,83 @@ NATIONAL_SEARCH = pa.DataFrameSchema(
 )
 
 
+# Settlement types (task T3.5, decision M25), the same list as `evaluate.typology`. One row per
+# 2020 ward.
+SETTLEMENT_TYPE_NAMES: tuple[str, ...] = (
+    "dense_small_structure",
+    "suburban",
+    "high_rise_apartment",
+    "small_town",
+    "rural_village",
+    "farmland",
+    "sparse",
+)
+SETTLEMENT_TYPES = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "settlement_type": pa.Column(pl.String, pa.Check.isin(list(SETTLEMENT_TYPE_NAMES))),
+    },
+    strict=True,
+    ordered=True,
+    name="settlement_types",
+)
+
+# Per-ward log errors of the national model (task T3.5). Private: the data behind the residual
+# map and Moran's I. It stays in data/processed and is never published (O2, L2).
+WARD_RESIDUALS = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "fold": _fold(5),
+        "province_code": pa.Column(pl.String, pa.Check.str_matches(r"^[1-9]$")),
+        "settlement_type": pa.Column(pl.String, pa.Check.isin(list(SETTLEMENT_TYPE_NAMES))),
+        "log_error": pa.Column(pl.Float64, [pa.Check.gt(float("-inf")), pa.Check.lt(float("inf"))]),
+    },
+    strict=True,
+    ordered=True,
+    name="ward_residuals",
+)
+
+# Ward metrics of the national model per group (task T3.5). `grouping` is the settlement type,
+# the province, or the settlement type as published (types under the minimum pooled, M25).
+ERROR_GROUPS = pa.DataFrameSchema(
+    {
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "grouping": pa.Column(
+            pl.String, pa.Check.isin(["settlement_type", "province", "settlement_type_public"])
+        ),
+        "group": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "median_abs_pct_error": pa.Column(pl.Float64, pa.Check.ge(0)),
+        "rmse_log_density": pa.Column(pl.Float64, pa.Check.ge(0)),
+        "mean_signed_log_error": pa.Column(
+            pl.Float64, [pa.Check.gt(float("-inf")), pa.Check.lt(float("inf"))]
+        ),
+        "within_10pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "within_25pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "within_50pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "municipalities": pa.Column(pl.Int64, pa.Check.ge(1), nullable=True),
+        "median_abs_municipal_error": pa.Column(pl.Float64, pa.Check.ge(0), nullable=True),
+    },
+    checks=[
+        _row_check(
+            ((pl.col("grouping") == "province") == pl.col("municipalities").is_not_null())
+            & (
+                pl.col("municipalities").is_not_null()
+                == pl.col("median_abs_municipal_error").is_not_null()
+            ),
+            "municipal columns are filled for provinces only",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["grouping", "group"],
+    name="error_groups",
+)
+
+
 # The calibration scores behind the pilot widths (task T4.0). One row per ward and covered
 # fold: the ward's own fold, the fold whose width it helps set, the inner model's prediction
 # and the score |ln(actual) - ln(predicted)|. A ward never calibrates its own fold.
