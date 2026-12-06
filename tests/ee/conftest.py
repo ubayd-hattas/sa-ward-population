@@ -51,6 +51,7 @@ class FakeEe:
     public: bool = False
     drop_feature: bool = False
     scale_area: float = 1.0
+    scale_first_ward: float = 1.0
     fail_tasks: bool = False
     assets: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     folders: set[str] = field(default_factory=set)
@@ -111,6 +112,7 @@ class FakeEe:
         features = self.assets[relative][1:] if self.drop_feature else self.assets[relative]
         geoms = np.array([shapely.geometry.shape(f["geometry"]) for f in features], dtype=object)
         areas = geodesic_area_km2(geoms) * self.scale_area
+        areas[0] *= self.scale_first_ward
         return WardAssetSummary(
             count=len(features),
             area_km2={
