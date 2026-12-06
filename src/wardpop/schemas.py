@@ -462,3 +462,208 @@ MUNICIPAL_SUMMARY = pa.DataFrameSchema(
     unique=["district_code"],
     name="municipal_summary",
 )
+
+
+# Ablations of the national model (task T3.3, decision M26) ---------------------------------
+
+ABLATION_NAME_PATTERN = r"^(full|intensive_only|without_[a-z_]+)$"
+_FINITE = [pa.Check.gt(float("-inf")), pa.Check.lt(float("inf"))]
+
+
+def _ablation_name(allow_full: bool) -> pa.Column:
+    pattern = ABLATION_NAME_PATTERN if allow_full else r"^(intensive_only|without_[a-z_]+)$"
+    return pa.Column(pl.String, pa.Check.str_matches(pattern))
+
+
+# Out-of-fold predictions of each ablation row. One row per ablation and ward. The full model's
+# predictions are the stored T3.2 file and are not repeated here.
+ABLATION_PREDICTIONS = pa.DataFrameSchema(
+    {
+        "ablation": _ablation_name(allow_full=False),
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "fold": _fold(5),
+        "candidate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "predicted": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            pl.col("candidate").n_unique().over("ablation", "fold") == 1,
+            "one setting per ablation and outer fold",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ablation", "ward_id"],
+    name="ablation_predictions",
+)
+
+# The nested search of each ablation row: inner score per outer fold and setting.
+ABLATION_SEARCH = pa.DataFrameSchema(
+    {
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "ablation": _ablation_name(allow_full=False),
+        "outer_fold": _fold(5),
+        "candidate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "score": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "selected": pa.Column(pl.Boolean),
+    },
+    checks=[
+        _row_check(
+            pl.col("selected").cast(pl.Int64).sum().over("ablation", "outer_fold") == 1,
+            "exactly one setting wins each ablation's outer fold",
+        ),
+        _row_check(
+            ~pl.col("selected")
+            | (pl.col("score") == pl.col("score").min().over("ablation", "outer_fold")),
+            "the winner has its fold's lowest inner score",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ablation", "outer_fold", "candidate"],
+    name="ablation_search",
+)
+
+# Metrics per ablation row and the change against the full model on the same wards. `scope` is
+# all wards or the wards outside the Western Cape (M15). `removed_groups` is empty for the full
+# model and for the intensive-only row, which removes features across groups (F8).
+ABLATION_RESULTS = pa.DataFrameSchema(
+    {
+        "scope": pa.Column(pl.String, pa.Check.isin(["all", "outside_western_cape"])),
+        "ablation": _ablation_name(allow_full=True),
+        "removed_groups": pa.Column(pl.String),
+        "features": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "median_abs_pct_error": pa.Column(pl.Float64, pa.Check.ge(0)),
+        "mean_abs_log_error": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "rmse_log_density": pa.Column(pl.Float64, pa.Check.ge(0)),
+        "mean_signed_log_error": pa.Column(pl.Float64, _FINITE),
+        "within_10pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "within_25pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "within_50pct": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "municipalities": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "median_abs_municipal_error": pa.Column(pl.Float64, pa.Check.ge(0)),
+        "change_median_abs_pct_error": pa.Column(pl.Float64, _FINITE),
+        "change_mean_abs_log_error": pa.Column(pl.Float64, _FINITE),
+        "change_rmse_log_density": pa.Column(pl.Float64, _FINITE),
+        "change_median_abs_municipal_error": pa.Column(pl.Float64, _FINITE),
+    },
+    checks=[
+        _row_check(
+            (pl.col("ablation") == "full").cast(pl.Int64).sum().over("scope") == 1,
+            "each scope has one full-model row",
+        ),
+        _row_check(
+            pl.col("wards").n_unique().over("scope") == 1,
+            "every row of a scope is scored on the same wards",
+        ),
+        _row_check(
+            (pl.col("ablation") != "full")
+            | (
+                (pl.col("change_median_abs_pct_error") == 0)
+                & (pl.col("change_mean_abs_log_error") == 0)
+                & (pl.col("change_rmse_log_density") == 0)
+                & (pl.col("change_median_abs_municipal_error") == 0)
+            ),
+            "the full model's change against itself is 0",
+        ),
+        _row_check(
+            (pl.col("ablation") == "full") | (pl.col("features") < pl.col("features").max()),
+            "every ablation row has fewer features than the full model",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["scope", "ablation"],
+    name="ablation_results",
+)
+
+
+# Feature contributions (SHAP) of the national model (task T3.3) ----------------------------
+# Every value is in log density, the model's raw output. Private: per-ward rows stay in
+# data/processed and are never published (O2, P8). Only the summary reaches results.md.
+
+FEATURE_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
+
+# One row per explained ward: the base value of its fold's model, the sum of its feature
+# contributions, and the model's raw output. base + sum = raw.
+WARD_CONTRIBUTIONS = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "fold": _fold(5),
+        "base_value": pa.Column(pl.Float64, _FINITE),
+        "contribution_sum": pa.Column(pl.Float64, _FINITE),
+        "raw_prediction": pa.Column(pl.Float64, _FINITE),
+        "predicted": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            (pl.col("base_value") + pl.col("contribution_sum") - pl.col("raw_prediction")).abs()
+            <= 1e-9,
+            "base value plus contributions equals the raw prediction",
+        ),
+        _row_check(
+            pl.col("base_value").n_unique().over("fold") == 1,
+            "one base value per fold model",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id"],
+    name="ward_contributions",
+)
+
+# One row per explained ward and feature: the feature's value and its contribution.
+FEATURE_CONTRIBUTIONS = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "fold": _fold(5),
+        "feature": pa.Column(pl.String, pa.Check.str_matches(FEATURE_NAME_PATTERN)),
+        "group": pa.Column(pl.String, pa.Check.str_matches(FEATURE_NAME_PATTERN)),
+        "value": pa.Column(pl.Float64, nullable=True),
+        "contribution": pa.Column(pl.Float64, _FINITE),
+    },
+    checks=[
+        _row_check(
+            pl.col("fold").n_unique().over("ward_id") == 1,
+            "all of a ward's contributions come from one fold model",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id", "feature"],
+    name="feature_contributions",
+)
+
+# The data for the two figures. `level` is `feature` (mean absolute contribution per feature),
+# `group` (mean absolute value of a ward's summed group contribution) or `group_by_fold` (the
+# same per outer fold, to show whether the five fold models agree).
+CONTRIBUTION_SUMMARY = pa.DataFrameSchema(
+    {
+        "level": pa.Column(pl.String, pa.Check.isin(["feature", "group", "group_by_fold"])),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 4), nullable=True),
+        "group": pa.Column(pl.String, pa.Check.str_matches(FEATURE_NAME_PATTERN)),
+        "feature": pa.Column(pl.String, pa.Check.str_matches(FEATURE_NAME_PATTERN), nullable=True),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "mean_abs_contribution": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            (pl.col("level") == "feature") == pl.col("feature").is_not_null(),
+            "only feature rows name a feature",
+        ),
+        _row_check(
+            (pl.col("level") == "group_by_fold") == pl.col("fold").is_not_null(),
+            "only per-fold rows name a fold",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    name="contribution_summary",
+)

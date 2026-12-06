@@ -859,25 +859,32 @@ def evaluate(
         str,
         typer.Option(
             help="`types` (settlement types from building features only), `errors` (metrics "
-            "per type and province, Moran's I) or `all` (both, types first)."
+            "per type and province, Moran's I), `all` (both, types first), `ablation` (retrain "
+            "without each feature group, T3.3) or `contributions` (SHAP values of the stored "
+            "national model, T3.3). `ablation` and `contributions` are never part of `all`."
         ),
     ] = "all",
     scheme: Annotated[str, typer.Option(help="Fold column of the national predictions.")] = (
         "district_5fold"
     ),
     write_results: Annotated[
-        bool, typer.Option(help="Replace the error analysis section in docs/results.md.")
+        bool, typer.Option(help="Replace the step's section in docs/results.md.")
     ] = True,
 ) -> None:
-    """Task T3.5, decision M25. Reads stored files only; trains nothing."""
+    """Tasks T3.5 (M25) and T3.3 (M26). `types`, `errors` and `contributions` read stored
+    files; `ablation` retrains the national model once per feature group."""
     from wardpop.evaluate.errors import ErrorsError, errors_markdown, results_key, run_errors
     from wardpop.evaluate.typology import TYPE_LABELS, TypologyError, run_typology
     from wardpop.models.baselines import BaselineError, replace_section
     from wardpop.validation.folds import FoldsError
 
-    if step not in ("types", "errors", "all"):
-        typer.echo(f"evaluate: unknown step {step!r}. Use `types`, `errors` or `all`.", err=True)
+    steps = ("types", "errors", "all", "ablation", "contributions")
+    if step not in steps:
+        typer.echo(f"evaluate: unknown step {step!r}. Use {', '.join(steps)}.", err=True)
         raise typer.Exit(code=2)
+    if step in ("ablation", "contributions"):
+        _evaluate_t33(step, scheme, write_results)
+        return
     try:
         if step in ("types", "all"):
             _, meta, path = run_typology()
@@ -899,6 +906,51 @@ def evaluate(
         doc = config.REPO_ROOT / "docs" / "results.md"
         try:
             text = replace_section(doc.read_text(encoding="utf-8"), results_key(scheme), body)
+        except (BaselineError, FileNotFoundError) as err:
+            typer.echo(_ascii(f"results not written: {err}"), err=True)
+            raise typer.Exit(code=1) from None
+        doc.write_text(text, encoding="utf-8")
+        typer.echo("Updated docs/results.md")
+
+
+def _evaluate_t33(step: str, scheme: str, write_results: bool) -> None:
+    """`evaluate --step ablation` or `--step contributions` (task T3.3, decision M26)."""
+    from wardpop.evaluate import ablation, contributions
+    from wardpop.evaluate.errors import ErrorsError
+    from wardpop.models.baselines import BaselineError, replace_section
+    from wardpop.models.gbm import ModelError
+    from wardpop.models.tuning import TuningError
+    from wardpop.validation.folds import FoldsError
+
+    if scheme != "district_5fold":
+        typer.echo(f"evaluate: {step} runs on district_5fold only, not {scheme!r}.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        if step == "ablation":
+            run = ablation.run_ablation()
+            path, key, body = run.path, ablation.results_key(), ablation.ablation_markdown(run)
+        else:
+            explained = contributions.run_contributions()
+            path, key = explained.path, contributions.results_key()
+            body = contributions.contributions_markdown(explained)
+    except (
+        ablation.AblationError,
+        contributions.ContributionsError,
+        ErrorsError,
+        TuningError,
+        ModelError,
+        BaselineError,
+        FoldsError,
+        FileNotFoundError,
+    ) as err:
+        typer.echo(_ascii(f"evaluate stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(f"Wrote {path.relative_to(config.REPO_ROOT).as_posix()}")
+    typer.echo(_ascii(body))
+    if write_results:
+        doc = config.REPO_ROOT / "docs" / "results.md"
+        try:
+            text = replace_section(doc.read_text(encoding="utf-8"), key, body)
         except (BaselineError, FileNotFoundError) as err:
             typer.echo(_ascii(f"results not written: {err}"), err=True)
             raise typer.Exit(code=1) from None
