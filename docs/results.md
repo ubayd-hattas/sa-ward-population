@@ -334,21 +334,103 @@ the national intervals (T4.1).
 
 ### Ablations, district-grouped 5-fold
 
-Not run yet. Filled by `uv run wardpop evaluate --step ablation` (task T3.3, decision M26):
+Run on 8 December 2026 by `uv run wardpop evaluate --step ablation` (task T3.3, decision M26):
 the error of the national model retrained without each feature group, and with intensive
 features only (no ward area, no ward totals, decision F8), against the full model on the same
 wards. Each row reruns the whole nested search on the features it keeps.
 
 <!-- ablation:district_5fold:start -->
+Out-of-fold on the district-grouped folds, 4468 wards. Each row reruns the whole nested search on the features it keeps (decision M26). A positive change means the error is higher without that group, or for the intensive-only row, higher without ward area and the ward totals.
+
+| Model | Features | Median abs. % error | Change (points) | Mean abs. log error | Change | Median abs. municipal % error | Change (points) |
+|---|---|---|---|---|---|---|---|
+| Full model (T3.2) | 44 | 18.0% | +0.0 | 0.243 | +0.000 | 11.5% | +0.0 |
+| Without buildings, level (2022) | 33 | 18.9% | +0.9 | 0.254 | +0.012 | 12.2% | +0.7 |
+| Without buildings, size distribution (v3 polygons) | 37 | 18.5% | +0.4 | 0.252 | +0.009 | 11.3% | -0.2 |
+| Without buildings, growth 2016 to 2022 | 38 | 18.1% | +0.1 | 0.243 | +0.000 | 11.2% | -0.4 |
+| Without night lights | 42 | 17.6% | -0.4 | 0.241 | -0.001 | 11.5% | -0.1 |
+| Without land cover | 36 | 18.0% | +0.0 | 0.243 | +0.000 | 11.9% | +0.4 |
+| Without built-up (ghsl) | 39 | 17.9% | -0.1 | 0.243 | +0.000 | 12.0% | +0.5 |
+| Without terrain | 42 | 18.1% | +0.1 | 0.245 | +0.003 | 11.3% | -0.3 |
+| Without shape and context | 41 | 17.7% | -0.3 | 0.241 | -0.002 | 11.7% | +0.2 |
+| Intensive features only (no ward area, no ward totals) | 28 | 18.6% | +0.6 | 0.254 | +0.012 | 12.1% | +0.6 |
+
+Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
+
+| Model | Features | Median abs. % error | Change (points) | Mean abs. log error | Change | Median abs. municipal % error | Change (points) |
+|---|---|---|---|---|---|---|---|
+| Full model (T3.2) | 44 | 17.5% | +0.0 | 0.239 | +0.000 | 11.5% | +0.0 |
+| Without buildings, level (2022) | 33 | 18.7% | +1.2 | 0.253 | +0.014 | 12.3% | +0.8 |
+| Without buildings, size distribution (v3 polygons) | 37 | 18.0% | +0.5 | 0.247 | +0.009 | 11.4% | -0.2 |
+| Without buildings, growth 2016 to 2022 | 38 | 17.6% | +0.1 | 0.239 | -0.000 | 11.0% | -0.5 |
+| Without night lights | 42 | 17.1% | -0.4 | 0.237 | -0.002 | 11.4% | -0.1 |
+| Without land cover | 36 | 17.6% | +0.1 | 0.240 | +0.001 | 11.6% | +0.0 |
+| Without built-up (ghsl) | 39 | 17.5% | -0.1 | 0.239 | +0.000 | 11.5% | -0.1 |
+| Without terrain | 42 | 17.6% | +0.0 | 0.240 | +0.001 | 10.7% | -0.9 |
+| Without shape and context | 41 | 17.4% | -0.2 | 0.236 | -0.003 | 11.7% | +0.1 |
+| Intensive features only (no ward area, no ward totals) | 28 | 18.3% | +0.8 | 0.250 | +0.011 | 12.0% | +0.5 |
+
+Procedure SHA-256 `30ccf8300010936c`.
 <!-- ablation:district_5fold:end -->
 
 ### Feature contributions, district-grouped 5-fold
 
-Not run yet. Filled by `uv run wardpop evaluate --step contributions` (task T3.3): tree SHAP
+Run on 8 December 2026 by `uv run wardpop evaluate --step contributions` (task T3.3): tree SHAP
 values of the national model, each ward explained by the fold model that did not train on its
 district. Mean absolute contribution per group, pooled and per fold, and the ten largest
-features. The two figures are drawn from the written figure data in a later step; T3.3 is not
-done without them.
+features. The two figures below are drawn from the same stored figure data by
+`uv run wardpop evaluate --step figures`.
 
 <!-- contributions:district_5fold:start -->
+Tree SHAP values of the national model, out-of-fold on the district-grouped folds, 4468 wards: each ward is explained by the fold model that did not train on its district. Values are mean absolute contributions to the predicted log density; 0.1 is about a 10% change in a ward's estimate.
+
+| Group | All folds | Fold 0 | Fold 1 | Fold 2 | Fold 3 | Fold 4 |
+|---|---|---|---|---|---|---|
+| Buildings, level (2022) | 1.562 | 1.516 | 1.307 | 1.647 | 1.495 | 1.847 |
+| Shape and context | 0.323 | 0.202 | 0.365 | 0.403 | 0.372 | 0.268 |
+| Buildings, size distribution (V3 polygons) | 0.137 | 0.120 | 0.128 | 0.148 | 0.116 | 0.172 |
+| Land cover | 0.068 | 0.077 | 0.045 | 0.083 | 0.060 | 0.074 |
+| Night lights | 0.043 | 0.041 | 0.031 | 0.043 | 0.035 | 0.064 |
+| Built-up (GHSL) | 0.033 | 0.030 | 0.034 | 0.028 | 0.039 | 0.035 |
+| Terrain | 0.033 | 0.035 | 0.036 | 0.025 | 0.025 | 0.046 |
+| Buildings, growth 2016 to 2022 | 0.017 | 0.011 | 0.021 | 0.017 | 0.023 | 0.012 |
+
+| Feature | Group | Mean abs. contribution |
+|---|---|---|
+| `building_count_per_km2` | Buildings, level (2022) | 1.395 |
+| `ward_area_km2` | Shape and context | 0.288 |
+| `presence_area_m2_per_km2` | Buildings, level (2022) | 0.144 |
+| `lc_built_share` | Land cover | 0.064 |
+| `v3_share_150_400` | Buildings, size distribution (V3 polygons) | 0.057 |
+| `v3_share_ge400` | Buildings, size distribution (V3 polygons) | 0.050 |
+| `building_volume_m3_per_km2` | Buildings, level (2022) | 0.040 |
+| `ghsl_built_surface_m2` | Built-up (GHSL) | 0.037 |
+| `lights_mean` | Night lights | 0.034 |
+| `v3_share_20_60` | Buildings, size distribution (V3 polygons) | 0.033 |
 <!-- contributions:district_5fold:end -->
+
+<!-- contributions-figures:district_5fold:start -->
+![Bar chart: mean absolute contribution per feature group, all folds pooled.](figures/t33_contributions_by_group.svg)
+
+![Dot plot: mean absolute contribution per feature group for each of the five folds.](figures/t33_contributions_by_fold.svg)
+
+The tables above hold the same numbers as the figures. Figures from `uv run wardpop evaluate --step figures`, which reads the stored summary only.
+<!-- contributions-figures:district_5fold:end -->
+
+### What the T3.3 tables show (8 December 2026)
+
+- The 2022 building level carries the model. Its contribution (1.56 in log density) is about
+  five times the next group, and removing it raises the median error the most (+0.9 points, +1.2
+  outside the Western Cape). Building count per km2 alone gives 1.40 of the 1.56.
+- Every other group changes the median error by half a point or less. Removing night lights
+  (-0.4) or shape and context (-0.3) lowers it slightly. Each row is one run of the search, with
+  no repeat to measure how much a rerun moves the figure, so changes this small are not read as
+  a finding here; R2 decides what they mean.
+- Shape and context has the second largest contribution (0.32, mostly ward area) yet removing it
+  does not raise the error. The model can recover the same information from other columns, so a
+  large contribution does not by itself mean a group is needed. This is why both checks are run.
+- Intensive features only (no ward area, no ward totals, F8) raises the median error by 0.6
+  points: most of the signal is building density, not how wards are drawn.
+- The five fold models agree on the top three groups (building level, shape and context, size
+  distribution, second figure). Below those the order changes from fold to fold. Relative to its
+  size, the spread is widest for shape and context (0.20 to 0.40).
