@@ -146,3 +146,9 @@ Missing values:
 | every column | 0 | No ward has zero buildings in 2022 or 2016, so `volume_per_building_m3` and the growth ratio are never empty. Every dense-distance search found a dense cell (largest distance 238 km). |
 
 `lc_other_share` is constant nationally, as it was in the Western Cape (question 3 above).
+
+The pilot pipeline (`wardpop all`) still builds the Western Cape table. Its pilot schemes
+include `random_5fold`, which covers every ward, so a national table under the pilot stages
+would put national scores into the Western Cape pilot results and release. A one-province run
+therefore refuses to replace a stored national table, and `wardpop all` stops at the features
+stage until the pilot and national runs are separated. That is a decision for Ubayd.

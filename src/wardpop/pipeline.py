@@ -29,8 +29,6 @@ from wardpop import config
 MANIFEST_NAME = "pipeline-manifest.json"
 MANIFEST_VERSION = 1
 PILOT_PROVINCE = "WC"
-# Provinces whose Earth Engine exports feed the national features table (T2.1c).
-FEATURE_PROVINCES = ("EC", "FS", "GT", "KZN", "LIM", "MP", "NC", "NW", "WC")
 PILOT_SCHEMES = ("pilot_wc", "random_5fold")
 
 Action = Literal["run", "skip", "cached", "blocked"]
@@ -365,13 +363,13 @@ def _call(function: Callable[[], None]) -> Callable[[], None]:
     return run
 
 
-def _ee_hint(stem: str, province: str = PILOT_PROVINCE) -> str:
+def _ee_hint(stem: str) -> str:
     if stem.startswith("buildings_"):
         year = stem.split("_")[1]
-        return f"uv run wardpop ee extract --province {province} --year {year}"
+        return f"uv run wardpop ee extract --province {PILOT_PROVINCE} --year {year}"
     if stem.startswith(("growth_", "context_local")):
-        return f"uv run wardpop ee local-features --province {province}"
-    return f"uv run wardpop ee group --group {stem} --province {province}"
+        return f"uv run wardpop ee local-features --province {PILOT_PROVINCE}"
+    return f"uv run wardpop ee group --group {stem} --province {PILOT_PROVINCE}"
 
 
 def default_stages() -> list[Stage]:
@@ -379,7 +377,7 @@ def default_stages() -> list[Stage]:
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
     from wardpop.export import pilot
-    from wardpop.features.build import FEATURES_FILE, NATIONAL, sources
+    from wardpop.features.build import FEATURES_FILE, sources
     from wardpop.models.baselines import POPULATION_FILE
     from wardpop.validation.folds import folds_path
     from wardpop.wards import ward_table_path
@@ -404,14 +402,14 @@ def default_stages() -> list[Stage]:
     )
 
     # Earth Engine files made by hand. Names come from the code that writes and reads them.
+    ee_files = sources(PILOT_PROVINCE, config.EE_DIR)
     ee_hints: dict[Path, str] = {}
     ee_paths: list[Path] = []
-    for province in FEATURE_PROVINCES:
-        for source in sources(province, config.EE_DIR).values():
-            command = _ee_hint(source.csv.name.removesuffix(f"_{province}.csv"), province)
-            for path in (source.csv, source.meta):
-                ee_hints[path] = command
-                ee_paths.append(path)
+    for source in ee_files.values():
+        command = _ee_hint(source.csv.name.removesuffix(f"_{PILOT_PROVINCE}.csv"))
+        for path in (source.csv, source.meta):
+            ee_hints[path] = command
+            ee_paths.append(path)
     features_inputs = tuple(ee_paths)
 
     def baselines_files(scheme: str) -> tuple[Path, Path]:
@@ -466,12 +464,12 @@ def default_stages() -> list[Stage]:
         Stage(
             "features",
             cli.STAGES["features"],
-            _call(lambda: cli.features(province=NATIONAL, dictionary=False)),
+            _call(lambda: cli.features(province=PILOT_PROVINCE, dictionary=False)),
             inputs=(wards_2020, *features_inputs),
             outputs=(features,),
             sidecars=(features.with_suffix(".meta.json"),),
             code=shared,
-            params={"province": NATIONAL},
+            params={"province": PILOT_PROVINCE},
         ),
         Stage(
             "folds",

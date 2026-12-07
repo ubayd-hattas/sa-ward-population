@@ -213,6 +213,24 @@ def provinces(province: str, interim_dir: Path | None = None) -> list[str]:
     return found
 
 
+def refuse_to_shrink(path: Path, province: str) -> None:
+    """Refuse a one-province run over a stored national table.
+
+    The pilot pipeline (`wardpop all`) still builds the Western Cape table, and its pilot
+    schemes include `random_5fold`, which covers every ward. A national table under the pilot
+    stages would put national scores into the Western Cape pilot results, so the two must not
+    share the file silently. Remove the file by hand to go back to the pilot table.
+    """
+    if province == NATIONAL or not path.with_suffix(".meta.json").is_file():
+        return
+    stored = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    if stored.get("province") == NATIONAL:
+        raise FeaturesError(
+            f"{path.name} holds the national table (T2.1c); a {province} run would replace it. "
+            "The pilot pipeline is not national yet (see docs/notes/feature-groups.md)"
+        )
+
+
 def run_features(
     province: str = NATIONAL,
     ee_dir: Path | None = None,
@@ -227,6 +245,8 @@ def run_features(
     """
     ee_dir = config.EE_DIR if ee_dir is None else ee_dir
     out_dir = config.PROCESSED_DIR if out_dir is None else out_dir
+    path = out_dir / FEATURES_FILE
+    refuse_to_shrink(path, province)
     covered = provinces(province, interim_dir)
     parts: list[pl.DataFrame] = []
     inputs: dict[str, dict[str, object]] = {}
@@ -245,6 +265,7 @@ def run_features(
         )
     table = pl.concat(parts, how="vertical").sort("ward_id")
     if province == NATIONAL:
+        # Guards a ward with no province in the ward table, which no province run would pick up.
         all_ids = set(_ward_provinces(interim_dir)["ward_id"].to_list())
         if set(table["ward_id"]) != all_ids or table["ward_id"].n_unique() != table.height:
             raise FeaturesError("national table: ward codes differ from the 2020 ward table")
@@ -253,7 +274,6 @@ def run_features(
     except (pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
         raise FeaturesError(f"features table failed its schema: {err}") from err
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / FEATURES_FILE
     table.write_parquet(path)
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),

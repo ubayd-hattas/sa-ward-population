@@ -207,3 +207,27 @@ def test_national_run_stops_when_a_province_has_no_inputs(tmp_path: Path) -> Non
     with pytest.raises(FeaturesError, match="buildings_2022_EC"):
         run_features("ZA", ee_dir=ee_dir, interim_dir=interim, out_dir=tmp_path / "out")
     assert not (tmp_path / "out" / "features.parquet").exists()
+
+
+def test_a_province_run_refuses_to_replace_the_national_table(tmp_path: Path) -> None:
+    ee_dir, interim, out = tmp_path / "ee", tmp_path / "interim", tmp_path / "processed"
+    write_inputs(ee_dir, "WC")
+    write_inputs(ee_dir, "EC", EC_IDS)
+    write_ward_table(interim)
+    national, path = run_features("ZA", ee_dir=ee_dir, interim_dir=interim, out_dir=out)
+    with pytest.raises(FeaturesError, match="national table"):
+        run_features("WC", ee_dir=ee_dir, interim_dir=interim, out_dir=out)
+    assert pl.read_parquet(path).equals(national)
+
+
+def test_national_run_applies_the_stale_checks_to_every_province(tmp_path: Path) -> None:
+    ee_dir, interim = tmp_path / "ee", tmp_path / "interim"
+    write_inputs(ee_dir, "WC")
+    write_inputs(ee_dir, "EC", EC_IDS)
+    write_ward_table(interim)
+    meta_path = ee_dir / "growth_2016_2022_EC.meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["inputs"]["buildings_2022_EC.meta.json"]["created_utc"] = "2026-01-01T00:00:00+00:00"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(FeaturesError, match="growth_2016_2022_EC"):
+        run_features("ZA", ee_dir=ee_dir, interim_dir=interim, out_dir=tmp_path / "out")
