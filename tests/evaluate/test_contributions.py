@@ -241,3 +241,74 @@ def test_evaluate_refuses_t33_on_another_scheme() -> None:
         app, ["evaluate", "--step", "contributions", "--scheme", "province_lopo"]
     )
     assert result.exit_code == 2
+
+
+# The two figures (M26: T3.3 is not done without them) -------------------------------------
+
+
+def _hand_summary() -> pl.DataFrame:
+    rows = []
+    for fold in range(5):
+        for feature, group, value in (
+            ("building_count", "buildings_level", 0.5 + 0.1 * fold),
+            ("lights_mean", "night_lights", 0.05),
+        ):
+            rows.append(("10000001", fold, feature, group, value))
+    frame = pl.DataFrame(
+        rows, schema=["ward_id", "fold", "feature", "group", "contribution"], orient="row"
+    ).with_columns(pl.col("fold").cast(pl.Int8))
+    return contributions.summary(frame)
+
+
+def test_draw_figures_writes_two_svgs_without_a_date(tmp_path: Path) -> None:
+    first = contributions.draw_figures(_hand_summary(), tmp_path)
+    assert [p.name for p in first] == [contributions.GROUP_FIGURE, contributions.FOLD_FIGURE]
+    texts = [p.read_text(encoding="utf-8") for p in first]
+    for text in texts:
+        assert text.lstrip().startswith("<?xml") and "<svg" in text
+        assert "<dc:date>" not in text
+    assert "Buildings, level (2022)" in texts[0] and "Night lights" in texts[0]
+    # Same summary, same files: the committed figures can be checked by redrawing.
+    again = contributions.draw_figures(_hand_summary(), tmp_path / "again")
+    assert [p.read_bytes() for p in again] == [p.read_bytes() for p in first]
+
+
+def test_draw_figures_refuses_a_summary_without_groups(tmp_path: Path) -> None:
+    empty = _hand_summary().filter(pl.col("level") == "feature")
+    with pytest.raises(ContributionsError, match="no group rows"):
+        contributions.draw_figures(empty, tmp_path)
+
+
+def test_figures_markdown_gives_each_figure_a_text_alternative(tmp_path: Path) -> None:
+    text = contributions.figures_markdown(contributions.draw_figures(_hand_summary(), tmp_path))
+    assert "![Bar chart:" in text and "![Dot plot:" in text
+    assert "(figures/t33_contributions_by_group.svg)" in text
+
+
+def test_load_summary_needs_a_stored_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+    with pytest.raises(ContributionsError, match="no stored contributions"):
+        contributions.load_summary()
+    folder = tmp_path / contributions.OUTPUT_DIR
+    folder.mkdir()
+    _hand_summary().write_parquet(folder / "contributions_district_5fold_summary.parquet")
+    assert contributions.load_summary().height == _hand_summary().height
+
+
+def test_cli_figures_step_writes_the_figures_and_the_results_section(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    folder = tmp_path / "processed" / contributions.OUTPUT_DIR
+    folder.mkdir(parents=True)
+    _hand_summary().write_parquet(folder / "contributions_district_5fold_summary.parquet")
+    (tmp_path / "docs").mkdir()
+    key = contributions.figures_key()
+    (tmp_path / "docs" / "results.md").write_text(
+        f"<!-- {key}:start -->\n<!-- {key}:end -->\n", encoding="utf-8"
+    )
+    result = CliRunner().invoke(app, ["evaluate", "--step", "figures"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "docs" / "figures" / contributions.FOLD_FIGURE).is_file()
+    assert "![Dot plot:" in (tmp_path / "docs" / "results.md").read_text(encoding="utf-8")

@@ -373,3 +373,110 @@ def contributions_markdown(run: ContributionsRun) -> str:
             f"| `{r['feature']}` | {GROUP_LABELS[r['group']]} | {r['mean_abs_contribution']:.3f} |"
         )
     return "\n".join(lines)
+
+
+# Figures -----------------------------------------------------------------------------------
+
+FIGURES_DIR = Path("docs") / "figures"
+GROUP_FIGURE = "t33_contributions_by_group.svg"
+FOLD_FIGURE = "t33_contributions_by_fold.svg"
+BAR_COLOUR = "#2a6f97"  # one hue, dark enough for 4.5:1 on white
+FOLD_COLOUR = "#7a7a7a"
+
+
+def figures_key(scheme: str = SCHEME) -> str:
+    return f"contributions-figures:{scheme}"
+
+
+def summary_path(scheme: str = SCHEME) -> Path:
+    return config.PROCESSED_DIR / OUTPUT_DIR / f"contributions_{scheme}_summary.parquet"
+
+
+def load_summary(scheme: str = SCHEME) -> pl.DataFrame:
+    path = summary_path(scheme)
+    if not path.is_file():
+        raise ContributionsError(
+            f"no stored contributions for {scheme}: run `wardpop evaluate --step contributions`"
+        )
+    stored: pl.DataFrame = schemas.CONTRIBUTION_SUMMARY.validate(pl.read_parquet(path))
+    return stored
+
+
+def draw_figures(figures: pl.DataFrame, out_dir: Path) -> tuple[Path, Path]:
+    """The two T3.3 figures (M26), as SVG, from the summary table alone.
+
+    1. Mean absolute contribution per group, all folds pooled: horizontal bars from zero.
+    2. The same per outer fold: one dot per fold on a log scale, so the small groups can be
+       read beside the building level group, with the pooled value marked.
+    Both are aggregates over hundreds of wards and draw no boundary (P8).
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from wardpop.evaluate.ablation import GROUP_LABELS
+
+    groups = figures.filter(pl.col("level") == "group").sort("mean_abs_contribution")
+    by_fold = figures.filter(pl.col("level") == "group_by_fold")
+    if groups.is_empty() or by_fold.is_empty():
+        raise ContributionsError("the summary has no group rows to draw")
+    names = groups["group"].to_list()
+    labels = [GROUP_LABELS[name] for name in names]
+    pooled = groups["mean_abs_contribution"].to_list()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with plt.rc_context({"svg.hashsalt": "wardpop-t33", "font.size": 10}):
+        metadata: dict[str, str | None] = {"Date": None, "Creator": None}
+
+        fig, ax = plt.subplots(figsize=(9, 4.6))
+        ax.barh(labels, pooled, color=BAR_COLOUR)
+        for y, value in enumerate(pooled):
+            ax.text(value, y, f" {value:.3f}", va="center", fontsize=9)
+        ax.set_xlim(0, max(pooled) * 1.15)
+        ax.set_xlabel(
+            "Mean absolute contribution to predicted log density\n(0.1 is about a 10% change)"
+        )
+        ax.set_title("Which feature groups move the model estimate\n(out-of-fold, district folds)")
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        group_path = out_dir / GROUP_FIGURE
+        fig.savefig(group_path, format="svg", metadata=metadata)
+        plt.close(fig)
+
+        fig, ax = plt.subplots(figsize=(9, 4.6))
+        for y, name in enumerate(names):
+            values = by_fold.filter(pl.col("group") == name)["mean_abs_contribution"].to_list()
+            ax.scatter(values, [y] * len(values), color=FOLD_COLOUR, s=22, label=None)
+        ax.scatter(pooled, range(len(names)), color=BAR_COLOUR, marker="|", s=300, linewidths=2)
+        ax.set_yticks(range(len(names)), labels)
+        ax.set_xscale("log")
+        ax.set_xlabel(
+            "Mean absolute contribution, log scale\n"
+            "(grey dot: one of the 5 folds; blue bar: all folds pooled)"
+        )
+        ax.set_title("Do the five fold models agree? (district folds)")
+        ax.grid(axis="x", color="#dddddd", linewidth=0.6)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fold_path = out_dir / FOLD_FIGURE
+        fig.savefig(fold_path, format="svg", metadata=metadata)
+        plt.close(fig)
+    return group_path, fold_path
+
+
+def figures_markdown(paths: Sequence[Path]) -> str:
+    """Links to the two figures from docs/results.md, with text alternatives."""
+    alts = (
+        "Bar chart: mean absolute contribution per feature group, all folds pooled.",
+        "Dot plot: mean absolute contribution per feature group for each of the five folds.",
+    )
+    lines = []
+    for path, alt in zip(paths, alts, strict=True):
+        lines.append(f"![{alt}](figures/{path.name})")
+        lines.append("")
+    lines.append(
+        "The tables above hold the same numbers as the figures. Figures from "
+        "`uv run wardpop evaluate --step figures`, which reads the stored summary only."
+    )
+    return "\n".join(lines)
