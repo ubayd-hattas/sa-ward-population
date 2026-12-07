@@ -7,6 +7,7 @@ from feature_inputs import (
     AREA_KM2,
     BUILDING_COUNT,
     BUILDINGS_RUN,
+    EC_IDS,
     IDS,
     PRESENCE_M2,
     VOLUME_M3,
@@ -173,3 +174,36 @@ def test_run_features_needs_the_ward_table(tmp_path: Path) -> None:
     write_inputs(tmp_path / "ee")
     with pytest.raises(FeaturesError, match="wardpop ingest"):
         run_features("WC", ee_dir=tmp_path / "ee", interim_dir=tmp_path / "none", out_dir=tmp_path)
+
+
+def test_national_run_stacks_every_province_and_records_them(tmp_path: Path) -> None:
+    ee_dir, interim, out = tmp_path / "ee", tmp_path / "interim", tmp_path / "processed"
+    write_inputs(ee_dir, "WC")
+    write_inputs(ee_dir, "EC", EC_IDS)
+    write_ward_table(interim)
+    table, path = run_features("ZA", ee_dir=ee_dir, interim_dir=interim, out_dir=out)
+    assert table["ward_id"].to_list() == sorted([*IDS, *EC_IDS])
+    meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta["province"] == "ZA"
+    assert meta["provinces"] == ["EC", "WC"]
+    assert meta["rows"] == len(IDS) + len(EC_IDS)
+    assert "buildings_2022_EC.csv" in meta["inputs"] and "buildings_2022_WC.csv" in meta["inputs"]
+
+
+def test_national_rows_equal_each_province_run_alone(tmp_path: Path) -> None:
+    ee_dir, interim = tmp_path / "ee", tmp_path / "interim"
+    write_inputs(ee_dir, "WC")
+    write_inputs(ee_dir, "EC", EC_IDS)
+    write_ward_table(interim)
+    national, _ = run_features("ZA", ee_dir=ee_dir, interim_dir=interim, out_dir=tmp_path / "za")
+    wc, _ = run_features("WC", ee_dir=ee_dir, interim_dir=interim, out_dir=tmp_path / "wc")
+    assert national.filter(pl.col("ward_id").is_in(IDS)).equals(wc)
+
+
+def test_national_run_stops_when_a_province_has_no_inputs(tmp_path: Path) -> None:
+    ee_dir, interim = tmp_path / "ee", tmp_path / "interim"
+    write_inputs(ee_dir, "WC")
+    write_ward_table(interim)
+    with pytest.raises(FeaturesError, match="buildings_2022_EC"):
+        run_features("ZA", ee_dir=ee_dir, interim_dir=interim, out_dir=tmp_path / "out")
+    assert not (tmp_path / "out" / "features.parquet").exists()

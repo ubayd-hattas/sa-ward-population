@@ -40,9 +40,9 @@ def render_dictionary() -> str:
         "`src/wardpop/ee/feature_groups.py`. Do not edit by hand: a test fails if this file "
         "differs from the registry.",
         "",
-        "The table is `data/processed/features.parquet`, one row per 2020 ward. Only the "
-        "Western Cape has feature tables so far (406 wards). `ward_id` is text and "
-        "`boundary_year` is 2020 on every row.",
+        "The table is `data/processed/features.parquet`, one row per 2020 ward: all 4,468 "
+        "wards in the nine provinces since T2.1c. `ward_id` is text and `boundary_year` is "
+        "2020 on every row.",
         "",
         f"It has {len(ID_COLUMNS) + len(entries)} columns: {len(ID_COLUMNS)} identifiers, "
         f"{len(MODEL_FEATURES)} model features and {len(others)} other columns kept for checks.",

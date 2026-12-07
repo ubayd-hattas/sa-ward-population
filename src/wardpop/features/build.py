@@ -1,4 +1,4 @@
-"""Join the Earth Engine feature tables for one province into `features.parquet`.
+"""Join the Earth Engine feature tables into `features.parquet`, for one province or all.
 
 Inputs are the per-province CSVs in `data/interim/ee/`: the buildings extract (method version 3),
 buildings growth, local context and one CSV per feature group. They are joined on `ward_id` (a
@@ -32,6 +32,7 @@ from wardpop.wards import ward_table_path
 BUILDINGS_YEAR = 2022
 BUILDINGS_METHOD_VERSION = "3"
 FEATURES_FILE = "features.parquet"
+NATIONAL = "ZA"  # `--province ZA`: every province with 2020 wards, one table (T2.1c)
 
 
 class FeaturesError(Exception):
@@ -187,44 +188,83 @@ def model_feature_table(table: pl.DataFrame) -> pl.DataFrame:
     return table.select(MODEL_FEATURES)
 
 
-def expected_wards(province: str, interim_dir: Path | None = None) -> list[str]:
+def _ward_provinces(interim_dir: Path | None = None) -> pl.DataFrame:
     path = ward_table_path(BOUNDARY_YEAR, interim_dir)
     if not path.is_file():
         raise FeaturesError(f"no {BOUNDARY_YEAR} ward table at {path.name}; run `wardpop ingest`")
-    wards = pl.read_parquet(path, columns=["ward_id", "province"])
+    return pl.read_parquet(path, columns=["ward_id", "province"])
+
+
+def expected_wards(province: str, interim_dir: Path | None = None) -> list[str]:
+    wards = _ward_provinces(interim_dir)
     ids: list[str] = wards.filter(pl.col("province") == province)["ward_id"].to_list()
     if not ids:
         raise FeaturesError(f"no wards for province {province!r}")
     return ids
 
 
+def provinces(province: str, interim_dir: Path | None = None) -> list[str]:
+    """The provinces a run covers: every province in the ward table for `NATIONAL`."""
+    if province != NATIONAL:
+        return [province]
+    found: list[str] = sorted(_ward_provinces(interim_dir)["province"].unique().to_list())
+    if not found:
+        raise FeaturesError("the ward table lists no provinces")
+    return found
+
+
 def run_features(
-    province: str,
+    province: str = NATIONAL,
     ee_dir: Path | None = None,
     interim_dir: Path | None = None,
     out_dir: Path | None = None,
 ) -> tuple[pl.DataFrame, Path]:
-    """Read, check, join, validate and write `features.parquet` with a meta file."""
+    """Read, check, join, validate and write `features.parquet` with a meta file.
+
+    Each province is checked and joined on its own, with every stale-input check, then the
+    provinces are stacked and the whole table is validated again. For `NATIONAL` the ward
+    codes must equal the 2020 ward table exactly.
+    """
     ee_dir = config.EE_DIR if ee_dir is None else ee_dir
     out_dir = config.PROCESSED_DIR if out_dir is None else out_dir
-    found = sources(province, ee_dir)
-    metas = check_sources(found)
-    ids = expected_wards(province, interim_dir)
-    table = build_features({role: read_csv_table(s.csv) for role, s in found.items()}, ids)
+    covered = provinces(province, interim_dir)
+    parts: list[pl.DataFrame] = []
+    inputs: dict[str, dict[str, object]] = {}
+    for code in covered:
+        found = sources(code, ee_dir)
+        metas = check_sources(found)
+        ids = expected_wards(code, interim_dir)
+        parts.append(
+            build_features({role: read_csv_table(s.csv) for role, s in found.items()}, ids)
+        )
+        inputs.update(
+            {
+                s.csv.name: {"created_utc": metas[role].get("created_utc")}
+                for role, s in found.items()
+            }
+        )
+    table = pl.concat(parts, how="vertical").sort("ward_id")
+    if province == NATIONAL:
+        all_ids = set(_ward_provinces(interim_dir)["ward_id"].to_list())
+        if set(table["ward_id"]) != all_ids or table["ward_id"].n_unique() != table.height:
+            raise FeaturesError("national table: ward codes differ from the 2020 ward table")
+    try:
+        table = feature_schema("features", table_features()).validate(table)
+    except (pandera.errors.SchemaError, pandera.errors.SchemaErrors) as err:
+        raise FeaturesError(f"features table failed its schema: {err}") from err
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / FEATURES_FILE
     table.write_parquet(path)
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "province": province,
+        "provinces": covered,
         "rows": table.height,
         "columns": table.columns,
         "model_features": list(MODEL_FEATURES),
         "id_columns": list(ID_COLUMNS),
         "buildings_imagery_year": BUILDINGS_YEAR,
-        "inputs": {
-            s.csv.name: {"created_utc": metas[role].get("created_utc")} for role, s in found.items()
-        },
+        "inputs": inputs,
     }
     path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return table, path

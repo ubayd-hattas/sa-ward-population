@@ -669,8 +669,9 @@ def _ward_table_for(year: int) -> "pl.DataFrame":
 @app.command("features", help=STAGES["features"])
 def features(
     province: Annotated[
-        str, typer.Option(help="Province code. Only WC has feature tables yet.")
-    ] = "WC",
+        str,
+        typer.Option(help="Province code, or ZA (the default) for all 4,468 wards in one table."),
+    ] = "ZA",
     dictionary: Annotated[
         bool, typer.Option(help="Only rewrite docs/data-dictionary.md from the registry.")
     ] = False,

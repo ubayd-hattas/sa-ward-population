@@ -385,10 +385,13 @@ def test_real_features_stage_runs_then_skips(
 ) -> None:
     """The real `features` stage on the invented four-ward inputs, through `wardpop all`."""
     monkeypatch.syspath_prepend(str(Path(__file__).parent / "features"))
-    from feature_inputs import write_inputs, write_ward_table
+    from feature_inputs import EC_IDS, write_inputs, write_ward_table
 
     write_inputs(config.EE_DIR)
+    write_inputs(config.EE_DIR, "EC", EC_IDS)
     write_ward_table(config.INTERIM_DIR)
+    # The invented ward table has two provinces; the real stage covers all nine.
+    monkeypatch.setattr("wardpop.pipeline.FEATURE_PROVINCES", ("EC", "WC"))
 
     runner = CliRunner()
     first = runner.invoke(app, ["all", "--only", "features"])

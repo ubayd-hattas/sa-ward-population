@@ -124,3 +124,25 @@ rerun): **62.04 EECU-hours** of the 120-hour cap set for this project. Interacti
 4. **First-guess settings** (V3 bin edges, the 1,000 buildings per km² dense threshold) are
    untuned. They are not fitted on population, so they do not leak, but they could be compared
    at R1.
+
+## National table (T2.1c, 7 December 2026)
+
+`uv run wardpop features` (province `ZA`, now the default) joins each province's tables on
+their own, with every stale-input check, then stacks the nine provinces and validates the whole
+table again. The ward codes must equal the 2020 ward table.
+
+- 4,468 rows and 49 columns, the same columns as the Western Cape table. Rows per province:
+  EC 710, FS 319, GT 529, KZN 901, LIM 568, MP 400, NC 232, NW 403, WC 406.
+- The ward codes equal those in `data/processed/folds.parquet`.
+- The Western Cape rows equal the earlier Western Cape table exactly, so nothing the pilot
+  results were based on changed (M15).
+- Growth reads the 16 m 2016 run in the eight new provinces and the 8 m run in the Western
+  Cape (decisions F19, F20).
+
+Missing values:
+
+| Column | Empty values | Why |
+|---|---|---|
+| every column | 0 | No ward has zero buildings in 2022 or 2016, so `volume_per_building_m3` and the growth ratio are never empty. Every dense-distance search found a dense cell (largest distance 238 km). |
+
+`lc_other_share` is constant nationally, as it was in the Western Cape (question 3 above).
