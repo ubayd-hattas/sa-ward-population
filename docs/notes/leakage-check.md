@@ -237,8 +237,45 @@ out-of-fold predictions, scored on the 4,062 wards outside the Western Cape, for
 every baseline. Nothing is retrained for it. A large gap between the two tables is a note for
 R2, with the numbers (review item A9).
 
-**Checklist for the national model.** Signed off item by item after the real run, which is
-when T3.2 is done. The code side of each item is above; the real-run side is still open.
+**Checklist for the national model (real run, 7 December 2026).** Each line of `method.md`
+section 10, checked on the three national runs. Runs: district-grouped 5-fold (605 model fits,
+584 s, MLflow `c04e40c55fa7433f9abfb34a1ff4a42c`), leave one province out (1,359 fits, 1,306 s,
+`059ce9b85e36418690b9d0429276d25a`) and random 5-fold (755 fits, 694 s,
+`b17d3e803e8040b6b4e9874f69b77cef`), LightGBM 4.7.0. All three record features SHA-256
+`9a559274...f164dd`, folds file `6c4a08d8...4c5a`, population `a2c46a9a...a463` and the fixed
+search space `d12ba45a556370f6`.
+
+| Item | National status | Evidence |
+|---|---|---|
+| Any feature with census or population-product information | None | Each meta file's `features_used` equals `MODEL_FEATURES` (44 columns), checked after the run. WorldPop and GHS-POP sums are in `data/interim/ee/comparison/`, which the features stage never reads. |
+| A statistic computed on all rows before splitting | None | Every fit, inner and outer, is inside the fold loops. No scaler or imputation. |
+| One district on both sides of a split | None | Folds come from `folds.parquet`; every stored fold equals its fold there, checked after the run for all 4,468 wards in each scheme. Inner folds use the stored district column (M24). |
+| Settings or feature choices tuned on test-fold scores | None | The search space is the fixed one (hash above, M24, written 25 Nov before any national score). Settings were chosen per outer fold by the inner folds only; the meta files list each choice. No setting or feature changed after these scores were seen. |
+| Calibration data from the covered district | Not yet | National intervals are T4.1. |
+| Published estimates in-sample | None | One out-of-fold prediction per ward per scheme, 4,468 rows each, all above 0. |
+| Wrong ID or boundary year in a join | None | All tables are on the 2020 wards and join on `ward_id` and `boundary_year`, validated one-to-one. |
+| Ward vintages joined by code | None | Every table here is on the 2020 wards. |
+| A census figure among the features | None | As in the first row. |
+| Negative-growth flag or anything from the 2022 target as a feature | None | Dropped at R1 (M8). |
+| A crosswalk tuned after its test | Not used | The crosswalk feeds no model (M9). |
+| Earth Engine reductions at the wrong scale | Checked earlier | T1.3, T1.9, T2.1a (F17, F19, F20). |
+
+**Shuffled-target check, national.** The same check as the pilot (seed 2022, mark fixed before
+the run: the model may not be more than 2 points of median error below B0b).
+
+| Scheme | Model on shuffled target | B0b on shuffled target | Result |
+|---|---|---|---|
+| District-grouped 5-fold | 35.9% | 34.2% | pass |
+| Leave one province out | 35.4% | 34.1% | pass |
+| Random 5-fold | 35.5% | 34.0% | pass |
+
+**Without the Western Cape.** The model's median error moves from 18.0% (all wards) to 17.5%
+(outside the Western Cape) on district folds, 20.9% to 20.5% on province folds and 15.3% to
+15.0% on random folds. The gap is small, so the pilot province does not carry the national
+scores. Tables in `docs/results.md`.
+
+**B3 is not in the national tables yet.** The GHS-POP sums stopped at their pilot (T1.5), so
+`wardpop train --model b3` cannot run. The national tables say so under each table.
 
 ## Changes after results existed
 
@@ -250,13 +287,13 @@ features stage, the Earth Engine feature groups, the folds code and the model co
 
 | Date | What changed | Why, and what decided it |
 |---|---|---|
+| 7 Dec | The features stage can build one table for all 4,468 wards (T2.1c, PR #66). | Needed for the national runs. It stacks each province's own table, so no feature definition changed; the Western Cape rows of the national table equal the pilot table exactly (checked against a copy of the pilot file). No national score existed when it was written. |
 | 26 Nov | Settlement-type rules, new (T3.5, decision M25): seven types from five building columns, rules hash `a6319ac4...9a37`. | Needed for the per-type error tables (method.md section 8). Written after the pilot results existed, which is why it is listed. The values come from F10's fixed marks and prior reasoning (M25). No population, error, pilot score or real feature distribution was looked at, and no per-type table had been made. No model or baseline uses the types yet. The B1 per-settlement-type baseline (`method.md` section 5) will, when built: as fixed labels from building features, with one people-per-building ratio per type fitted on training folds only. |
 | 25 Nov | The national search space, new (T3.2, decision M24): 30 settings, inner folds, selection rule, rounds. | Needed for the national model (M4, M10). Written after the pilot results existed, which is why it is listed. Its values come from M1, M10, M19 and row counts. No pilot score was used, the pilot setting is not a candidate, and nothing national had been scored. |
 | 23 Nov | Growth reads the 2016 buildings at 16 m for the eight provinces outside the Western Cape (commits aacb832, b0571f6, 808efd7; decisions F9, F19, F20). `count_2016`, `volume_2016_m3` and the four growth columns built from them keep their definitions; only the read scale changes outside the Western Cape, which stays at 8 m. | Earth Engine cost. Decided by the T2.1a scale check against stored 8 m values (median difference 0.026% for count and 0.020% for volume, marks fixed at R1), not by any model score. |
 
 Not changed since the first results table: the allow-list `MODEL_FEATURES` (last changed in
-abf2bd3, 16 November 15:32), the features stage (`src/wardpop/features/`, last changed in
-1d14b46, 16 November 15:33), the folds code (last changed in b12aafb, 16 November 17:08) and the pilot settings
+abf2bd3, 16 November 15:32), the feature definitions (the features stage itself changed on 7 December, listed above), the folds code (last changed in b12aafb, 16 November 17:08) and the pilot settings
 (15890a3, pinned by `test_the_pilot_settings_are_unchanged`). Two later changes are not
 features: the T1.5 comparison products (D11) feed baseline B3 only and the features stage never
 reads them, and c6665d4 changed the land cover quota projection, not what is extracted.
