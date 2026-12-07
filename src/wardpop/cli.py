@@ -861,8 +861,9 @@ def evaluate(
         typer.Option(
             help="`types` (settlement types from building features only), `errors` (metrics "
             "per type and province, Moran's I), `all` (both, types first), `ablation` (retrain "
-            "without each feature group, T3.3) or `contributions` (SHAP values of the stored "
-            "national model, T3.3). `ablation` and `contributions` are never part of `all`."
+            "without each feature group, T3.3), `contributions` (SHAP values of the stored "
+            "national model, T3.3) or `figures` (the two T3.3 figures from the stored "
+            "contributions). `ablation`, `contributions` and `figures` are never part of `all`."
         ),
     ] = "all",
     scheme: Annotated[str, typer.Option(help="Fold column of the national predictions.")] = (
@@ -879,11 +880,11 @@ def evaluate(
     from wardpop.models.baselines import BaselineError, replace_section
     from wardpop.validation.folds import FoldsError
 
-    steps = ("types", "errors", "all", "ablation", "contributions")
+    steps = ("types", "errors", "all", "ablation", "contributions", "figures")
     if step not in steps:
         typer.echo(f"evaluate: unknown step {step!r}. Use {', '.join(steps)}.", err=True)
         raise typer.Exit(code=2)
-    if step in ("ablation", "contributions"):
+    if step in ("ablation", "contributions", "figures"):
         _evaluate_t33(step, scheme, write_results)
         return
     try:
@@ -915,7 +916,7 @@ def evaluate(
 
 
 def _evaluate_t33(step: str, scheme: str, write_results: bool) -> None:
-    """`evaluate --step ablation` or `--step contributions` (task T3.3, decision M26)."""
+    """`evaluate --step ablation`, `contributions` or `figures` (task T3.3, decision M26)."""
     from wardpop.evaluate import ablation, contributions
     from wardpop.evaluate.errors import ErrorsError
     from wardpop.models.baselines import BaselineError, replace_section
@@ -930,6 +931,12 @@ def _evaluate_t33(step: str, scheme: str, write_results: bool) -> None:
         if step == "ablation":
             run = ablation.run_ablation()
             path, key, body = run.path, ablation.results_key(), ablation.ablation_markdown(run)
+        elif step == "figures":
+            drawn = contributions.draw_figures(
+                contributions.load_summary(), config.REPO_ROOT / contributions.FIGURES_DIR
+            )
+            path, key = drawn[0], contributions.figures_key()
+            body = contributions.figures_markdown(drawn)
         else:
             explained = contributions.run_contributions()
             path, key = explained.path, contributions.results_key()
