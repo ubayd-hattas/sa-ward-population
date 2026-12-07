@@ -127,6 +127,9 @@ Monthly readings (task T0.9, Ubayd, on the first of each month):
 | November 2026 | 70.23 on 16 Nov (after T2.1a) | 60.64 (218,294 of 540,000 EECU-seconds, 40.42%) | 16 Nov 2026 |
 | November 2026 | 70.23 (full month, last task 16 Nov) | 58.85 (about 211,869.8 EECU-seconds, full month, Metrics Explorer) | 5 Dec 2026 |
 | December 2026 | 0.00 (no tasks by 5 Dec) | 0.0003 (1 of 540,000 EECU-seconds, quota row) | 5 Dec 2026 |
+| December 2026 | 69.65 (after V3, 6 Dec) | 69.70 (250,902 of 540,000 EECU-seconds, 46.46%, quota row) | 7 Dec 2026 |
+
+The second December reading (C11) was taken after V3 finished for all 8 provinces, by an agent in Ubayd's Chrome on 7 December 2026, read only, from the same quota row. Google's 69.70 h is close to our log of 69.65 h plus about 0.03 h of finished tasks the log missed, so the V3 polygon tasks cost very little (their wall-clock time was about 10 hours in total). C11 check for land cover: 69.70 + 30.20 h projected = 99.90 h, at most 120 h, so all 8 provinces may start this month.
 
 The November reading came from Cloud Console, IAM & Admin, Quotas, row "Noncommercial
 EECU-seconds per month", read by Ubayd on 16 November 2026. That row gives one total, not
