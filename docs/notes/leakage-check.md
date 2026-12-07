@@ -247,9 +247,9 @@ search space `d12ba45a556370f6`.
 
 | Item | National status | Evidence |
 |---|---|---|
-| Any feature with census or population-product information | None | Each meta file's `features_used` equals `MODEL_FEATURES` (44 columns), checked after the run. WorldPop and GHS-POP sums are in `data/interim/ee/comparison/`, which the features stage never reads. |
+| Any feature with census or population-product information | None | Each meta file's `features_used` equals `MODEL_FEATURES` (44 columns), checked after the run. WorldPop sums (and GHS-POP sums when they exist) are in `data/interim/ee/comparison/`, which the features stage never reads. |
 | A statistic computed on all rows before splitting | None | Every fit, inner and outer, is inside the fold loops. No scaler or imputation. |
-| One district on both sides of a split | None | Folds come from `folds.parquet`; every stored fold equals its fold there, checked after the run for all 4,468 wards in each scheme. Inner folds use the stored district column (M24). |
+| One district on both sides of a split | None on the district and province folds. Random 5-fold mixes districts by design and is reference only; no published estimate comes from it. | Folds come from `folds.parquet`; every stored fold equals its fold there, checked after the run for all 4,468 wards in each scheme. Inner folds use the stored district column (M24). |
 | Settings or feature choices tuned on test-fold scores | None | The search space is the fixed one (hash above, M24, written 25 Nov before any national score). Settings were chosen per outer fold by the inner folds only; the meta files list each choice. No setting or feature changed after these scores were seen. |
 | Calibration data from the covered district | Not yet | National intervals are T4.1. |
 | Published estimates in-sample | None | One out-of-fold prediction per ward per scheme, 4,468 rows each, all above 0. |
@@ -271,8 +271,7 @@ the run: the model may not be more than 2 points of median error below B0b).
 
 **Without the Western Cape.** The model's median error moves from 18.0% (all wards) to 17.5%
 (outside the Western Cape) on district folds, 20.9% to 20.5% on province folds and 15.3% to
-15.0% on random folds. The gap is small, so the pilot province does not carry the national
-scores. Tables in `docs/results.md`.
+15.0% on random folds. The gap is small (0.3 to 0.5 points). Tables in `docs/results.md`.
 
 **B3 is not in the national tables yet.** The GHS-POP sums stopped at their pilot (T1.5), so
 `wardpop train --model b3` cannot run. The national tables say so under each table.

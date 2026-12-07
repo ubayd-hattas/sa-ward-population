@@ -201,7 +201,8 @@ about 81 of them.
 
 The national model tables below were filled on 7 December 2026 by `uv run wardpop train
 --model national --scheme <scheme>` (task T3.2, decision M24), on all 4,468 wards. These are
-model estimates scored against the 2022 census ward figures on held-out folds; every figure is a
+model estimates scored against Stats SA's ward figures (Ward Level Small Area
+Population Estimates 2022) on held-out folds; every figure is a
 fold-level error, not an interval for one ward. The model tables already show B0 to B2 on the
 same folds.
 
