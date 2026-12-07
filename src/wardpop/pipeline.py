@@ -363,6 +363,21 @@ def _call(function: Callable[[], None]) -> Callable[[], None]:
     return run
 
 
+def refuse_national_features(features: Path) -> None:
+    """Stop the pilot train stages on a national features table (T2.1c).
+
+    `random_5fold` has a fold for every ward, so on a national table a pilot run would score
+    all 4,468 wards under the Western Cape label. `--from` and `--only` skip the features
+    stage, so the check sits here too.
+    """
+    meta = features.with_suffix(".meta.json")
+    if meta.is_file() and json.loads(meta.read_text(encoding="utf-8")).get("province") == "ZA":
+        raise StageError(
+            f"{features.name} is the national table; the pilot stages train on the Western "
+            "Cape table only (see docs/notes/feature-groups.md)"
+        )
+
+
 def _ee_hint(stem: str) -> str:
     if stem.startswith("buildings_"):
         year = stem.split("_")[1]
@@ -423,6 +438,7 @@ def default_stages() -> list[Stage]:
 
     def train_runner(model: str) -> Callable[[], None]:
         def run() -> None:
+            refuse_national_features(features)
             for scheme in PILOT_SCHEMES:
                 cli.train(model=model, scheme=scheme, write_results=True, track=True)
 
