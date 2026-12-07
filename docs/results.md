@@ -364,19 +364,20 @@ A difference between a model estimate and Stats SA's figure shows that two metho
 
 - Model estimates and Stats SA's figures differ least in rural villages (15.9% median) and dense
   small-structure wards (16.5%), and most in farmland (27.8%) and suburban wards (25.2%).
-- The 33 wards in the two smallest types (13 high-rise or apartment, 20 sparse) differ by 94.1%
-  at the median, and only 18.2% are within 50%. Building footprints say little about how many
-  people live in a tall building or in a very empty ward. These wards need their own caveat on
-  the site; R2 decides how.
+- The 33 wards in the pooled small types differ by 94.1% at the median, and only 18.2% are
+  within 50%. The pooled mean signed error averages large differences in both directions, so
+  its small value does not mean the estimates there are balanced. Building footprints may say
+  little about how many people live in a tall building or in a very empty ward. These wards may
+  need their own caveat on the site; R2 decides.
 - By province, the Northern Cape differs most (32.4%) and the model estimates there run higher
   than Stats SA's figures on average (mean signed log error +0.21). In Gauteng and the Western
   Cape they run lower (-0.11 and -0.08). Limpopo (13.6%) and KwaZulu-Natal (15.2%) differ least.
 - Summed to municipalities, the median difference is 8.5% to 12.3% in every province except the
   Northern Cape (22.0%).
-- Moran's I is 0.36 (p = 0.001): areas where the two sets of figures differ are clustered, so
-  the differences are not spread at random across wards. Per-ward errors stay private in
+- Moran's I is 0.36 (p = 0.001, the smallest possible with 999 permutations): neighbouring
+  wards tend to differ from Stats SA's figures in the same direction, so the differences are not
+  spread at random across wards. Per-ward errors stay private in
   `data/processed/errors/`; no map is drawn.
-
 
 ### Ablations, district-grouped 5-fold
 
