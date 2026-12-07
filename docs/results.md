@@ -199,11 +199,16 @@ about 81 of them.
 
 ## National
 
-Not run yet. The sections below are filled by `uv run wardpop train --model national --scheme
-<scheme>` (task T3.2, decision M24).
+The national model tables below were filled on 7 December 2026 by `uv run wardpop train
+--model national --scheme <scheme>` (task T3.2, decision M24), on all 4,468 wards. These are
+model estimates scored against Stats SA's ward figures (Ward Level Small Area
+Population Estimates 2022) on held-out folds; every figure is a
+fold-level error, not an interval for one ward. The model tables already show B0 to B2 on the
+same folds.
 
 The national baseline tables (B0 to B3) are filled by `uv run wardpop train --model b3 --scheme
-<scheme>`, after `--model baselines` for the same scheme (task T2.3n).
+<scheme>`, after `--model baselines` for the same scheme (task T2.3n). They are empty for now:
+B3 needs both comparison products, and the GHS-POP sums stopped at their pilot (T1.5).
 
 ### National baselines, district-grouped 5-fold
 
@@ -223,16 +228,97 @@ The national baseline tables (B0 to B3) are filled by `uv run wardpop train --mo
 ### National model beside the baselines, district-grouped 5-fold
 
 <!-- national:district_5fold:start -->
+National model, district-grouped 5-fold (primary). Out-of-fold for all 4468 wards. Each fold's setting was chosen by a nested search over district-grouped inner folds that never held its wards (decision M24).
+
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 4468 | 18.0% | 0.355 | +0.023 | 29.9% | 64.3% | 89.2% | 213 | 11.5% |
+| B0 | 4468 | 94.9% | 3.022 | -1.871 | 3.4% | 7.8% | 16.9% | 213 | 78.7% |
+| B0b | 4468 | 35.8% | 0.691 | -0.082 | 16.3% | 36.8% | 64.2% | 213 | 25.5% |
+| B1 | 4468 | 31.8% | 0.512 | +0.070 | 17.0% | 40.5% | 72.3% | 213 | 22.0% |
+| B2_volume | 4468 | 30.5% | 0.611 | -0.007 | 18.3% | 42.7% | 69.8% | 213 | 24.3% |
+| B2_volume_built | 4468 | 31.8% | 0.627 | -0.010 | 17.0% | 40.6% | 68.6% | 213 | 26.6% |
+
+Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
+
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 4062 | 17.5% | 0.355 | +0.033 | 30.5% | 65.2% | 89.5% | 188 | 11.5% |
+| B0 | 4062 | 93.7% | 2.913 | -1.787 | 3.5% | 8.1% | 17.7% | 188 | 76.6% |
+| B0b | 4062 | 35.3% | 0.670 | -0.062 | 16.5% | 37.2% | 65.1% | 188 | 27.6% |
+| B1 | 4062 | 31.3% | 0.505 | +0.096 | 17.7% | 41.2% | 73.1% | 188 | 23.8% |
+| B2_volume | 4062 | 28.8% | 0.591 | +0.003 | 19.3% | 44.9% | 71.7% | 188 | 23.2% |
+| B2_volume_built | 4062 | 30.1% | 0.609 | -0.001 | 17.8% | 42.4% | 70.5% | 188 | 25.6% |
+
+B3, the comparison products, is not in these tables.
+
+Shuffled-target check passes: on shuffled ward populations the model's median error is 35.9% against 34.2% for B0b on the same folds (mark: the model may not be more than 2 points lower).
+
+Settings chosen by the inner folds: fold 0 setting 29, fold 1 setting 2, fold 2 setting 3, fold 3 setting 29, fold 4 setting 14. Search space SHA-256 `d12ba45a556370f6`, the fixed space.
 <!-- national:district_5fold:end -->
 
 ### National model beside the baselines, leave one province out
 
 <!-- national:province_lopo:start -->
+National model, leave one province out. Out-of-fold for all 4468 wards. Each fold's setting was chosen by a nested search over district-grouped inner folds that never held its wards (decision M24).
+
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 4468 | 20.9% | 0.400 | +0.027 | 25.4% | 58.3% | 87.4% | 213 | 15.5% |
+| B0 | 4468 | 94.9% | 3.055 | -1.914 | 3.0% | 7.4% | 16.3% | 213 | 78.3% |
+| B0b | 4468 | 34.9% | 0.684 | -0.088 | 17.1% | 37.7% | 65.4% | 213 | 24.0% |
+| B1 | 4468 | 32.1% | 0.511 | +0.071 | 16.7% | 40.5% | 72.0% | 213 | 23.0% |
+| B2_volume | 4468 | 29.4% | 0.605 | -0.008 | 18.8% | 44.0% | 69.9% | 213 | 24.0% |
+| B2_volume_built | 4468 | 31.2% | 0.621 | -0.012 | 16.5% | 41.0% | 69.1% | 213 | 26.3% |
+
+Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
+
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 4062 | 20.5% | 0.402 | +0.046 | 25.8% | 59.0% | 87.1% | 188 | 14.4% |
+| B0 | 4062 | 93.8% | 2.966 | -1.843 | 3.1% | 7.6% | 17.0% | 188 | 77.5% |
+| B0b | 4062 | 34.2% | 0.665 | -0.071 | 17.3% | 38.4% | 66.4% | 188 | 24.8% |
+| B1 | 4062 | 31.6% | 0.505 | +0.096 | 17.1% | 41.3% | 72.8% | 188 | 24.6% |
+| B2_volume | 4062 | 28.0% | 0.589 | -0.002 | 19.6% | 45.8% | 71.8% | 188 | 22.8% |
+| B2_volume_built | 4062 | 30.0% | 0.607 | -0.009 | 17.4% | 42.5% | 70.9% | 188 | 24.8% |
+
+B3, the comparison products, is not in these tables.
+
+Shuffled-target check passes: on shuffled ward populations the model's median error is 35.4% against 34.1% for B0b on the same folds (mark: the model may not be more than 2 points lower).
+
+Settings chosen by the inner folds: fold 0 setting 3, fold 1 setting 22, fold 2 setting 23, fold 3 setting 3, fold 4 setting 29, fold 5 setting 22, fold 6 setting 2, fold 7 setting 29, fold 8 setting 2. Search space SHA-256 `d12ba45a556370f6`, the fixed space.
 <!-- national:province_lopo:end -->
 
 ### National model beside the baselines, random 5-fold (reference only)
 
 <!-- national:random_5fold:start -->
+National model, random 5-fold (reference only). Out-of-fold for all 4468 wards. Each fold's setting was chosen by a nested search over district-grouped inner folds that never held its wards (decision M24).
+
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 4468 | 15.3% | 0.322 | +0.016 | 34.6% | 70.1% | 91.5% | 213 | 8.2% |
+| B0 | 4468 | 94.7% | 2.998 | -1.879 | 3.1% | 8.0% | 16.7% | 213 | 78.0% |
+| B0b | 4468 | 34.1% | 0.674 | -0.089 | 17.4% | 38.4% | 66.4% | 213 | 22.5% |
+| B1 | 4468 | 31.5% | 0.504 | +0.071 | 17.4% | 41.2% | 73.5% | 213 | 21.9% |
+| B2_volume | 4468 | 29.2% | 0.591 | +0.000 | 19.2% | 44.0% | 70.7% | 213 | 22.6% |
+| B2_volume_built | 4468 | 30.5% | 0.604 | +0.000 | 17.4% | 42.1% | 69.8% | 213 | 24.9% |
+
+Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
+
+| Method | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| LightGBM | 4062 | 15.0% | 0.321 | +0.024 | 35.4% | 71.1% | 91.6% | 188 | 7.9% |
+| B0 | 4062 | 93.5% | 2.903 | -1.806 | 3.2% | 8.3% | 17.4% | 188 | 77.3% |
+| B0b | 4062 | 33.4% | 0.654 | -0.071 | 17.7% | 39.1% | 67.5% | 188 | 24.3% |
+| B1 | 4062 | 30.8% | 0.498 | +0.094 | 17.7% | 41.9% | 74.3% | 188 | 22.9% |
+| B2_volume | 4062 | 27.8% | 0.574 | +0.006 | 20.2% | 45.9% | 72.6% | 188 | 21.1% |
+| B2_volume_built | 4062 | 29.1% | 0.589 | +0.004 | 18.3% | 43.8% | 71.6% | 188 | 23.3% |
+
+B3, the comparison products, is not in these tables.
+
+Shuffled-target check passes: on shuffled ward populations the model's median error is 35.5% against 34.0% for B0b on the same folds (mark: the model may not be more than 2 points lower).
+
+Settings chosen by the inner folds: fold 0 setting 29, fold 1 setting 29, fold 2 setting 27, fold 3 setting 2, fold 4 setting 2. Search space SHA-256 `d12ba45a556370f6`, the fixed space.
 <!-- national:random_5fold:end -->
 
 ### Error analysis, district-grouped 5-fold
