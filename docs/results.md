@@ -323,14 +323,61 @@ Settings chosen by the inner folds: fold 0 setting 29, fold 1 setting 29, fold 2
 
 ### Error analysis, district-grouped 5-fold
 
-Not run yet. Filled by `uv run wardpop evaluate` (task T3.5, decision M25): the model's ward
+Run on 8 December 2026 by `uv run wardpop evaluate` (task T3.5, decision M25): the model's ward
 metrics per settlement type and per province, the median municipal error per province, and
 Moran's I on the log errors. Settlement types come from fixed rules on building features only,
 written down on 26 November 2026 before any per-type table existed. Coverage per type waits for
 the national intervals (T4.1).
 
 <!-- errors:district_5fold:start -->
+District-grouped 5-fold, out-of-fold for all 4468 wards. Settlement types come from fixed rules on building features only, set before this table existed (decision M25). A type with fewer than 30 wards is pooled with the other small types.
+
+| Settlement type | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% |
+|---|---|---|---|---|---|---|---|
+| Dense small-structure | 1090 | 16.5% | 0.270 | -0.013 | 32.8% | 68.2% | 93.6% |
+| Suburban | 360 | 25.2% | 0.391 | +0.031 | 18.6% | 49.4% | 82.5% |
+| Small town | 460 | 18.8% | 0.313 | +0.004 | 27.6% | 65.0% | 90.0% |
+| Rural village | 2036 | 15.9% | 0.305 | +0.031 | 33.6% | 69.7% | 92.4% |
+| Farmland | 489 | 27.8% | 0.469 | +0.074 | 20.7% | 46.8% | 75.5% |
+| Types with fewer than 30 wards each, pooled | 33 | 94.1% | 1.611 | +0.083 | 0.0% | 12.1% | 18.2% |
+
+By province, in province code order. Municipal error sums each municipality's out-of-fold ward estimates and compares the sum with the summed Stats SA ward figures. Only the median over each province's municipalities is shown; no municipality is listed (decision W11).
+
+| Province | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| WC | 406 | 22.5% | 0.354 | -0.077 | 24.1% | 54.9% | 86.9% | 25 | 11.2% |
+| EC | 710 | 19.1% | 0.350 | +0.062 | 26.9% | 64.2% | 90.3% | 33 | 10.5% |
+| NC | 232 | 32.4% | 0.663 | +0.212 | 15.5% | 39.2% | 69.8% | 26 | 22.0% |
+| FS | 319 | 17.3% | 0.289 | +0.087 | 30.7% | 64.6% | 87.8% | 19 | 10.8% |
+| KZN | 901 | 15.2% | 0.268 | -0.006 | 34.3% | 70.8% | 93.2% | 44 | 8.5% |
+| NW | 403 | 17.3% | 0.317 | +0.083 | 31.5% | 64.0% | 87.6% | 18 | 10.9% |
+| GT | 529 | 19.5% | 0.466 | -0.110 | 27.4% | 61.2% | 89.0% | 9 | 10.8% |
+| MP | 400 | 17.7% | 0.307 | +0.027 | 31.0% | 66.2% | 87.2% | 17 | 11.5% |
+| LIM | 568 | 13.6% | 0.257 | +0.056 | 36.8% | 72.5% | 94.7% | 22 | 12.3% |
+
+Moran's I of the log errors is 0.363 (about -0.0002 expected with no clustering), p = 0.001 from 999 permutations. 4468 wards have at least one neighbour, with 5.8 on average; 0 have none and are left out. Neighbours are wards whose 2020 polygons lie within 10 m of each other, and each ward's neighbours share a weight of 1 (decision M25). The log errors cluster in space: neighbouring wards tend to differ from Stats SA's figures in the same direction. That may point to a regional factor the building features do not carry, such as household size.
+
+A difference between a model estimate and Stats SA's figure shows that two methods disagree. It does not show which is closer.
 <!-- errors:district_5fold:end -->
+
+### What the T3.5 tables show (8 December 2026)
+
+- Model estimates and Stats SA's figures differ least in rural villages (15.9% median) and dense
+  small-structure wards (16.5%), and most in farmland (27.8%) and suburban wards (25.2%).
+- The 33 wards in the pooled small types differ by 94.1% at the median, and only 18.2% are
+  within 50%. The pooled mean signed error averages large differences in both directions, so
+  its small value does not mean the estimates there are balanced. Building footprints may say
+  little about how many people live in a tall building or in a very empty ward. These wards may
+  need their own caveat on the site; R2 decides.
+- By province, the Northern Cape differs most (32.4%) and the model estimates there run higher
+  than Stats SA's figures on average (mean signed log error +0.21). In Gauteng and the Western
+  Cape they run lower (-0.11 and -0.08). Limpopo (13.6%) and KwaZulu-Natal (15.2%) differ least.
+- Summed to municipalities, the median difference is 8.5% to 12.3% in every province except the
+  Northern Cape (22.0%).
+- Moran's I is 0.36 (p = 0.001, the smallest possible with 999 permutations): neighbouring
+  wards tend to differ from Stats SA's figures in the same direction, so the differences are not
+  spread at random across wards. Per-ward errors stay private in
+  `data/processed/errors/`; no map is drawn.
 
 ### Ablations, district-grouped 5-fold
 
