@@ -493,3 +493,15 @@ def test_a_file_that_cannot_be_read_exits_with_a_message_not_a_traceback(
     assert chain.go() == 1
     assert "could not read a file for stage a" in chain.errors[0]
     assert chain.runs == []
+
+
+def test_pilot_training_refuses_a_national_features_table(tmp_path: Path) -> None:
+    from wardpop.pipeline import StageError, refuse_national_features
+
+    features = tmp_path / "features.parquet"
+    refuse_national_features(features)  # no meta yet: nothing to refuse
+    features.with_suffix(".meta.json").write_text(json.dumps({"province": "WC"}), "utf-8")
+    refuse_national_features(features)
+    features.with_suffix(".meta.json").write_text(json.dumps({"province": "ZA"}), "utf-8")
+    with pytest.raises(StageError, match="national table"):
+        refuse_national_features(features)

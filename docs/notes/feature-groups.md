@@ -151,4 +151,6 @@ The pilot pipeline (`wardpop all`) still builds the Western Cape table. Its pilo
 include `random_5fold`, which covers every ward, so a national table under the pilot stages
 would put national scores into the Western Cape pilot results and release. A one-province run
 therefore refuses to replace a stored national table, and `wardpop all` stops at the features
-stage until the pilot and national runs are separated. That is a decision for Ubayd.
+stage until the pilot and national runs are separated. The pilot train stages refuse a
+national table too, because `--from` and `--only` skip the features stage. Separating the
+runs is a decision for Ubayd.
