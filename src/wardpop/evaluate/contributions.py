@@ -425,43 +425,43 @@ def draw_figures(figures: pl.DataFrame, out_dir: Path) -> tuple[Path, Path]:
     labels = [GROUP_LABELS[name] for name in names]
     pooled = groups["mean_abs_contribution"].to_list()
     out_dir.mkdir(parents=True, exist_ok=True)
-    plt.rcParams.update({"svg.hashsalt": "wardpop-t33", "font.size": 10})
-    metadata: dict[str, str | None] = {"Date": None, "Creator": None}
+    with plt.rc_context({"svg.hashsalt": "wardpop-t33", "font.size": 10}):
+        metadata: dict[str, str | None] = {"Date": None, "Creator": None}
 
-    fig, ax = plt.subplots(figsize=(9, 4.6))
-    ax.barh(labels, pooled, color=BAR_COLOUR)
-    for y, value in enumerate(pooled):
-        ax.text(value, y, f" {value:.3f}", va="center", fontsize=9)
-    ax.set_xlim(0, max(pooled) * 1.15)
-    ax.set_xlabel(
-        "Mean absolute contribution to predicted log density\n(0.1 is about a 10% change)"
-    )
-    ax.set_title("Which feature groups move the model estimate\n(out-of-fold, district folds)")
-    ax.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout()
-    group_path = out_dir / GROUP_FIGURE
-    fig.savefig(group_path, format="svg", metadata=metadata)
-    plt.close(fig)
+        fig, ax = plt.subplots(figsize=(9, 4.6))
+        ax.barh(labels, pooled, color=BAR_COLOUR)
+        for y, value in enumerate(pooled):
+            ax.text(value, y, f" {value:.3f}", va="center", fontsize=9)
+        ax.set_xlim(0, max(pooled) * 1.15)
+        ax.set_xlabel(
+            "Mean absolute contribution to predicted log density\n(0.1 is about a 10% change)"
+        )
+        ax.set_title("Which feature groups move the model estimate\n(out-of-fold, district folds)")
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        group_path = out_dir / GROUP_FIGURE
+        fig.savefig(group_path, format="svg", metadata=metadata)
+        plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(9, 4.6))
-    for y, name in enumerate(names):
-        values = by_fold.filter(pl.col("group") == name)["mean_abs_contribution"].to_list()
-        ax.scatter(values, [y] * len(values), color=FOLD_COLOUR, s=22, label=None)
-    ax.scatter(pooled, range(len(names)), color=BAR_COLOUR, marker="|", s=300, linewidths=2)
-    ax.set_yticks(range(len(names)), labels)
-    ax.set_xscale("log")
-    ax.set_xlabel(
-        "Mean absolute contribution, log scale\n"
-        "(grey dot: one of the 5 folds; blue bar: all folds pooled)"
-    )
-    ax.set_title("Do the five fold models agree? (district folds)")
-    ax.grid(axis="x", color="#dddddd", linewidth=0.6)
-    ax.set_axisbelow(True)
-    ax.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout()
-    fold_path = out_dir / FOLD_FIGURE
-    fig.savefig(fold_path, format="svg", metadata=metadata)
-    plt.close(fig)
+        fig, ax = plt.subplots(figsize=(9, 4.6))
+        for y, name in enumerate(names):
+            values = by_fold.filter(pl.col("group") == name)["mean_abs_contribution"].to_list()
+            ax.scatter(values, [y] * len(values), color=FOLD_COLOUR, s=22, label=None)
+        ax.scatter(pooled, range(len(names)), color=BAR_COLOUR, marker="|", s=300, linewidths=2)
+        ax.set_yticks(range(len(names)), labels)
+        ax.set_xscale("log")
+        ax.set_xlabel(
+            "Mean absolute contribution, log scale\n"
+            "(grey dot: one of the 5 folds; blue bar: all folds pooled)"
+        )
+        ax.set_title("Do the five fold models agree? (district folds)")
+        ax.grid(axis="x", color="#dddddd", linewidth=0.6)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fold_path = out_dir / FOLD_FIGURE
+        fig.savefig(fold_path, format="svg", metadata=metadata)
+        plt.close(fig)
     return group_path, fold_path
 
 

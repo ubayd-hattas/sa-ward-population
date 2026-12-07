@@ -419,18 +419,23 @@ The tables above hold the same numbers as the figures. Figures from `uv run ward
 
 ### What the T3.3 tables show (8 December 2026)
 
-- The 2022 building level carries the model. Its contribution (1.56 in log density) is about
-  five times the next group, and removing it raises the median error the most (+0.9 points, +1.2
-  outside the Western Cape). Building count per km2 alone gives 1.40 of the 1.56.
+- The 2022 building level has by far the largest contribution (1.56 in log density, about five
+  times the next group), and removing it raises the median error the most (+0.9 points, +1.2
+  outside the Western Cape). That cost is small next to its contribution: building signal also
+  sits in the V3 size group and GHSL, which probably stand in for it when it is removed.
+  Building count per km2 alone has a mean absolute contribution of 1.40.
 - Every other group changes the median error by half a point or less. Removing night lights
   (-0.4) or shape and context (-0.3) lowers it slightly. Each row is one run of the search, with
   no repeat to measure how much a rerun moves the figure, so changes this small are not read as
   a finding here; R2 decides what they mean.
 - Shape and context has the second largest contribution (0.32, mostly ward area) yet removing it
-  does not raise the error. The model can recover the same information from other columns, so a
-  large contribution does not by itself mean a group is needed. This is why both checks are run.
+  does not raise the error. The model probably recovers the same information from other columns,
+  so a large contribution does not by itself mean a group is needed. This is why both checks are
+  run.
 - Intensive features only (no ward area, no ward totals, F8) raises the median error by 0.6
-  points: most of the signal is building density, not how wards are drawn.
+  points and the mean log error by about as much as removing the building level group. The row
+  removes ward area and 15 building and other totals together, so it does not separate the two.
 - The five fold models agree on the top three groups (building level, shape and context, size
   distribution, second figure). Below those the order changes from fold to fold. Relative to its
-  size, the spread is widest for shape and context (0.20 to 0.40).
+  size, the spread is widest for night lights (0.031 to 0.064) and growth (0.011 to 0.023);
+  shape and context ranges from 0.20 to 0.40.
