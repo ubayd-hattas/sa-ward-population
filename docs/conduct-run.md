@@ -67,16 +67,20 @@ section of `docs/implementation-plan.md`, in that order. Command:
 /loop /conduct docs/implementation-plan.md local 1 cloud 0. Follow docs/conduct-run.md, stage G.
 ```
 
-For stage G these rules replace the "Stops for Ubayd" rule above:
+For stage G, decision P13 sets the stops. In short:
 
 - Reviews R2, R3 and R4 do not stop the run. The conductor starts each one as a fresh Opus
-  subagent at xhigh with no part in the code, gives it `docs/review-checklist.md` and the
+  session or subagent at xhigh with no part in the code, gives it `docs/review-checklist.md` and the
   review notes, and acts on its verdict. A change list is built and then rechecked by
-  another fresh reviewer before the run moves on.
-- The run stops for Ubayd only for: the MDB reply and its terms (W12), an Earth Engine
+  another fresh Opus reviewer at xhigh against the same checklist sections, who appends to
+  `docs/review-notes/<ID>.md`. A no-go that is not a buildable change list stops the run
+  for Ubayd.
+- The run stops for Ubayd for: the MDB reply and its terms (W12), an Earth Engine
   sign-in or quota reading, a production deploy, removing `noindex`, making the repo
-  public, work in another repo, and posts. A stop goes into the hq status file's
+  public, work in another repo, posts, and a verdict that needs a standing decision
+  changed. Every other stop in `CLAUDE.md` and above still applies (method, licence and
+  framing decisions, `data/raw`, secrets, branch protection, DNS). A stop goes into the hq status file's
   "Needs you" with a link and a time estimate, and the run carries on with any step that
   does not depend on it.
-- A preview deploy behind Vercel Authentication is allowed (P15). A production deploy is not.
+- A preview deploy behind Vercel Authentication is allowed, with the exact command in P15. A production deploy is not.
 - Real-data runs stay in the main checkout, from merged code, one at a time.
