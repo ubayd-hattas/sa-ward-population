@@ -396,6 +396,11 @@ def sandbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "data" / "interim")
     monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "data" / "processed")
     monkeypatch.setattr(config, "EE_DIR", tmp_path / "data" / "interim" / "ee")
+    # Set when the module is imported, so moving EE_DIR does not move it: `train-b3` would
+    # otherwise hash the real comparison sums of the checkout.
+    from wardpop.ee import gridded
+
+    monkeypatch.setattr(gridded, "COMPARISON_DIR", tmp_path / "data" / "interim" / "ee" / "cmp")
     return tmp_path
 
 
