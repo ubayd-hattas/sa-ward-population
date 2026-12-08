@@ -24,7 +24,7 @@ uv run wardpop ee group --group lights_2022 --province WC
 
 In order: `ingest`, `ee` (a check only), `features` (the national table, `--province ZA`), `folds`, `train-baselines` (B0 to B2 on `district_5fold`, `province_lopo` and `random_5fold`), `train-national` (the national model with its nested search, the longest stage).
 
-`train-*` also update the national tables in `docs/results.md`, as `wardpop train` does. They write the national files (`baselines_national_<scheme>`, `gbm_national_<scheme>`) and the national sections only (decision P16). A rerun of `train-baselines` drops any B3 rows, so run `wardpop train --model b3` again after it.
+`train-*` also update the national tables in `docs/results.md`, as `wardpop train` does. They write the national files (`baselines_national_<scheme>`, `gbm_national_<scheme>`) and the national sections only (decision P16). A rerun of `train-baselines` drops any B3 rows, so run `wardpop train --model b3` again after it. B3 is not a stage yet: `train --model b3` rewrites a `train-baselines` output file, so the next `all` sees a changed output, reruns the baselines and the national model, and the B3 rows are gone again. A B3 stage in `all` is left to steps G2 and G7b.
 
 ## The pilot
 
@@ -38,7 +38,7 @@ uv run wardpop train --model municipal
 uv run wardpop export --pilot
 ```
 
-The `pilot_wc` folds hold Western Cape wards only, so these work on the national features table too. The pilot `random_5fold` runs need the Western Cape table: on the national table `train --model baselines --scheme random_5fold` is a national run, and `train --model gbm --scheme random_5fold` is refused.
+The `pilot_wc` folds hold Western Cape wards only, so the `pilot_wc` train commands score the same 406 wards on the national features table too; a test checks this for the baselines. The pilot `random_5fold` runs need the Western Cape table: on the national table `train --model baselines --scheme random_5fold` is a national run, and `train --model gbm --scheme random_5fold` is refused. `export --pilot` checks that every pilot run, `random_5fold` included, was made from the same features file, so a pilot export needs the whole pilot chain rerun on the Western Cape table (`wardpop features --province WC`, after moving the national table aside). That rewrites `data/release/pilot-<version>/`, so do it only on purpose. Not tested on real data.
 
 The crosswalk is not part of `all`. It is a tested negative result that feeds no model (decisions M8 and M9), and a rerun would overwrite the recorded test report. `wardpop crosswalk` stays available by hand.
 

@@ -220,6 +220,17 @@ def test_a_pilot_scheme_on_the_national_table_stays_the_pilot(country: Country) 
     assert scope.results_key == "baselines:pilot_wc"
     assert table.height == 6 * WARDS_PER_DISTRICT
 
+    # Run by hand, it writes the pilot file and section and nothing national.
+    before = country.results.read_text(encoding="utf-8")
+    output = invoke("train", "--model", "baselines", "--scheme", "pilot_wc")
+    assert baselines.SCHEME_LABELS["pilot_wc"] in output
+    written = pl.read_parquet(country.predictions / "baselines_pilot_wc.parquet")
+    assert written["ward_id"].n_unique() == 6 * WARDS_PER_DISTRICT
+    assert f"| B0b | {6 * WARDS_PER_DISTRICT} |" in country.section("baselines:pilot_wc")
+    assert not list(country.predictions.glob("baselines_national_*"))
+    after = country.results.read_text(encoding="utf-8")
+    assert after.split("\n## National\n")[1] == before.split("\n## National\n")[1]
+
 
 def test_the_western_cape_table_keeps_the_pilot_scope(country: Country) -> None:
     """On the Western Cape table `random_5fold` is the pilot, and a national scheme is
