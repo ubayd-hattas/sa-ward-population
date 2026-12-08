@@ -491,8 +491,8 @@ NATIONAL_CALIBRATION = pa.DataFrameSchema(
 )
 
 # Coverage of the national intervals per grouping, group and level. `fold` rows also carry the
-# fold's calibration count and adjustment. Private file: `docs/results.md` shows a breakdown
-# only when every group in it is large enough (decision M28).
+# fold's calibration count and adjustment. Private file: `docs/results.md` shows the
+# breakdowns only when every group is large enough; otherwise the run stops (decision M25).
 INTERVAL_GROUPINGS = (
     "all",
     "outside_western_cape",

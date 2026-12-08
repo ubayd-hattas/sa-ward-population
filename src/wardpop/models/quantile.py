@@ -78,9 +78,11 @@ INTERVAL_RULE = (
     "moved out to the T3.2 estimate where it lies outside; never narrowed"
 )
 PUBLICATION_RULE = (
-    "a breakdown goes into results.md whole or not at all: every group at least 30 wards, "
-    "settlement types pooled first (M25); the row outside the Western Cape only if the Western "
-    "Cape also has at least 30 wards"
+    "M25: settlement types under 30 wards are pooled; if that pool, any fold, province or "
+    "settlement-type group, the Western Cape or the wards outside it hold fewer than 30 wards, "
+    "or a province holds a single municipality, the private files are written, no breakdown "
+    "row goes into results.md and the command stops for Ubayd; otherwise every breakdown is "
+    "published (M27)"
 )
 HELD_OUT = {"district_5fold": "districts", "province_lopo": "provinces"}
 SCHEME_LABELS = {
@@ -538,16 +540,36 @@ def coverage_table(
     return validated
 
 
-def publishable(coverage: pl.DataFrame, grouping: str) -> bool:
-    """Whether a breakdown may go into results.md (decision M28, PUBLICATION_RULE)."""
-    rows = coverage.filter(pl.col("grouping") == grouping)
-    if rows.height == 0:
-        return False
-    if grouping == "outside_western_cape":
-        total = int(coverage.filter(pl.col("grouping") == "all")["wards"][0])
-        outside = int(rows["wards"][0])
-        return outside >= MIN_PUBLIC_WARDS and total - outside >= MIN_PUBLIC_WARDS
-    return bool((rows["wards"] >= MIN_PUBLIC_WARDS).all())
+def publication_stops(coverage: pl.DataFrame, wards: pl.DataFrame) -> list[str]:
+    """Why no breakdown may go into results.md (M25, which M28 follows). Empty if all may.
+
+    `wards` has one row per ward with `province` and `muni_code`. A group under 30 wards, or a
+    province of one municipality, could be singled out, so it stops publication of every
+    breakdown, as M25 stops the error tables; the private files are written before this.
+    """
+    n = MIN_PUBLIC_WARDS
+    stops = []
+    if coverage.filter(pl.col("grouping") == "settlement_type_public").height == 0:
+        stops.append(f"the settlement types under {n} wards hold fewer than {n} wards together")
+    for grouping, what in (
+        ("fold", "folds"),
+        ("province", "provinces"),
+        ("settlement_type_public", "settlement-type groups"),
+    ):
+        small = coverage.filter((pl.col("grouping") == grouping) & (pl.col("wards") < n))
+        names = small["group"].unique(maintain_order=True).to_list()
+        if names:
+            stops.append(f"{len(names)} {what} hold fewer than {n} wards: {', '.join(names)}")
+    total = int(coverage.filter(pl.col("grouping") == "all")["wards"][0])
+    outside_rows = coverage.filter(pl.col("grouping") == "outside_western_cape")["wards"]
+    outside = int(outside_rows[0]) if outside_rows.len() else 0
+    if outside < n or total - outside < n:
+        stops.append(f"the Western Cape or the wards outside it hold fewer than {n} wards")
+    municipalities = wards.group_by("province").agg(pl.col("muni_code").n_unique().alias("n"))
+    single = sorted(municipalities.filter(pl.col("n") < 2)["province"].to_list())
+    if single:
+        stops.append(f"{len(single)} provinces hold a single municipality: {', '.join(single)}")
+    return stops
 
 
 # Running on the stored files ---------------------------------------------------------------
@@ -727,7 +749,7 @@ def run_national_intervals(
     if unnamed:
         raise IntervalError(f"province codes with no name in the ward table: {sorted(unnamed)}")
     wards = (
-        table.select("ward_id", pl.col(TARGET).alias("actual"), "province_code")
+        table.select("ward_id", pl.col(TARGET).alias("actual"), "province_code", "muni_code")
         .with_columns(
             pl.col("province_code").replace_strict(names, return_dtype=pl.String).alias("province")
         )
@@ -741,7 +763,7 @@ def run_national_intervals(
         }
         for level in levels
     }
-    published = {g: publishable(coverage, g) for g in schemas.INTERVAL_GROUPINGS if g != "all"}
+    stops = publication_stops(coverage, wards)
     paths = output_paths(scheme)
     meta: dict[str, object] = {
         "written": datetime.date.today().isoformat(),
@@ -767,7 +789,7 @@ def run_national_intervals(
         "seconds": round(seconds, 1),
         "adjustments": calibrated.adjustments.to_dicts(),
         "collapsed_and_widened": counts,
-        "published": published,
+        "publication_stops": stops,
         "coverage": coverage.to_dicts(),
     }
     if track:
@@ -844,12 +866,23 @@ def _group_table(
 
 
 def coverage_markdown(run: IntervalRun) -> str:
-    """The coverage tables and the sentences that must stand beside them (checklist C6)."""
+    """The coverage tables and the sentences that must stand beside them (checklist C6).
+
+    Refused, with the reasons, when a small group stops publication (M25): then nothing of
+    this run goes into results.md, and the private files already written stay as they are.
+    """
     meta, coverage = run.meta, run.coverage
+    stops = meta["publication_stops"]
+    assert isinstance(stops, list)
+    if stops:
+        raise IntervalError(
+            f"no coverage breakdown can go into docs/results.md: {'; '.join(stops)}. "
+            "The private files are written, and no row was added to results.md. A small group "
+            "could be singled out by subtraction from the published rows, so this stops here "
+            "for Ubayd (decision M25)."
+        )
     scheme = str(meta["scheme"])
     held = HELD_OUT[scheme]
-    published = meta["published"]
-    assert isinstance(published, dict)
     overall = coverage.filter(
         (pl.col("grouping") == "all") & (pl.col("level") == HEADLINE_LEVEL)
     ).row(0, named=True)
@@ -862,7 +895,6 @@ def coverage_markdown(run: IntervalRun) -> str:
     collapsed = " / ".join(str(counts[str(v)]["collapsed"]) for v in levels)
     widened = " / ".join(str(counts[str(v)]["widened"]) for v in levels)
     type_names = {**typology.TYPE_LABELS, errors.POOLED: errors.POOLED_LABEL}
-    withheld = []
     parts = [
         f"{SCHEME_LABELS[scheme]}. Out-of-fold 50%, 80% and 90% intervals for all "
         f"{meta['wards']} wards, around the national model estimates above, by conformalized "
@@ -872,14 +904,9 @@ def coverage_markdown(run: IntervalRun) -> str:
         "ward's fold.",
         "",
     ]
-    overall_groupings = ["all"]
-    if published.get("outside_western_cape"):
-        overall_groupings.append("outside_western_cape")
-    else:
-        withheld.append("the row outside the Western Cape")
     parts += [
         _group_table(
-            coverage.filter(pl.col("grouping").is_in(overall_groupings)).with_columns(
+            coverage.filter(pl.col("grouping").is_in(["all", "outside_western_cape"])).with_columns(
                 pl.lit("overall").alias("grouping")
             ),
             "overall",
@@ -893,10 +920,7 @@ def coverage_markdown(run: IntervalRun) -> str:
         ("province", "Province", {}),
         ("settlement_type_public", "Settlement type", type_names),
     ):
-        if published.get(grouping):
-            parts += [_group_table(coverage, grouping, label, names), ""]
-        else:
-            withheld.append(f"the {label.lower()} table")
+        parts += [_group_table(coverage, grouping, label, names), ""]
     parts += [
         f"Coverage of the 90% interval over all {overall['wards']} wards is "
         f"{_pct(overall['coverage'])}, {verdict} the {100 * low:.0f} to {100 * high:.0f}% target "
@@ -913,12 +937,6 @@ def coverage_markdown(run: IntervalRun) -> str:
     ]
     if scheme == "province_lopo":
         parts += ["Each fold here is one province, so the fold rows repeat the province rows.", ""]
-    if withheld:
-        parts += [
-            f"Left out of this page because a group holds fewer than {MIN_PUBLIC_WARDS} wards: "
-            f"{', '.join(withheld)} (decision M28).",
-            "",
-        ]
     parts += [
         "The interval covers model error only. It does not cover uncertainty in Stats SA's "
         "ward figures or in the census itself. A difference between a model estimate and "

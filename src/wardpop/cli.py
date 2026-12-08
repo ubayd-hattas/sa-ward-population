@@ -812,6 +812,9 @@ def train(
 
             try:
                 interval_run = quantile.run_national_intervals(scheme, track=track)
+                # Refused when a small group stops publication (M25): the private files are
+                # written by then, and results.md is left alone.
+                table = quantile.coverage_markdown(interval_run)
             except (quantile.IntervalError, TuningError, ModelError) as err:
                 raise BaselineError(str(err)) from err
             path = interval_run.path
@@ -821,7 +824,6 @@ def train(
             coverage_inside = coverage_target[0] <= overall <= coverage_target[1]
             outside_note = "Published as measured (decision M27)."
             key = quantile.results_key(scheme)
-            table = quantile.coverage_markdown(interval_run)
         elif model == "municipal":  # pilot municipal summary from stored files (M23)
             from wardpop.models.municipal import MunicipalError, run_municipal, summary_markdown
 

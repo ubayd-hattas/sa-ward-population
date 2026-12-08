@@ -1,8 +1,9 @@
 """Pilot and national runs write to different places (task G1, R2 open questions 2 and 5).
 
 A synthetic country stands in for the real data: 52 districts in three provinces, six of them
-in the Western Cape (province code "1"), four wards each, so the real `folds` stage accepts
-it. The features table covers every ward, as the national table does.
+in the Western Cape (province code "1"), five wards each, so the real `folds` stage accepts
+it. The features table covers every ward, as the national table does. Every group the national
+intervals publish holds at least 30 wards, so their stage runs to the end (decision M25).
 
 The pilot files and the pilot half of `docs/results.md` (everything above `## National`) are
 seeded first. Every national run, by hand and through `wardpop all`, must leave them byte for
@@ -29,7 +30,8 @@ from wardpop.models.baselines import TARGET
 REPO = Path(__file__).resolve().parents[1]
 # Province code, province, number of districts. 52 district groups, as `check_folds` expects.
 PROVINCES = (("1", "WC", 6), ("2", "EC", 23), ("7", "GT", 23))
-WARDS_PER_DISTRICT = 4
+# Five, so the Western Cape holds 30 wards: a province under 30 stops the interval stage (M25).
+WARDS_PER_DISTRICT = 5
 TINY = (
     tuning.Setting(0, 2, 4, 10, 0.1, 20, 0.9, 0.8, 1.0),
     tuning.Setting(1, 3, 8, 10, 0.1, 30, 0.7, 1.0, 0.0),
@@ -80,6 +82,10 @@ def synthetic_country(seed: int = 0) -> tuple[pl.DataFrame, pl.DataFrame, pl.Dat
     data["building_count"] = count
     data["building_volume_m3"] = count * rng.uniform(50.0, 400.0, n)
     data["building_volume_built_m3"] = count * rng.uniform(40.0, 300.0, n)
+    # At least 10 buildings per km2 with small footprints makes every ward a rural village
+    # under the M25 rules. From 1 per km2, about 9% would be farmland, a pool under 30 wards
+    # that stops the interval stage.
+    data["building_count_per_km2"] = 10.0 + 0.9 * np.asarray(data["building_count_per_km2"])
     features = pl.DataFrame(
         {"ward_id": ids, "boundary_year": [2020] * n, **data},
         schema_overrides={"boundary_year": pl.Int16},
@@ -216,10 +222,9 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         assert (country.predictions / f"intervals_national_{scheme}.parquet").is_file()
         section = country.section(f"national_intervals:{scheme}")
         assert f"| All wards | {country.wards.height} |" in section
-        # The Western Cape here has 24 wards, so the breakdowns that would single it out are
-        # left out of the page (decision M28).
-        assert "Left out of this page" in section
-        assert "| WC |" not in section  # the province table, named as in the ward table
+        # Every group holds at least 30 wards, so every breakdown is published (M25, M27).
+        assert "| WC |" in section  # the province table, named as in the ward table
+        assert "| Rural village |" in section
     assert not (country.predictions / "intervals_national_random_5fold.parquet").exists()
     assert country.pilot_state() == country.pilot_before
 

@@ -407,7 +407,7 @@ def test_calibration_and_coverage_schemas_refuse_bad_rows() -> None:
 # Publication of breakdowns ------------------------------------------------------------------
 
 
-def test_small_groups_are_pooled_or_withheld() -> None:
+def test_small_settlement_types_are_pooled() -> None:
     types = pl.Series("settlement_type", ["suburban"] * 40 + ["sparse"] * 20 + ["farmland"] * 15)
     pooled = quantile.pooled_types(types)
     assert pooled is not None
@@ -421,26 +421,52 @@ def test_small_groups_are_pooled_or_withheld() -> None:
     )
     assert quantile.MIN_PUBLIC_WARDS == errors.MIN_PUBLIC_WARDS == 30
 
-    def coverage(groups: dict[str, int], total: int) -> pl.DataFrame:
-        rows = [("all", "All wards", total), *(("province", g, n) for g, n in groups.items())]
-        return pl.DataFrame(
-            {
-                "grouping": [r[0] for r in rows],
-                "group": [r[1] for r in rows],
-                "wards": [r[2] for r in rows],
-            }
-        )
 
-    assert quantile.publishable(coverage({"A": 30, "B": 40}, 70), "province")
-    assert not quantile.publishable(coverage({"A": 29, "B": 41}, 70), "province")
-    outside = pl.DataFrame(
-        {"grouping": ["all", "outside_western_cape"], "group": ["a", "b"], "wards": [110, 75]}
+def _group_sizes(**changes: dict[str, int]) -> pl.DataFrame:
+    """Coverage rows with ward counts only: 200 wards, 60 of them in the Western Cape."""
+    groups = {
+        "all": {quantile.ALL_LABEL: 200},
+        "outside_western_cape": {quantile.OUTSIDE_LABEL: 140},
+        "fold": {"0": 100, "1": 100},
+        "province": {"Western Cape": 60, "Eastern Cape": 140},
+        "settlement_type_public": {"suburban": 120, errors.POOLED: 80},
+        **changes,
+    }
+    rows = [(g, name, n) for g, members in groups.items() for name, n in members.items()]
+    return pl.DataFrame(
+        {
+            "grouping": [r[0] for r in rows],
+            "group": [r[1] for r in rows],
+            "wards": [r[2] for r in rows],
+        }
     )
-    assert quantile.publishable(outside, "outside_western_cape")
-    # 100 - 80 leaves 20 Western Cape wards, which subtraction would single out.
-    assert not quantile.publishable(
-        outside.with_columns(pl.Series("wards", [100, 80])), "outside_western_cape"
-    )
+
+
+def _municipalities(eastern_cape: tuple[str, ...] = ("M3", "M4")) -> pl.DataFrame:
+    rows = [("Western Cape", m) for m in ("M1", "M2")] + [("Eastern Cape", m) for m in eastern_cape]
+    return pl.DataFrame({"province": [r[0] for r in rows], "muni_code": [r[1] for r in rows]})
+
+
+def test_each_small_group_stops_publication() -> None:
+    # Decision M25, which M28 follows: a group under 30 wards, the pool of small types under 30
+    # or a province of one municipality stops every breakdown, not just its own row.
+    assert quantile.publication_stops(_group_sizes(), _municipalities()) == []
+    cases = {
+        "settlement types under 30": _group_sizes(settlement_type_public={}),
+        "provinces hold fewer than 30 wards: Western Cape": _group_sizes(
+            province={"Western Cape": 29, "Eastern Cape": 171}
+        ),
+        "folds hold fewer than 30 wards: 1": _group_sizes(fold={"0": 171, "1": 29}),
+        # 200 - 180 leaves 20 Western Cape wards, which subtraction would single out.
+        "the Western Cape or the wards outside it": _group_sizes(
+            outside_western_cape={quantile.OUTSIDE_LABEL: 180}
+        ),
+    }
+    for reason, coverage in cases.items():
+        stops = quantile.publication_stops(coverage, _municipalities())
+        assert len(stops) == 1 and reason in stops[0], (reason, stops)
+    single = quantile.publication_stops(_group_sizes(), _municipalities(("M3",)))
+    assert single == ["1 provinces hold a single municipality: Eastern Cape"]
 
 
 # The method is pinned -----------------------------------------------------------------------
@@ -449,7 +475,7 @@ def test_small_groups_are_pooled_or_withheld() -> None:
 def test_the_method_is_pinned() -> None:
     assert quantile.method_sha256() == config.NATIONAL_INTERVAL_SHA256
     assert config.NATIONAL_INTERVAL_SHA256 == (
-        "9e9d2681ec82f5b8cbf25dbe53f3942a674c44db33fdce7b9b50e609a6a710cc"
+        "33c1af6316f36e28ed945837368232e6710e6cc705dc44376dbb24f4bc7180f6"
     )
     assert config.NATIONAL_INTERVAL_SCHEMES == ("district_5fold", "province_lopo")
     assert quantile.alphas() == (0.05, 0.1, 0.25, 0.75, 0.9, 0.95)
@@ -594,13 +620,7 @@ def test_run_writes_an_interval_for_every_ward_and_level(
         ).mean()
         stored_row = coverage.filter((pl.col("grouping") == "all") & (pl.col("level") == level))
         assert stored_row["coverage"][0] == pytest.approx(inside)
-    assert district_run.meta["published"] == {
-        "outside_western_cape": True,
-        "fold": True,
-        "province": True,
-        "settlement_type": True,
-        "settlement_type_public": True,
-    }
+    assert district_run.meta["publication_stops"] == []
 
 
 def test_alike_synthetic_districts_are_covered_about_as_often_as_intended(
@@ -660,7 +680,6 @@ def test_train_national_intervals_writes_the_results_sections(national_files: pl
     for text in (district, province):
         assert "model error only" in text
         assert "guarantee" not in text.lower()  # review checklist C6
-        assert "Left out of this page" not in text
 
 
 def test_train_national_intervals_outside_the_target_is_recorded_not_hidden(
@@ -674,6 +693,38 @@ def test_train_national_intervals_outside_the_target_is_recorded_not_hidden(
     assert "outside the 88 to 92% target" in result.output
     assert "decision M27" in result.output
     assert "Updated docs/results.md" in result.output
+
+
+def test_a_small_province_stops_the_run_before_results_md(
+    national_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # District D0 (24 wards) becomes a province of its own. Its coverage row could single it
+    # out, so the run writes its private files, adds nothing to results.md and stops (M25).
+    small = national_files.with_columns(
+        pl.when(pl.col("district_code") == "D0")
+        .then(pl.lit("4"))
+        .otherwise(pl.col("province_code"))
+        .alias("province_code")
+    )
+    monkeypatch.setattr(tuning, "load_national_table", lambda scheme: small)
+    monkeypatch.setattr(quantile, "_province_names", lambda: {**PROVINCE_NAMES, "4": "Free State"})
+    # Fewer rounds stand in for the fixed 300, with their own method hash.
+    monkeypatch.setattr(config, "NATIONAL_INTERVAL_ROUNDS", 20)
+    monkeypatch.setattr(config, "NATIONAL_INTERVAL_SHA256", quantile.method_sha256())
+    doc = config.REPO_ROOT / "docs" / "results.md"
+    before = doc.read_bytes()
+    result = CliRunner().invoke(
+        app, ["train", "--model", "national-intervals", "--scheme", "district_5fold", "--no-track"]
+    )
+    assert result.exit_code != 0, result.output
+    assert "decision M25" in result.output
+    assert "Free State" in result.output
+    paths = quantile.output_paths("district_5fold")
+    for path in paths:
+        assert path.is_file(), path
+    assert doc.read_bytes() == before
+    meta = json.loads(paths[3].read_text(encoding="utf-8"))
+    assert meta["publication_stops"] == ["1 provinces hold fewer than 30 wards: Free State"]
 
 
 def test_train_national_intervals_refuses_the_random_scheme(national_files: pl.DataFrame) -> None:

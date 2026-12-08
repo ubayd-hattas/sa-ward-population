@@ -252,4 +252,4 @@ NATIONAL_INTERVAL_PARAMS: Mapping[str, object] = MappingProxyType(
 # SHA-256 of `models.quantile.method_document()`: the schemes, levels, quantile pairs,
 # settings, rounds, score, rank rule, grouping, interval rule, reproduction tolerance, coverage
 # target and the 30-ward publication rule. The run refuses any other, and a test pins it.
-NATIONAL_INTERVAL_SHA256 = "9e9d2681ec82f5b8cbf25dbe53f3942a674c44db33fdce7b9b50e609a6a710cc"
+NATIONAL_INTERVAL_SHA256 = "33c1af6316f36e28ed945837368232e6710e6cc705dc44376dbb24f4bc7180f6"
