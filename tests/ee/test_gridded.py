@@ -35,6 +35,16 @@ from wardpop.models import b3
 SRC = Path(__file__).resolve().parents[2] / "src" / "wardpop"
 WC = ["10101001", "10101002", "19100001", "19100002"]
 PEOPLE = {"19100001": 12_000.5, "19100002": 9_500.0, "10101001": 310.25, "10101002": 0.0}
+# A shortened Mollweide WKT, the kind of text `projection.wkt()` returns for GHS-POP. The code
+# never reads its content: it only names the grid by it and refuses rows that disagree.
+MOLLWEIDE = (
+    'PROJCS["World_Mollweide", GEOGCS["GCS_WGS_1984", DATUM["WGS_1984", '
+    'SPHEROID["WGS_1984", 6378137.0, 298.257223563]]], PROJECTION["Mollweide"], '
+    'PARAMETER["central_meridian", 0.0], UNIT["Meter", 1.0]]'
+)
+# WorldPop's key hash as main computed it when its nine provinces were exported (7 December).
+WORLDPOP_KEY_HASH = "27bd1cf8"
+OTHER_WKT = MOLLWEIDE.replace('central_meridian", 0.0', 'central_meridian", 20.0')
 
 
 def quiet(_: str) -> None:
@@ -65,12 +75,18 @@ class GriddedFake(FakeEe):
         grid_images: int = 1,
         grid_scale_m: float | None = None,
         grid_crs: str | None = None,
+        read_wkt: str | None = MOLLWEIDE,
+        wkt_by_ward: dict[str, str | None] | None = None,
+        grid_wkt: str | None = None,
         **kw: Any,
     ) -> None:
         super().__init__(**kw)
         self.grid_images = grid_images
         self.grid_scale_m = grid_scale_m
         self.grid_crs = grid_crs
+        self.read_wkt = read_wkt
+        self.wkt_by_ward = wkt_by_ward or {}
+        self.grid_wkt = grid_wkt
         self.grid_calls = 0
         self.areas = dict(wards.select("ward_id", "area_km2").iter_rows())
         self.read_scale_m = read_scale_m
@@ -82,13 +98,23 @@ class GriddedFake(FakeEe):
         self.gridded_batches: list[GriddedBatch] = []
 
     def gridded_grid(self, product: Product) -> dict[str, object]:
-        """What `grid_info` reads: by default one image, in `read_crs`, at the native scale."""
+        """What `grid_info` reads: by default one image, in `read_crs` (or on `read_wkt` for a
+        product read by WKT), at the native scale."""
         self.grid_calls += 1
         if self.grid_images != 1:
             return {"images": self.grid_images}
         scale = product.native_scale_m if self.grid_scale_m is None else self.grid_scale_m
+        if product.grid_from == "wkt":
+            wkt = self.read_wkt if self.grid_wkt is None else self.grid_wkt
+            return {"images": 1, "wkt": wkt, "scale_m": scale}
         crs = self.read_crs if self.grid_crs is None else self.grid_crs
         return {"images": 1, "crs": crs, "scale_m": scale}
+
+    def grid_fields(self, product: Product, ward_id: str) -> dict[str, object]:
+        """The grid a row reports, under the same key `gridded.rows` gives it."""
+        if product.grid_from == "wkt":
+            return {"read_wkt": self.wkt_by_ward.get(ward_id, self.read_wkt)}
+        return {"read_crs": self.crs_by_ward.get(ward_id, self.read_crs)}
 
     def start_gridded_export(self, batch: GriddedBatch) -> str:
         self.gridded_batches.append(batch)
@@ -103,7 +129,7 @@ class GriddedFake(FakeEe):
                 "people_by_density": self.people[w],
                 "valid_area_m2": self.areas[w] * 1e6 * self.cover,
                 "read_scale_m": reported,
-                "read_crs": self.crs_by_ward.get(w, self.read_crs),
+                **self.grid_fields(batch.product, w),
             }
             for w in batch.ward_ids
         ]
@@ -169,16 +195,89 @@ def test_baseline_b3_accepts_what_this_stage_writes(
     ]
 
 
-def test_ghspop_records_whatever_single_crs_it_was_read_in(
-    wards: pl.DataFrame, tmp_path: Path
+def test_ghspop_is_read_on_the_wkt_grid_of_its_asset(
+    wards: pl.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake = GriddedFake(wards, read_crs="ESRI:54009")
-    path = run(fake, wards, tmp_path, product=GHS_POP)
+    """Decision C12: Mollweide has no EPSG code, so the rows name the grid by its WKT."""
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path)
+    out = tmp_path / "ee" / "comparison"
+    lines: list[str] = []
+    fake = GriddedFake(wards, read_crs="")  # Earth Engine gives no CRS code for this grid
+    path = extract_product(
+        fake, GHS_POP, wards, "WC", chunk_province(wards, "WC"), out, tmp_path / "log.csv",
+        echo=lines.append, sleep=nosleep,
+    )  # fmt: skip
     assert path is not None
     meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
-    assert meta["read_crs"] == "ESRI:54009"
+    assert meta["read_crs"] == gridded.wkt_name(MOLLWEIDE)
+    assert meta["read_wkt"] == MOLLWEIDE
+    assert meta["product"]["grid_from"] == "wkt"
+    assert any(MOLLWEIDE in line for line in lines)  # the preflight shows the grid in full
     table = pl.read_csv(path, schema_overrides={"ward_id": pl.String})
     assert table.columns == ["ward_id", "boundary_year", "ghspop_2020_people"]
+    # Baseline B3 accepts what this run writes.
+    read = b3.read_product(GHS_POP, wards.filter(pl.col("province") == "WC"), out)
+    assert read.read_crs == gridded.wkt_name(MOLLWEIDE)
+
+
+def test_the_wkt_name_is_stable_and_tells_grids_apart() -> None:
+    assert gridded.wkt_name(MOLLWEIDE) == gridded.wkt_name(f"  {MOLLWEIDE}\n")
+    assert gridded.wkt_name(MOLLWEIDE) != gridded.wkt_name(OTHER_WKT)
+    assert gridded.wkt_name(MOLLWEIDE).startswith("WKT sha256:")
+
+
+class FakeProjection:
+    """Records which projection facts a product asks Earth Engine for."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def crs(self) -> str:
+        self.asked.append("crs")
+        return "crs"
+
+    def wkt(self) -> str:
+        self.asked.append("wkt")
+        return "wkt"
+
+    def nominalScale(self) -> float:
+        self.asked.append("nominalScale")
+        return 1.0
+
+
+def test_ghspop_asks_for_the_wkt_and_never_the_crs_code() -> None:
+    projection = FakeProjection()
+    assert set(gridded._grid_fields(GHS_POP, projection)) == {"wkt", "scale_m"}
+    assert "crs" not in projection.asked
+
+
+def test_worldpop_still_asks_for_its_crs_code() -> None:
+    projection = FakeProjection()
+    assert set(gridded._grid_fields(WORLDPOP, projection)) == {"crs", "scale_m"}
+    assert projection.asked == ["crs", "nominalScale"]
+    assert WORLDPOP.grid_from == "crs"
+
+
+def test_worldpop_outputs_keep_their_names() -> None:
+    """The nine WorldPop provinces are already exported: their asset names must not move."""
+    assert WORLDPOP.version == "1"
+    assert WORLDPOP.key_hash() == WORLDPOP_KEY_HASH
+
+
+def test_a_worldpop_meta_written_before_c12_is_still_accepted(
+    wards: pl.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The metas on disk name no `grid_from`: B3 must still take them."""
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path)
+    out = tmp_path / "ee" / "comparison"
+    path = run(GriddedFake(wards, people={w: p + 1.0 for w, p in PEOPLE.items()}), wards, out)
+    assert path is not None
+    meta_path = path.with_suffix(".meta.json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    del meta["product"]["grid_from"]
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    read = b3.read_product(WORLDPOP, wards.filter(pl.col("province") == "WC"), out)
+    assert read.read_crs == "EPSG:4326"
 
 
 def test_pilot_checks_but_writes_nothing(wards: pl.DataFrame, tmp_path: Path) -> None:
@@ -287,12 +386,71 @@ def test_a_preflight_off_the_native_scale_starts_no_task(
     assert fake.started == []
 
 
-def test_a_ghspop_preflight_with_no_crs_starts_no_task(wards: pl.DataFrame, tmp_path: Path) -> None:
+@pytest.mark.parametrize("wkt", [None, "", "  "])
+def test_a_ghspop_preflight_with_no_wkt_starts_no_task(
+    wards: pl.DataFrame, tmp_path: Path, wkt: str | None
+) -> None:
+    # A CRS code alone does not stand in for the WKT: the grid is unknown.
     fake = GriddedFake(wards, read_crs="ESRI:54009")
-    fake.gridded_grid = lambda product: {"images": 1, "scale_m": 100.0}  # type: ignore[method-assign]
-    with pytest.raises(GriddedError, match="reports no CRS"):
+    fake.gridded_grid = lambda product: {  # type: ignore[method-assign]
+        "images": 1,
+        "crs": "ESRI:54009",
+        "wkt": wkt,
+        "scale_m": 100.0,
+    }
+    with pytest.raises(GriddedError, match="reports no WKT projection"):
         run(fake, wards, tmp_path, product=GHS_POP)
     assert fake.started == []
+
+
+def test_a_worldpop_preflight_with_no_crs_starts_no_task(
+    wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    fake = GriddedFake(wards)
+    fake.gridded_grid = lambda product: {"images": 1, "scale_m": 92.77}  # type: ignore[method-assign]
+    with pytest.raises(GriddedError, match="reports no CRS"):
+        run(fake, wards, tmp_path)
+    assert fake.started == []
+
+
+def test_a_ghspop_preflight_off_the_native_scale_starts_no_task(
+    wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    fake = GriddedFake(wards, grid_scale_m=1000.0)
+    with pytest.raises(GriddedError, match="native scale is 100 m"):
+        run(fake, wards, tmp_path, product=GHS_POP)
+    assert fake.started == []
+
+
+def test_a_ghspop_row_with_no_wkt_is_refused(wards: pl.DataFrame, tmp_path: Path) -> None:
+    fake = GriddedFake(wards, wkt_by_ward={"19100002": None})
+    with pytest.raises(GriddedError, match="reports no WKT projection"):
+        run(fake, wards, tmp_path, product=GHS_POP)
+    assert not list(tmp_path.glob("ghspop_*"))
+
+
+def test_ghspop_rows_on_two_grids_are_refused(wards: pl.DataFrame, tmp_path: Path) -> None:
+    fake = GriddedFake(wards, wkt_by_ward={"19100001": OTHER_WKT})
+    with pytest.raises(GriddedError, match="several WKT projection"):
+        run(fake, wards, tmp_path, product=GHS_POP)
+    assert not list(tmp_path.glob("ghspop_*"))
+
+
+def test_ghspop_rows_on_another_grid_than_the_preflight_are_refused(
+    wards: pl.DataFrame, tmp_path: Path
+) -> None:
+    fake = GriddedFake(wards, grid_wkt=OTHER_WKT)
+    with pytest.raises(GriddedError, match="the preflight found"):
+        run(fake, wards, tmp_path, product=GHS_POP)
+    assert not list(tmp_path.glob("ghspop_*"))
+
+
+def test_a_ghspop_pilot_checks_the_grid_too(wards: pl.DataFrame, tmp_path: Path) -> None:
+    ok = GriddedFake(wards)
+    assert run(ok, wards, tmp_path, product=GHS_POP, districts=["CPT"]) is None
+    mixed = GriddedFake(wards, wkt_by_ward={"19100001": OTHER_WKT})
+    with pytest.raises(GriddedError, match="several WKT projection"):
+        run(mixed, wards, tmp_path, product=GHS_POP, districts=["CPT"])
 
 
 def test_the_preflight_runs_after_the_guard(wards: pl.DataFrame, tmp_path: Path) -> None:
@@ -315,13 +473,13 @@ def test_check_grid_with_no_rows_says_so() -> None:
 
 
 def test_rows_in_two_crs_are_refused(wards: pl.DataFrame, tmp_path: Path) -> None:
-    fake = GriddedFake(wards, read_crs="ESRI:54009", crs_by_ward={"19100001": "EPSG:32734"})
+    fake = GriddedFake(wards, crs_by_ward={"19100001": "EPSG:32734"})
     with pytest.raises(GriddedError, match="several CRS"):
-        run(fake, wards, tmp_path, product=GHS_POP)
+        run(fake, wards, tmp_path)
 
 
 def test_ghspop_coverage_gap_is_refused(wards: pl.DataFrame, tmp_path: Path) -> None:
-    fake = GriddedFake(wards, read_crs="ESRI:54009", coverage=0.5)
+    fake = GriddedFake(wards, coverage=0.5)
     with pytest.raises(GriddedError, match="coverage"):
         run(fake, wards, tmp_path, product=GHS_POP)
 

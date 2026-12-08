@@ -11,10 +11,13 @@ ratio of pixel areas (a quarter per doubling). Read at a finer scale, each cell 
 and the sum grows. Either way the ward totals change without any error. So:
 
 1. The reduction runs in the image's own projection at its own nominal scale, both passed by
-   keyword, and each row reports the projection and scale it was read at. The laptop refuses
-   rows read at a scale more than 1% from the documented native scale, or in another CRS. The
-   same check runs once before any export (`preflight`), on the selected image's projection,
-   which must also be the only image the selection matches.
+   keyword, and each row reports the grid and scale it was read at. The laptop refuses rows
+   read at a scale more than 1% from the documented native scale, in another CRS, on more than
+   one grid, or with no grid. The same check runs once before any export (`preflight`), on the
+   selected image's projection, which must also be the only image the selection matches.
+   WorldPop names its grid by its EPSG code. GHS-POP's grid is Mollweide, which has no EPSG
+   code, so Earth Engine reports no CRS code for it: it is named by the WKT of the asset's own
+   projection instead (decision C12).
 2. A second band, people per m2 (count over the native cell area) times the area of the
    output pixel, gives the same total at any scale. If the two province totals differ by more
    than 0.5%, the grid was not the native one and the rows are refused.
@@ -27,18 +30,19 @@ Asset facts, all from the Earth Engine catalog pages read on 25 November 2026:
   "number of people per pixel".
 - GHS-POP R2023A: `JRC/GHSL/P2023A/GHS_POP`, epochs every 5 years from 1975 to 2020 and
   projections for 2025 and 2030, band `population_count` ("absolute number of inhabitants of
-  the cell"), 100 m. The catalog page does not state the CRS, so none is required here: the
-  CRS read is recorded in the meta file and must be the same in every row.
+  the cell"), 100 m. The catalog page does not state the CRS. The first pilot (7 December
+  2026) found that the projection reports no CRS code (Mollweide), so each row carries the
+  projection's WKT. The WKT is recorded in the meta file and must be the same in every row.
 """
 
 import hashlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import ee
 import pandera.errors
@@ -84,6 +88,10 @@ class Product:
     check_coverage: bool
     source_note: str
     eecu_per_km2_guess: float = 0.01  # used only to project cost before the first batch
+    # How a row names the grid it was read on: the projection's CRS code, or its WKT for a
+    # projection with no code (GHS-POP's Mollweide, decision C12). Not part of `key_hash`, so
+    # WorldPop's outputs keep their names; a change here goes with a version bump.
+    grid_from: Literal["crs", "wkt"] = "crs"
 
     @property
     def column(self) -> str:
@@ -112,7 +120,7 @@ WORLDPOP = Product(
 )
 GHS_POP = Product(
     key="ghspop_2020",
-    version="1",
+    version="2",  # 2: rows carry the projection's WKT (C12)
     asset="JRC/GHSL/P2023A/GHS_POP",
     band="population_count",
     year=2020,  # the latest estimated epoch; 2025 is a projection (docs/data-sources.md)
@@ -121,6 +129,7 @@ GHS_POP = Product(
     properties=(),
     check_coverage=True,
     source_note="GHS-POP R2023A, 2020 epoch. Disaggregates CIESIN GPW v4.11 using GHSL built-up",
+    grid_from="wkt",
 )
 PRODUCTS: dict[str, Product] = {p.key: p for p in (WORLDPOP, GHS_POP)}
 
@@ -151,7 +160,7 @@ class GriddedClient(TaskClient, Protocol):
     def ensure_folder(self, relative: str) -> None: ...
 
     def gridded_grid(self, product: "Product") -> dict[str, object]:
-        """`grid_info` for the product: image count, and CRS and scale when there is one."""
+        """`grid_info` for the product: image count, and grid (CRS or WKT) and scale."""
 
     def start_gridded_export(self, batch: GriddedBatch) -> str: ...
 
@@ -198,19 +207,25 @@ def native_image(product: Product) -> Any:
 
 
 def grid_info(product: Product) -> dict[str, object]:
-    """Image count, CRS and nominal scale of the selected image: two small interactive reads.
+    """Image count, grid and nominal scale of the selected image: two small interactive reads.
 
-    The size is read first, so an empty or ambiguous selection never reaches `first()`.
+    The grid is the CRS code, or for a product read by WKT the projection's WKT (`wkt`), asked
+    for instead of the CRS so no missing code is ever put in the dictionary. The size is read
+    first, so an empty or ambiguous selection never reaches `first()`.
     """
     images = int(selected(product).size().getInfo())
     if images != 1:
         return {"images": images}
     projection = native_image(product).projection()
-    info: dict[str, object] = (
-        ee.Dictionary({"crs": projection.crs(), "scale_m": projection.nominalScale()}).getInfo()
-        or {}
-    )
+    info: dict[str, object] = ee.Dictionary(_grid_fields(product, projection)).getInfo() or {}
     return {"images": images, **info}
+
+
+def _grid_fields(product: Product, projection: Any) -> dict[str, Any]:
+    """The projection facts the preflight and each row report: the grid and nominal scale."""
+    if product.grid_from == "wkt":
+        return {"wkt": projection.wkt(), "scale_m": projection.nominalScale()}
+    return {"crs": projection.crs(), "scale_m": projection.nominalScale()}
 
 
 def rows(product: Product, wards: Any, points: dict[str, list[float]]) -> Any:
@@ -234,7 +249,7 @@ def rows(product: Product, wards: Any, points: dict[str, list[float]]) -> Any:
         tileScale=4,
     )
     where = ee.Dictionary(points)
-    read = {"read_crs": projection.crs(), "read_scale_m": projection.nominalScale()}
+    read = {f"read_{k}": v for k, v in _grid_fields(product, projection).items()}
     return stats.map(
         lambda f: ee.Feature(
             ee.Geometry.Point(where.get(f.get("ward_id"))),
@@ -270,20 +285,40 @@ def output_schema(product: Product) -> pa.DataFrameSchema:
     )
 
 
-def check_grid(product: Product, rows_: list[dict[str, object]]) -> str:
-    """Raise unless every row was read in one CRS at the native scale. Returns the CRS.
+def wkt_name(wkt: str) -> str:
+    """A short, stable name for a grid given as WKT: the start of the text's SHA-256."""
+    return f"WKT sha256:{hashlib.sha256(wkt.strip().encode('utf-8')).hexdigest()[:16]}"
 
-    The per-row CRS and scale confirm which grid the image was read on. They come from the
+
+def grid_name(product: Product, row: Mapping[str, object]) -> str | None:
+    """The grid a row was read on, or None if the row does not say.
+
+    A CRS product names it by the `read_crs` code; a WKT product (GHS-POP) by its `read_wkt`
+    text, shortened with `wkt_name`. A WKT product never falls back to a CRS code.
+    """
+    if product.grid_from == "wkt":
+        wkt = row.get("read_wkt")
+        return wkt_name(wkt) if isinstance(wkt, str) and wkt.strip() else None
+    crs = row.get("read_crs")
+    return str(crs) if crs else None
+
+
+def check_grid(product: Product, rows_: list[dict[str, object]]) -> str:
+    """Raise unless every row was read on one grid at the native scale. Returns its name.
+
+    The per-row grid and scale confirm which grid the image was read on. They come from the
     image's projection, so they cannot show a read Earth Engine resampled; the count-versus-
     density check in `check_totals` is what catches an off-grid read.
     """
     if not rows_:
         raise GriddedError(f"{product.key}: no rows to check")
-    if any(not r.get("read_crs") for r in rows_):
-        raise GriddedError(f"{product.key}: a row reports no CRS, so its grid is unknown")
-    crs_values = {str(r.get("read_crs")) for r in rows_}
+    what = "WKT projection" if product.grid_from == "wkt" else "CRS"
+    names = [grid_name(product, r) for r in rows_]
+    if any(n is None for n in names):
+        raise GriddedError(f"{product.key}: a row reports no {what}, so its grid is unknown")
+    crs_values = {str(n) for n in names}
     if len(crs_values) != 1:
-        raise GriddedError(f"{product.key}: rows read in several CRS {sorted(crs_values)}")
+        raise GriddedError(f"{product.key}: rows read in several {what} {sorted(crs_values)}")
     crs = crs_values.pop()
     if product.native_crs is not None and crs != product.native_crs:
         raise GriddedError(f"{product.key}: read in {crs}, native CRS is {product.native_crs}")
@@ -359,14 +394,17 @@ def assemble(
         "people_total": counted,
         "people_total_by_density": by_density,
     }
+    if product.grid_from == "wkt":  # the full text behind the short name, for the meta file
+        facts["read_wkt"] = str(rows_[0].get("read_wkt")).strip()
     return validated, facts
 
 
-def preflight(client: GriddedClient, product: Product) -> str:
-    """Before any export: exactly one image selected, read in the right CRS at the native scale.
+def preflight(client: GriddedClient, product: Product, echo: Callable[[str], None] = print) -> str:
+    """Before any export: exactly one image selected, read on one grid at the native scale.
 
-    Uses the same `check_grid` as the exported rows, so a wrong image, CRS or scale costs two
-    small reads instead of a province of exports. Returns the CRS.
+    Uses the same `check_grid` as the exported rows, so a wrong image, CRS, grid or scale costs
+    two small reads instead of a province of exports. Returns the grid's name. For a product
+    read by WKT the WKT is echoed in full, so the run log shows which grid it is.
     """
     info = client.gridded_grid(product)
     images = info.get("images")
@@ -378,9 +416,13 @@ def preflight(client: GriddedClient, product: Product) -> str:
     row = {
         "ward_id": "(preflight)",
         "read_crs": info.get("crs"),
+        "read_wkt": info.get("wkt"),
         "read_scale_m": info.get("scale_m"),
     }
-    return check_grid(product, [row])
+    name = check_grid(product, [row])
+    if product.grid_from == "wkt":
+        echo(f"{product.key}: grid {name} is the asset's own projection, WKT: {info.get('wkt')}")
+    return name
 
 
 def output_paths(product: Product, province: str, out_dir: Path) -> tuple[Path, Path]:
@@ -415,8 +457,8 @@ def extract_product(
     km2 = float(wards.filter(pl.col("ward_id").is_in(ids))["area_km2"].sum())
     used = check_budget(log_path, km2 * product.eecu_per_km2_guess / 3600)
     echo(f"{product.key}: {len(batches)} batches, {km2:,.0f} km2; month so far {used:.1f} EECU-h")
-    crs = preflight(client, product)  # after the guards, as every Earth Engine read is
-    echo(f"{product.key}: one image, read in {crs} at its native scale")
+    crs = preflight(client, product, echo)  # after the guards, as every Earth Engine read is
+    echo(f"{product.key}: one image, read on {crs} at its native scale")
     client.ensure_folder(config.EE_ASSET_FOLDER)
     client.ensure_folder(OUTPUT_FOLDER)
     specs = [ExportSpec(b.description, b.output, _starter(client, b)) for b in batches]
@@ -425,6 +467,11 @@ def extract_product(
         echo(f"{product.key}: {line}")
     rows_ = [r for b in batches for r in client.read_table(b.output)]
     table, facts = assemble(product, rows_, wards, province, ward_ids=ids if districts else None)
+    if facts["read_crs"] != crs:
+        raise GriddedError(
+            f"{product.key} {province}: rows were read on {facts['read_crs']}, the preflight "
+            f"found {crs}"
+        )
     if districts:
         echo(f"{product.key}: pilot rows pass every check ({table.height} wards); no CSV written")
         return None
