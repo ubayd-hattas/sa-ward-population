@@ -14,9 +14,11 @@ Four claims are checked:
 
 import json
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from statistics import NormalDist
 
+import lightgbm as lgb
 import numpy as np
 import pandera.errors
 import polars as pl
@@ -27,7 +29,7 @@ from wardpop import config, schemas
 from wardpop.cli import app
 from wardpop.ee.feature_groups import MODEL_FEATURES
 from wardpop.evaluate import errors, typology
-from wardpop.models import baselines, quantile, tuning
+from wardpop.models import baselines, gbm, quantile, tuning
 from wardpop.models.baselines import TARGET
 
 # 12 districts in 3 synthetic provinces. Province 1 stands for the Western Cape (code "1").
@@ -203,6 +205,42 @@ def _collapse_case() -> tuple[pl.DataFrame, quantile.Calibrated]:
     return estimates, quantile.Calibrated(bands, pl.DataFrame(), adjustments)
 
 
+def test_attach_intervals_collapses_a_band_the_adjustment_empties() -> None:
+    estimates, calibrated = _collapse_case()
+    intervals = quantile.attach_intervals(estimates, calibrated)
+    rows = {r["ward_id"]: r for r in intervals.iter_rows(named=True)}
+    # Ward 1: 4.0 + 0.6 is above 5.0 - 0.6, so both ends go to the midpoint 4.5, and the low
+    # end then moves out to the estimate at 4.2. Area 2.
+    one = rows["10000001"]
+    assert one["collapsed"] and one["widened"]
+    assert (one["interval_low"], one["interval_high"]) == pytest.approx(
+        (2 * math.exp(4.2), 2 * math.exp(4.5)), rel=1e-12
+    )
+    # Ward 2: the midpoint is 3.25, and the high end moves out to the estimate at 4.0.
+    two = rows["10000002"]
+    assert two["collapsed"] and two["widened"]
+    assert (two["interval_low"], two["interval_high"]) == pytest.approx(
+        (math.exp(3.25), math.exp(4.0)), rel=1e-12
+    )
+    # Ward 3: -0.4 is above minus half the band, so it only narrows it to 4.4 to 4.6.
+    three = rows["10000003"]
+    assert not three["collapsed"] and not three["widened"]
+    assert (three["interval_low"], three["interval_high"]) == pytest.approx(
+        (2 * math.exp(4.4), 2 * math.exp(4.6)), rel=1e-12
+    )
+    # The vectorised rule equals the rule one ward at a time.
+    for r in rows.values():
+        expected = quantile.interval_ends(
+            r["band_low_log_density"],
+            r["band_high_log_density"],
+            r["adjustment_log"],
+            r["predicted"],
+            r["ward_area_km2"],
+        )
+        assert (r["interval_low"], r["interval_high"]) == pytest.approx(expected[:2], rel=1e-12)
+        assert (r["collapsed"], r["widened"]) == expected[2:]
+
+
 def test_coverage_before_widening_by_hand() -> None:
     # Ward 1's band is emptied, so before widening it covers nothing; its published interval,
     # 2e^4.2 to 2e^4.5, holds the figure 2e^4.3. Ward 2's figure lies above both. Ward 3's
@@ -336,6 +374,62 @@ def test_no_score_comes_from_a_model_that_saw_the_covered_fold_or_the_ward(
             assert at_level["ward_id"].n_unique() == at_level.height == len(predicted)
         assert set(scores["calibrates_fold"].to_list()) == {covered}
         assert covered not in scores["fold"].to_list()
+
+
+@pytest.mark.parametrize("scheme", config.NATIONAL_INTERVAL_SCHEMES)
+def test_no_outer_band_comes_from_a_model_that_saw_the_held_out_fold(
+    table: pl.DataFrame, scheme: str
+) -> None:
+    # The spy checks the training sets itself, so it does not rely on `_check_apart`: with
+    # both the fold filter and that check taken out of `outer_bands`, this test fails.
+    fold_of = dict(zip(table["ward_id"], table[scheme], strict=True))
+    district_of = dict(zip(table["ward_id"], table["district_code"], strict=True))
+    calls: list[Call] = []
+    bands = quantile.outer_bands(table, scheme, fit=_recorder(calls))
+    assert len(calls) == len(set(fold_of.values()))  # one model set per fold
+    predicted: list[str] = []
+    for seen, scored, has_population in calls:
+        (fold,) = {fold_of[w] for w in scored}  # each call predicts one fold
+        held_districts = {district_of[w] for w in scored}
+        assert not {w for w in seen if fold_of[w] == fold}  # never trained on the fold
+        assert not {district_of[w] for w in seen} & held_districts  # nor on its districts
+        assert len(seen) == sum(f != fold for f in fold_of.values())  # trained on the rest
+        assert not has_population
+        predicted += scored
+    # Every ward gets its band once, from the model that did not see its fold.
+    assert sorted(predicted) == sorted(fold_of)
+    assert bands.height == len(LEVELS) * table.height
+    assert (bands["fold"] == bands["ward_id"].replace_strict(fold_of)).all()
+
+
+def test_each_quantile_model_has_its_own_alpha(
+    table: pl.DataFrame, fast_quantiles: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Six boosters, one per quantile, each with the fixed settings and its own alpha.
+    real = gbm.fit_fold
+    fitted: list[tuple[dict[str, object], lgb.Booster]] = []
+
+    def spy(train: pl.DataFrame, params: Mapping[str, object], rounds: int) -> lgb.Booster:
+        booster = real(train, params, rounds)
+        fitted.append((dict(params), booster))
+        return booster
+
+    monkeypatch.setattr(gbm, "fit_fold", spy)
+    predict = quantile.lightgbm_band(table.select("ward_id", TARGET, *MODEL_FEATURES))
+    assert [params["alpha"] for params, _ in fitted] == list(quantile.alphas())
+    for params, booster in fitted:
+        assert params == {**config.NATIONAL_INTERVAL_PARAMS, "alpha": params["alpha"]}
+        assert booster.params["objective"] == "quantile"
+        assert booster.params["alpha"] == params["alpha"]
+        assert booster.current_iteration() == config.NATIONAL_INTERVAL_ROUNDS
+    # On the training wards the predictions rise with alpha, and so does the share of wards
+    # whose log density lies below them.
+    predicted = predict(table.select("ward_id", *MODEL_FEATURES))
+    y = np.log(table[TARGET].to_numpy() / table["ward_area_km2"].to_numpy())
+    means = [float(np.mean(predicted[a])) for a in quantile.alphas()]
+    below = [float(np.mean(y < np.asarray(predicted[a]))) for a in quantile.alphas()]
+    assert means == sorted(set(means))
+    assert below == sorted(set(below))
 
 
 def test_a_folds_own_population_never_moves_its_adjustment(fast_quantiles: None) -> None:
