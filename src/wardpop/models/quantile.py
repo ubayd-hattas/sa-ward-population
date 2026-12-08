@@ -41,6 +41,7 @@ avoid the districts of the wards it covers.
 
 import datetime
 import hashlib
+import inspect
 import json
 import math
 import time
@@ -103,6 +104,16 @@ class IntervalError(ValueError):
 
 # The fixed method ---------------------------------------------------------------------------
 
+# Set only by tests: lets `run_national_intervals` take a stand-in band fitter. Published
+# intervals come from the fixed quantile LightGBM alone (M28).
+ALLOW_TEST_FITTER = False
+
+
+def _source_sha256(function: Callable[..., object]) -> str:
+    """SHA-256 of a function's source, newlines normalised, so any checkout gives the same."""
+    text = inspect.getsource(function).replace("\r\n", "\n")
+    return hashlib.sha256(text.encode()).hexdigest()
+
 
 def method_document() -> dict[str, object]:
     """Everything decision M28 fixes, as plain data."""
@@ -116,6 +127,9 @@ def method_document() -> dict[str, object]:
         "rounds": config.NATIONAL_INTERVAL_ROUNDS,
         "score": SCORE,
         "rank_rule": RANK_RULE,
+        # The rank rule as code: any change to `conformal_rank` or its slack changes the hash.
+        "rank_code_sha256": _source_sha256(conformal_rank),
+        "rank_slack": conformal._RANK_SLACK,
         "grouping": GROUPING,
         "interval_rule": INTERVAL_RULE,
         "reproduce_tolerance": REPRODUCE_TOLERANCE,
@@ -702,9 +716,14 @@ def run_national_intervals(
 ) -> IntervalRun:
     """Reproduce the estimates, then bands, adjustments, intervals and coverage, written and logged.
 
-    With `fit` left out the fixed quantile LightGBM runs. Passing a fitter is for tests; the
-    meta file says which ran.
+    With `fit` left out the fixed quantile LightGBM runs. Another fitter is refused unless a
+    test sets `ALLOW_TEST_FITTER`; the meta file says which ran.
     """
+    if fit is not None and not ALLOW_TEST_FITTER:
+        raise IntervalError(
+            "a stand-in band fitter is for tests only: national intervals come from the fixed "
+            "quantile LightGBM (decision M28)"
+        )
     if scheme not in config.NATIONAL_INTERVAL_SCHEMES:
         raise IntervalError(
             f"national intervals run on {', '.join(config.NATIONAL_INTERVAL_SCHEMES)}, not "

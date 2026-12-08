@@ -250,6 +250,7 @@ NATIONAL_INTERVAL_PARAMS: Mapping[str, object] = MappingProxyType(
     {**PILOT_LGBM_PARAMS, "objective": "quantile"}
 )
 # SHA-256 of `models.quantile.method_document()`: the schemes, levels, quantile pairs,
-# settings, rounds, score, rank rule, grouping, interval rule, reproduction tolerance, coverage
-# target and the 30-ward publication rule. The run refuses any other, and a test pins it.
-NATIONAL_INTERVAL_SHA256 = "33c1af6316f36e28ed945837368232e6710e6cc705dc44376dbb24f4bc7180f6"
+# settings, rounds, score, rank rule (with the source of `conformal_rank` and the value of its
+# `_RANK_SLACK`), grouping, interval rule, reproduction tolerance, coverage target and the
+# M25 publication rule. The run refuses any other, and a test pins it.
+NATIONAL_INTERVAL_SHA256 = "a67f559a2bc35c9a34bdf97375a76c5ca904eb9ab25c503a420786ba1928500e"

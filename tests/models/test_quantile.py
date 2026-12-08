@@ -29,7 +29,7 @@ from wardpop import config, schemas
 from wardpop.cli import app
 from wardpop.ee.feature_groups import MODEL_FEATURES
 from wardpop.evaluate import errors, typology
-from wardpop.models import baselines, gbm, quantile, tuning
+from wardpop.models import baselines, conformal, gbm, quantile, tuning
 from wardpop.models.baselines import TARGET
 
 # 12 districts in 3 synthetic provinces. Province 1 stands for the Western Cape (code "1").
@@ -640,7 +640,7 @@ def test_each_small_group_stops_publication() -> None:
 def test_the_method_is_pinned() -> None:
     assert quantile.method_sha256() == config.NATIONAL_INTERVAL_SHA256
     assert config.NATIONAL_INTERVAL_SHA256 == (
-        "33c1af6316f36e28ed945837368232e6710e6cc705dc44376dbb24f4bc7180f6"
+        "a67f559a2bc35c9a34bdf97375a76c5ca904eb9ab25c503a420786ba1928500e"
     )
     assert config.NATIONAL_INTERVAL_SCHEMES == ("district_5fold", "province_lopo")
     assert quantile.alphas() == (0.05, 0.1, 0.25, 0.75, 0.9, 0.95)
@@ -648,6 +648,36 @@ def test_the_method_is_pinned() -> None:
     pilot = {k: v for k, v in config.PILOT_LGBM_PARAMS.items() if k != "objective"}
     assert {k: v for k, v in config.NATIONAL_INTERVAL_PARAMS.items() if k != "objective"} == pilot
     assert config.NATIONAL_INTERVAL_ROUNDS == config.PILOT_LGBM_ROUNDS == 300
+    assert quantile.method_document()["rank_slack"] == 1e-9
+
+
+def test_the_rank_rule_is_part_of_the_method_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A change to the slack or to the code of the rank function changes the hash, and the run
+    # then refuses to start.
+    fixed = quantile.method_sha256()
+    monkeypatch.setattr(conformal, "_RANK_SLACK", 1e-6)
+    assert quantile.method_sha256() != fixed
+    with pytest.raises(quantile.IntervalError, match="M28"):
+        quantile.run_national_intervals("district_5fold", track=False)
+    monkeypatch.undo()
+    assert quantile.method_sha256() == fixed
+
+    def floor_rank(n: int, level: float = 0.9) -> int:
+        return max(1, math.floor((n + 1) * level))
+
+    monkeypatch.setattr(quantile, "conformal_rank", floor_rank)
+    assert quantile.method_sha256() != fixed
+
+
+def test_a_stand_in_fitter_needs_the_test_flag(
+    national_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(quantile.IntervalError, match="tests only"):
+        quantile.run_national_intervals("district_5fold", track=False, fit=_oracle)
+    assert not quantile.output_paths("district_5fold")[0].exists()
+    monkeypatch.setattr(quantile, "ALLOW_TEST_FITTER", True)
+    run = quantile.run_national_intervals("district_5fold", track=False, fit=_oracle)
+    assert run.meta["fixed_fitter"] is False
 
 
 # run_national_intervals and `wardpop train --model national-intervals`, on synthetic files --
