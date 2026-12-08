@@ -150,9 +150,10 @@ What the municipal summary shows (23 November 2026, first and only run on real f
 
 ### Baselines, random 5-fold (Western Cape wards only, reference only)
 
-`uv run wardpop train --model baselines --scheme random_5fold`. The random folds are assigned
-over all 4,468 wards; only the 406 Western Cape wards have features, so each fold here holds
-about 81 of them.
+`uv run wardpop train --model baselines --scheme random_5fold`, run on the Western Cape
+features table. The random folds are assigned over all 4,468 wards; only the 406 Western Cape
+wards had features, so each fold here holds about 81 of them. On the national table the same
+command is a national run and writes the national section below.
 
 <!-- baselines:random_5fold:start -->
 | Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
@@ -206,9 +207,11 @@ Population Estimates 2022) on held-out folds; every figure is a
 fold-level error, not an interval for one ward. The model tables already show B0 to B2 on the
 same folds.
 
-The national baseline tables (B0 to B3) are filled by `uv run wardpop train --model b3 --scheme
-<scheme>`, after `--model baselines` for the same scheme (task T2.3n). They are empty for now:
-B3 needs both comparison products, and the GHS-POP sums stopped at their pilot (T1.5).
+The national baseline tables are written by `uv run wardpop train --model baselines --scheme
+<scheme>` on the national features table (B0 to B2), and `uv run wardpop train --model b3
+--scheme <scheme>` rewrites them with B3 added (task T2.3n). B3 needs both comparison
+products, and the GHS-POP sums stopped at their pilot (T1.5). A national run never writes the
+pilot tables above (decision P16).
 
 ### National baselines, district-grouped 5-fold
 
