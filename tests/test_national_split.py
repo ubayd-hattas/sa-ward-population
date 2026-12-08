@@ -201,7 +201,7 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         line = next(x for x in first.splitlines() if x.startswith(stage))
         assert "RUN" in line, first
     # No comparison sums on disk: the B3 stage does nothing and says so.
-    assert "train-b3: no comparison sums yet" in first
+    assert "train-b3: no GHS-POP sums" in first
     for scheme in config.NATIONAL_SCHEMES:
         assert (country.predictions / f"baselines_national_{scheme}.parquet").is_file()
         assert (country.predictions / f"gbm_national_{scheme}.parquet").is_file()
@@ -218,12 +218,16 @@ def stage_line(output: str, stage: str) -> str:
     return next(x for x in output.splitlines() if x.startswith(f"{stage} "))
 
 
-def write_comparison_files(country: Country, meta: str = '{"product": null}') -> None:
-    """Placeholder WorldPop files for each province: B3 sees sums on disk. GHS-POP has none."""
+def write_comparison_files(country: Country, opt_in: bool = True) -> None:
+    """Placeholder WorldPop files for each province (their metas name no product), and the
+    WorldPop-only opt-in of decision C12 unless `opt_in` is False. GHS-POP has none."""
     for province in ("WC", "EC", "GT"):
         for path in gridded.output_paths(gridded.WORLDPOP, province, gridded.COMPARISON_DIR):
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(meta if path.suffix == ".json" else f"sums {province}", "utf-8")
+            text = '{"product": null}' if path.suffix == ".json" else f"sums {province}"
+            path.write_text(text, "utf-8")
+    if opt_in:
+        b3.worldpop_only_marker().write_text('{"reason": "GHS-POP pilot failed"}', "utf-8")
 
 
 def test_all_keeps_the_b3_rows_and_reruns_b3_after_a_hand_run_of_the_baselines(
@@ -232,6 +236,13 @@ def test_all_keeps_the_b3_rows_and_reruns_b3_after_a_hand_run_of_the_baselines(
     """G1 report: `train --model b3` rewrote a `train-baselines` output, so the next `all`
     reran the baselines and dropped B3. With the `train-b3` stage it stays."""
     invoke("all", "--from", "folds")
+    # WorldPop sums alone are not B3 on WorldPop alone: that needs the C12 opt-in.
+    write_comparison_files(country, opt_in=False)
+    worldpop_files = invoke("all", "--from", "folds")
+    assert "train-b3: no GHS-POP sums" in worldpop_files
+    assert "B3, the comparison products, is not in this table." in country.section(
+        "national_baselines:district_5fold"
+    )
     write_comparison_files(country)
     population = pl.read_parquet(config.INTERIM_DIR / baselines.POPULATION_FILE)
 
@@ -274,6 +285,13 @@ def test_all_keeps_the_b3_rows_and_reruns_b3_after_a_hand_run_of_the_baselines(
     assert "an output changed" in stage_line(after_hand_run, "train-b3"), after_hand_run
     has_b3()
     assert country.pilot_state() == country.pilot_before
+
+    # The opt-in is taken back: the B3 rows already stored are refused, not left in place.
+    b3.worldpop_only_marker().unlink()
+    withdrawn = CliRunner().invoke(app, ["all", "--from", "folds"])
+    assert withdrawn.exit_code == 1, withdrawn.output
+    assert "B3 rows from an earlier run remain" in withdrawn.output
+    assert "train --model baselines" in withdrawn.output
 
 
 def test_all_stops_at_train_b3_when_the_comparison_sums_are_stale(

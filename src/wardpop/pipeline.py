@@ -382,8 +382,9 @@ def default_stages() -> list[Stage]:
 
     `train-b3` adds B3's rows to the files `train-baselines` writes (task G2). So those files
     are hashed outputs of `train-b3` only: a hand run of the baselines that drops the B3 rows
-    reruns `train-b3`, and B3 no longer makes the baselines rerun. With no comparison sums on
-    disk it does nothing; with sums that are partial or stale it stops `all`.
+    reruns `train-b3`, and B3 no longer makes the baselines rerun. With no GHS-POP sums and
+    no WorldPop-only opt-in (C12) it does nothing, unless B3 rows from an earlier run remain,
+    which it refuses. With sums that are partial or stale it stops `all`.
     """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
@@ -444,17 +445,31 @@ def default_stages() -> list[Stage]:
     # (M5). They are made by hand (`wardpop ee gridded`), so they are not stage inputs: a
     # missing input would block `all`. Their hashes are a parameter instead, so new or changed
     # sums rerun the stage.
-    from wardpop.models.b3 import comparison_files
+    from wardpop.models.b3 import WORLDPOP_ONLY_MARKER, b3_can_run, comparison_files
 
     comparison = comparison_files()
 
     def b3_runner() -> None:
         import typer
 
-        if not comparison_files():
+        if not b3_can_run():
+            # B3 rows from an earlier run would stay in the tables with no sums behind them.
+            kept = [
+                scheme
+                for scheme in schemes
+                if baselines_files(scheme)[1].is_file()
+                and "b3" in json.loads(baselines_files(scheme)[1].read_text(encoding="utf-8"))
+            ]
+            if kept:
+                raise StageError(
+                    f"B3 rows from an earlier run remain in the baselines of {', '.join(kept)}, "
+                    "but there are no GHS-POP sums and no WorldPop-only opt-in now. Rerun "
+                    "`uv run wardpop train --model baselines --scheme <scheme>` for each"
+                )
             typer.echo(
-                "train-b3: no comparison sums yet (`uv run wardpop ee gridded`), so B3 is left "
-                "out and the baseline tables say so"
+                "train-b3: no GHS-POP sums (`uv run wardpop ee gridded`) and no "
+                f"{WORLDPOP_ONLY_MARKER} (decision C12), so B3 is left out and the baseline "
+                "tables say so"
             )
             return
         train_runner("b3")()

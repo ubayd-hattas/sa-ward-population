@@ -1,5 +1,6 @@
 """Comparison products (T1.5): fake Earth Engine runs, the native-grid checks, the guards, and
-the rule that these sums never reach a model (decision M5) or `wardpop all` (P9)."""
+the rule that these sums never reach a model (decision M5). `wardpop all` reads the cached
+sums in its `train-b3` stage (P17) but never makes an Earth Engine call to produce them (P9)."""
 
 import ast
 import json
@@ -580,7 +581,8 @@ def test_the_reduction_states_scale_and_crs() -> None:
     assert unstated() == []
 
 
-# --- comparisons only: never a feature (M5), never run by `wardpop all` (P9)
+# --- comparisons only: never a feature (M5); `wardpop all` reads the cached sums in
+# `train-b3` (P17) but makes no Earth Engine call (P9)
 
 
 def test_product_columns_are_not_registered_features() -> None:

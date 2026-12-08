@@ -17,7 +17,9 @@ and the sum grows. Either way the ward totals change without any error. So:
    selected image's projection, which must also be the only image the selection matches.
    WorldPop names its grid by its EPSG code. GHS-POP's grid is Mollweide, which has no EPSG
    code, so Earth Engine reports no CRS code for it: it is named by the WKT of the asset's own
-   projection instead (decision C12).
+   projection instead (decision C12). The WKT names the coordinate system only, not the
+   pixel origin, so it cannot show an off-grid read either: the count-versus-density check
+   in `check_totals` catches that.
 2. A second band, people per m2 (count over the native cell area) times the area of the
    output pixel, gives the same total at any scale. If the two province totals differ by more
    than 0.5%, the grid was not the native one and the rows are refused.

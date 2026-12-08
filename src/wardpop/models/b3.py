@@ -24,9 +24,12 @@ defines it now, list the output assets that the current ward table would produce
 hash the product version, the ward codes and the ward geometry), and record the hash of the
 CSV beside it. Every ward must be present once for each product used.
 
-WorldPop is required. GHS-POP is used when every province has its files; when no province
-has any, B3 runs on WorldPop alone and every table and meta says "B3 (WorldPop only)"
-(decision C12). Some provinces but not all is refused: nothing is filled in.
+B3 is both products. Decision C12 allows WorldPop alone only if the GHS-POP fix was not done
+within one session or its pilot failed a check. That is opted into by hand: a file
+`b3-worldpop-only.json` in the comparison folder with a "reason", and no GHS-POP file. B3 then
+runs on WorldPop alone and every table and meta says "B3 (WorldPop only)". Without the file,
+no GHS-POP sums is refused. GHS-POP in some provinces but not all is refused: nothing is
+filled in.
 """
 
 import datetime
@@ -78,6 +81,8 @@ B3_NOTES: tuple[str, ...] = (
     "project has not recorded which census year it uses for South Africa. Part of a "
     "difference from the 2022 figures can come from the older year and inputs.",
 )
+# Written by hand in the comparison folder to run B3 on WorldPop alone (decision C12).
+WORLDPOP_ONLY_MARKER = "b3-worldpop-only.json"
 BOTH_LABEL = "B3 (WorldPop and GHS-POP)"
 WORLDPOP_ONLY_LABEL = "B3 (WorldPop only)"
 # Used in place of `B3_NOTES` when GHS-POP's sums are absent (decision C12). The WorldPop note
@@ -261,21 +266,75 @@ def _files_of(product: gridded.Product, comparison_dir: Path) -> list[Path]:
     ]
 
 
+def _folder(comparison_dir: Path | None) -> Path:
+    return gridded.COMPARISON_DIR if comparison_dir is None else comparison_dir
+
+
+def worldpop_only_marker(comparison_dir: Path | None = None) -> Path:
+    """The file that opts B3 into WorldPop alone, written by hand (decision C12)."""
+    return _folder(comparison_dir) / WORLDPOP_ONLY_MARKER
+
+
 def comparison_files(comparison_dir: Path | None = None) -> list[Path]:
-    """Every comparison CSV and meta B3 could read. Empty: no comparison sums exist yet."""
-    folder = gridded.COMPARISON_DIR if comparison_dir is None else comparison_dir
-    return sorted(p for product in gridded.PRODUCTS.values() for p in _files_of(product, folder))
+    """Every comparison CSV and meta B3 could read, and the WorldPop-only marker if present."""
+    folder = _folder(comparison_dir)
+    found = [p for product in gridded.PRODUCTS.values() for p in _files_of(product, folder)]
+    marker = worldpop_only_marker(folder)
+    return sorted([*found, marker] if marker.is_file() else found)
+
+
+def b3_can_run(comparison_dir: Path | None = None) -> bool:
+    """Whether B3 has what it needs to run: GHS-POP files, or the WorldPop-only opt-in.
+
+    Without either, `train-b3` in `wardpop all` does nothing: WorldPop sums alone do not
+    make B3 (C12 allows WorldPop alone only after the GHS-POP fix failed).
+    """
+    folder = _folder(comparison_dir)
+    return bool(_files_of(gridded.PRODUCTS[gridded.GHS_POP.key], folder)) or (
+        worldpop_only_marker(folder).is_file()
+    )
+
+
+def worldpop_only_reason(comparison_dir: Path) -> str:
+    """The reason recorded in the opt-in marker. Refused if it gives none."""
+    marker = worldpop_only_marker(comparison_dir)
+    try:
+        reason = json.loads(marker.read_text(encoding="utf-8")).get("reason")
+    except (ValueError, AttributeError):
+        reason = None
+    if not isinstance(reason, str) or not reason.strip():
+        raise B3Error(
+            f'{marker.name} must be JSON with a "reason": why GHS-POP is left out under C12 '
+            "(the GHS-POP fix was not done within one session, or its pilot failed a check)"
+        )
+    return reason.strip()
 
 
 def products_used(comparison_dir: Path) -> tuple[gridded.Product, ...]:
-    """WorldPop always; GHS-POP unless it has no file at all (decision C12).
+    """Both products; WorldPop alone only with the opt-in marker (decision C12).
 
     A GHS-POP with some files is used, so `read_product` refuses it if any province is
-    missing or stale: B3 on WorldPop alone is a choice the files must make plain.
+    missing or stale. No GHS-POP file and no marker is refused: WorldPop alone is never the
+    default. GHS-POP files and the marker together are refused too: one of them is wrong.
     """
     worldpop = gridded.PRODUCTS[gridded.WORLDPOP.key]
     ghspop = gridded.PRODUCTS[gridded.GHS_POP.key]
-    return (worldpop, ghspop) if _files_of(ghspop, comparison_dir) else (worldpop,)
+    has_ghspop = bool(_files_of(ghspop, comparison_dir))
+    marker = worldpop_only_marker(comparison_dir)
+    if has_ghspop and marker.is_file():
+        raise B3Error(
+            f"GHS-POP files and {marker.name} are both present: remove the marker to use "
+            "GHS-POP, or move the GHS-POP files out to run B3 on WorldPop alone"
+        )
+    if has_ghspop:
+        return (worldpop, ghspop)
+    if not marker.is_file():
+        raise B3Error(
+            "ghspop_2020: no CSV and meta for any province. B3 runs on WorldPop alone only "
+            f'under decision C12, opted into with {marker.name} (JSON with a "reason")'
+        )
+    worldpop_only_reason(comparison_dir)
+    return (worldpop,)
 
 
 def label_for(names: Sequence[str]) -> str:
@@ -367,6 +426,10 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
     parts, inputs, products = [], {}, {}
     used = products_used(comparison_dir)
     names = tuple(PRODUCT_BASELINES[p.key] for p in used)
+    reason = worldpop_only_reason(comparison_dir) if len(used) == 1 else None
+    if reason is not None:  # the opt-in is an input too: a change to it makes the rows stale
+        marker = worldpop_only_marker(comparison_dir)
+        inputs[_relative(marker)] = baselines._sha256(marker)
     for product in used:
         name = PRODUCT_BASELINES[product.key]
         read = read_product(product, wards, comparison_dir)
@@ -399,6 +462,7 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
             "b3": {
                 "written": datetime.date.today().isoformat(),
                 "label": label_for(names),
+                "worldpop_only_reason": reason,
                 "products": products,
             },
         }
