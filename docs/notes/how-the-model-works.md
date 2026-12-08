@@ -25,7 +25,7 @@ Every feature is computed per ward in Google Earth Engine from open satellite-de
 
 | Group | Features | What it measures |
 |---|---|---|
-| Buildings, level (2022) | 11 | From Google's Open Buildings 2.5D Temporal layer for 2022: building count, built area, two volume measures, a threshold-free built area, mean and 90th-percentile height, count, volume and built area per km², and volume per building. People live in buildings, so this is the main signal. Volume separates a block of flats from a house with the same footprint. |
+| Buildings, level (2022) | 11 | From Google's Open Buildings 2.5D Temporal layer for 2022: building count, built area, two volume measures, a threshold-free built area, mean and 90th-percentile height, count, volume and presence-weighted built area (`presence_area_m2_per_km2`) per km², and volume per building. People live in buildings, so this is the main signal. Volume separates a block of flats from a house with the same footprint. |
 | Buildings, size distribution (v3 polygons) | 7 | From the Open Buildings V3 footprint polygons: how many there are, the share in each size bin (under 20 m², 20 to 60, 60 to 150, 150 to 400, 400 and over) and the median footprint area. Small structures can mean more people per m², very large ones are often not homes. |
 | Buildings, growth 2016 to 2022 | 6 | Count and volume in 2016, and their change to 2022. |
 | Night lights | 2 | Mean and sum of VIIRS radiance in 2022: how much light the ward gives off at night. |
@@ -40,7 +40,7 @@ What the model never sees (decision M5, CLAUDE.md rule 6): any population produc
 
 A **decision tree** splits wards into groups by asking yes-or-no questions about features, such as "is building count per km² above 600?". Each final group is a **leaf**, and every ward in a leaf gets the same predicted value. One small tree is a crude predictor.
 
-**Gradient boosting** builds many small trees one after another. LightGBM is the library that does it here. In outline:
+**Gradient boosting** builds many small trees one after another. LightGBM is the library that does it here. In outline (this is general LightGBM behaviour under the L1 loss, described from its documented design and not checked against LightGBM's source):
 
 1. Start every ward at one constant, the median log density of the training wards.
 2. Work out each ward's **residual**: actual log density minus current prediction.
@@ -56,7 +56,7 @@ With 4,468 rows the table is small, so the trees are kept small and regularised 
 - At least 20, 40 or 80 wards per leaf, so no leaf is set by a handful of wards.
 - Feature fraction 0.5, 0.7 or 0.9: each tree sees a random share of the features.
 - Bagging fraction 0.6, 0.8 or 1.0: each tree sees a random share of the wards.
-- An L2 penalty of 0, 1 or 10, which pulls leaf values towards zero.
+- An L2 penalty of 0, 1 or 10, a penalty that makes splits harder to justify. Under the L1 loss LightGBM resets each leaf to the median residual of its wards, so the penalty acts mainly on which splits are made, not on the final leaf values.
 - Rounds equal to a step budget of 10, 20 or 40 divided by the learning rate.
 
 ## 4. How the model is tested: folds
@@ -75,7 +75,7 @@ The model's median absolute percentage error on all 4,468 wards (`results.md`, t
 | Leave one province out | 20.9% |
 | Random 5-fold (reference only) | 15.3% |
 
-The random folds give the lowest error, as expected when neighbours share a fold. The gap between 15.3% and 18.0% is the part of the random score that comes from neighbours, not from the method.
+The random folds give the lowest error, as expected when neighbours share a fold. The gap between 15.3% and 18.0% mostly reflects neighbours in the training folds, not the method.
 
 **Median absolute percentage error** is the middle value, over all wards, of |model estimate minus Stats SA figure| divided by the Stats SA figure. Half the wards differ by less than this, half by more. It is not pulled about by a few extreme wards.
 
@@ -99,7 +99,7 @@ A model is worth publishing only if it does better than simple methods under the
 - **B2**: a straight line fitted to log population against log building volume, run with two volume columns.
 - **B3**: a published population grid summed in each ward. Not trained by us. Here WorldPop alone (section 10).
 
-On the district-grouped folds (`results.md`, National model beside the baselines, district-grouped 5-fold):
+On the district-grouped folds (`results.md`, National model beside the baselines, district-grouped 5-fold). B0 and B2_volume_built are left out of this table to keep it short; both are in `results.md`.
 
 | Method | Median abs. % error | RMSE log density | Within 50% | Median abs. municipal % error |
 |---|---|---|---|---|
@@ -119,11 +119,11 @@ The **mean signed log error** of +0.023 (same table) is the average of log(model
 
 ## 7. The shuffled-target check
 
-A model can score well for a bad reason: if the answer leaks into the features, the model reads it back. The **shuffled-target check** tests for one kind of leak (decision M21). Ward populations are shuffled at random across wards, so they no longer match their buildings. The whole procedure, nested search included, is rerun on the shuffled figures. If the features carry real signal and nothing leaks, the model should do no better than B0b, which ignores the features.
+A model can score well for a bad reason: if the answer leaks into the features, the model reads it back. The **shuffled-target check** tests for one kind of leak (decision M21). Ward populations are shuffled at random across wards, so they no longer match their buildings. The whole procedure, nested search included, is rerun on the shuffled figures. If nothing leaks, the features say nothing about the shuffled figures, so the model should do no better than B0b, which ignores the features.
 
 The mark, fixed before the run: the model's median error may not be more than 2 points below B0b's. On the district scheme the model scored 35.9% against 34.2% for B0b, so the check passes (`results.md`, National model beside the baselines, district-grouped 5-fold). The other two schemes pass too.
 
-What it shows: the target does not reach the model through the features. What it does not show: that there is no other kind of leak. The full checklist is in `docs/notes/leakage-check.md`.
+What it shows: the scored label and the held-out rows do not reach the fit or the search. Only the population is shuffled; the features stay as they are, so the check says nothing about a feature that carries census information. That guarantee comes from elsewhere: the allow-list (decision F7) and the list of banned inputs (decision M5). What it does not show: that there is no other kind of leak. The full checklist is in `docs/notes/leakage-check.md`.
 
 ## 8. What the model relies on: ablations and SHAP
 
@@ -156,7 +156,7 @@ The model is also trained on these figures. So "18.0% median error" means "the m
 ## 10. Main limits
 
 - **The 119 raked wards (M17).** They are inside every agreement figure and cannot be removed. A buildings-based estimate has no reason to agree with a figure scaled from 2011 (`results.md`, Limits of the comparison figures).
-- **The 33 wards in the pooled small settlement types.** Each ward gets a settlement type from fixed rules on building features (decision M25). Types with fewer than 30 wards are pooled. For those 33 wards the median difference is 94.1% and only 18.2% are within 50%, against 15.9% to 27.8% for the five main types (`results.md`, Error analysis and "What the T3.5 tables show"). Read any single estimate in a ward of this kind with that in mind. `docs/notes/largest-differences.md` looks at some of them.
+- **The 33 wards in the pooled small settlement types.** Each ward gets a settlement type from fixed rules on building features (decision M25). Types with fewer than 30 wards are pooled. For those 33 wards the median difference is 94.1% and only 18.2% are within 50%, against 15.9% to 27.8% for the five main types (`results.md`, Error analysis and "What the T3.5 tables show"). Read any single estimate in a ward of this kind with that in mind. `docs/notes/largest-differences.md` looks at some of them; that note is internal, so drop this pointer if this note is ever made public.
 - **Spatial clustering.** **Moran's I** measures whether neighbouring wards have similar values; 0 means no pattern, positive means neighbours are alike. On the log errors it is 0.363, against about -0.0002 expected with no clustering, p = 0.001 from 999 permutations (`results.md`, Error analysis). Neighbouring wards tend to differ from Stats SA's figures in the same direction. That may point to a regional factor the building features do not carry, such as household size.
 - **Provinces differ.** The Northern Cape differs most (32.4% median, mean signed log error +0.212), Limpopo least (13.6%) (`results.md`, Error analysis).
 - **B3 is WorldPop alone (C12).** GHS-POP's ward sums are not available, so B3 runs on WorldPop only and is labelled "B3 (WorldPop only)" (`results.md`, B3 note under each national table). The GHS-POP run stopped when one Western Cape ward summed to a negative population (`docs/progress-log.md`, G2). R2 decides whether WorldPop-only B3 blocks a go (decision C12).

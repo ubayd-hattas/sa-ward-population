@@ -12,6 +12,39 @@ Written by an agent (Claude Opus 5.5) on 8 December 2026, under decision P14. It
 - **Both figures are estimates.** Stats SA calls its ward figures small area estimates (`docs/data-sources.md`). For 4,349 wards they are PES-adjusted Census 2022 figures; for 119 wards they are raked from the Census 2011 distribution, and 287 wards had an unresolved collection status. Stats SA does not say which wards those are (decision M17), so this note cannot say whether any of the 20 is among them.
 - **Nothing here says which figure is closer.** A large difference means two methods disagree in that ward. These are areas where independent estimates differ, and some may deserve a closer look.
 
+## Before any public version
+
+- Replace the high-rise and sparse labels with "pooled small type" and drop the 13 and 20 per-type counts. Public tables show only the pool of 33 (decision M25), and small groups can identify places by subtraction (the M23 lesson in `docs/agent-lessons.md`).
+- Under W3 there is no ranking of places by size of difference. A list of the 20 wards with the largest differences is not public copy in this form, whatever order its rows are in.
+- If the repo is made public, this file and its git history go public with it.
+
+## How the 20 were chosen
+
+The conductor built the list from the stored district-fold files in `data/processed/` and `data/interim/` (not committed) and passed it to this session as a CSV. The selection, as a polars query:
+
+```python
+import polars as pl
+
+keys = ["ward_id", "boundary_year"]
+residuals = pl.read_parquet("data/processed/errors/residuals_district_5fold.parquet")
+predicted = pl.read_parquet("data/processed/predictions/gbm_national_district_5fold.parquet")
+population = pl.read_parquet("data/interim/ward_population_2022.parquet")
+wards = pl.read_parquet("data/interim/wards_2020.parquet")
+features = pl.read_parquet("data/processed/features.parquet")
+
+top20 = (
+    residuals.select(*keys, "fold", "province_code", "settlement_type", "log_error")
+    .join(predicted.select(*keys, "predicted"), on=keys)
+    .join(population.select(*keys, "population"), on=keys)
+    .join(wards, on=keys)
+    .join(features, on=keys)
+    .sort(pl.col("log_error").abs(), descending=True)
+    .head(20)
+)
+```
+
+This session did not rerun it: the worktree has no `data/` folder. The log errors in the CSV match ln(model estimate / Stats SA figure) to within 2e-15.
+
 ## The table
 
 Sorted by province code and then ward code, not by size of difference. The ratio is the model estimate divided by the Stats SA figure: above 1, the model estimate is higher; below 1, it is lower. People are rounded to whole numbers. Settlement types are labels from the fixed rules in decision M25 (building density, mean height, small-footprint share and distance to a dense cell), not a description of what is on the ground.
@@ -73,7 +106,7 @@ What the building features show:
 
 `method.md` section 8 lists farms as an expected weak spot: sheds, barns and packing houses count as buildings, and the building layer does not say what a building is used for. The features show many detected structures and few people in the Stats SA figure. They do not show what the structures are.
 
-## Rural wards with small Stats SA figures (5 wards)
+## Rural wards with few people per building in the Stats SA figure (5 wards)
 
 Wards 21004012 (EC104, farmland), 21504002 (EC154, rural village), 34503002 and 34503008 (both NC453, rural village) and 93601003 (LIM361, rural village). The model estimate is 5.8 to 123.6 times the Stats SA figure. The Stats SA figures are 73 to 2,576, against 622 to 16,770 buildings: 0.008 to 0.33 people per building in the Stats SA figure, 0.90 to 3.28 in the model estimate.
 
