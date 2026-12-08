@@ -384,14 +384,21 @@ Settings chosen by the inner folds: fold 0 setting 29, fold 1 setting 29, fold 2
 
 ### What the national tables show (8 December 2026)
 
-On the district-grouped folds, the primary scheme, the model has the lowest error on every
-metric, and each time the closest baseline is a different one:
+The model is compared with the best baseline on three metrics: ward-level median error, RMSE of
+log density and municipal median error. The closest baseline depends on the metric: B2_volume at
+ward level, B1 on RMSE of log density and on municipal error. On each scheme the gap is:
 
-- Ward level, median absolute percentage error: 18.0% for the model against 30.5% for
-  B2_volume, the best baseline. The gap is 12.5 points.
-- RMSE of log density: 0.355 for the model against 0.512 for B1, the best baseline.
-- Municipal level, median absolute municipal percentage error: 11.5% for the model against
-  22.0% for B1, the best baseline.
+| Scheme | Median abs. % error, model against B2_volume | RMSE log density, model against B1 | Median abs. municipal % error, model against B1 |
+|---|---|---|---|
+| District-grouped 5-fold (primary) | 18.0% against 30.5% (12.5 points) | 0.355 against 0.512 (0.157) | 11.5% against 22.0% (10.5 points) |
+| Leave one province out | 20.9% against 29.4% (8.5 points) | 0.400 against 0.511 (0.111) | 15.5% against 23.0% (7.5 points) |
+| Random 5-fold (reference only) | 15.3% against 29.2% (13.9 points) | 0.322 against 0.504 (0.182) | 8.2% against 21.9% (13.7 points) |
+
+Each gap subtracts the printed figures in the tables above. Gaps from the unrounded values can
+differ in the last digit.
+
+On mean signed log error the model is not the closest to zero. On the district folds it is
++0.023 against -0.007 for B2_volume; both are small.
 
 B3's municipal column (0.1%) is set aside in this comparison. B3 here is WorldPop alone, and
 WorldPop's totals come from the same Census 2022 municipal figures that the ward figures sum
