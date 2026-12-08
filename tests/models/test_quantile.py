@@ -170,6 +170,71 @@ def test_interval_rule_by_hand() -> None:
     assert (low, high) == pytest.approx((800.0, 1250.0))
 
 
+def _collapse_case() -> tuple[pl.DataFrame, quantile.Calibrated]:
+    """Three wards at 90%. Fold 0's adjustment, -0.6, is below minus half of both its bands
+    (widths 1.0 and 0.5), so they cross. Fold 1's, -0.4, only narrows its band."""
+    ids = ["10000001", "10000002", "10000003"]
+    folds = pl.Series("fold", [0, 0, 1], dtype=pl.Int8)
+    bands = pl.DataFrame(
+        {
+            "ward_id": ids,
+            "fold": folds,
+            "level": [0.9] * 3,
+            "band_low_log_density": [4.0, 3.0, 4.0],
+            "band_high_log_density": [5.0, 3.5, 5.0],
+        }
+    )
+    adjustments = pl.DataFrame(
+        {
+            "fold": pl.Series([0, 1], dtype=pl.Int8),
+            "level": [0.9, 0.9],
+            "calibration_wards": [100, 100],
+            "adjustment_log": [-0.6, -0.4],
+        }
+    )
+    estimates = pl.DataFrame(
+        {
+            "ward_id": ids,
+            "fold": folds,
+            "predicted": [2 * math.exp(4.2), math.exp(4.0), 2 * math.exp(4.5)],
+            "ward_area_km2": [2.0, 1.0, 2.0],
+        }
+    )
+    return estimates, quantile.Calibrated(bands, pl.DataFrame(), adjustments)
+
+
+def test_coverage_before_widening_by_hand() -> None:
+    # Ward 1's band is emptied, so before widening it covers nothing; its published interval,
+    # 2e^4.2 to 2e^4.5, holds the figure 2e^4.3. Ward 2's figure lies above both. Ward 3's
+    # figure lies inside its narrowed band, which nothing moved.
+    estimates, calibrated = _collapse_case()
+    intervals = quantile.attach_intervals(estimates, calibrated).drop("ward_area_km2")
+    wards = pl.DataFrame(
+        {
+            "ward_id": estimates["ward_id"],
+            "actual": [2 * math.exp(4.3), math.exp(5.0), 2 * math.exp(4.5)],
+            "ward_area_km2": estimates["ward_area_km2"],
+            "province_code": ["1"] * 3,
+            "province": ["Western Cape"] * 3,
+            "settlement_type": ["suburban"] * 3,
+        }
+    )
+    coverage = quantile.coverage_table(intervals, wards, calibrated.adjustments, "district_5fold")
+    rows = {
+        (r["grouping"], r["group"]): r
+        for r in coverage.select(
+            "grouping", "group", "covered", "above", "coverage", "coverage_before_widening"
+        ).iter_rows(named=True)
+    }
+    overall = rows[("all", quantile.ALL_LABEL)]
+    assert (overall["covered"], overall["above"]) == (2, 1)
+    assert overall["coverage"] == pytest.approx(2 / 3)
+    assert overall["coverage_before_widening"] == pytest.approx(1 / 3)
+    assert rows[("fold", "0")]["coverage"] == 0.5
+    assert rows[("fold", "0")]["coverage_before_widening"] == 0.0
+    assert rows[("fold", "1")]["coverage_before_widening"] == 1.0
+
+
 # Known coverage -----------------------------------------------------------------------------
 
 
@@ -394,6 +459,7 @@ def test_calibration_and_coverage_schemas_refuse_bad_rows() -> None:
         "below": 1,
         "above": 2,  # 8 + 1 + 2 is 11, not 10
         "coverage": 0.8,
+        "coverage_before_widening": 0.7,
         "median_width_pct": 1.2,
         "calibration_wards": None,
         "adjustment_log": None,
@@ -401,7 +467,12 @@ def test_calibration_and_coverage_schemas_refuse_bad_rows() -> None:
     bad = pl.DataFrame([row], schema=quantile.COVERAGE_COLUMNS)
     with pytest.raises(pandera.errors.SchemaError, match="add up"):
         schemas.NATIONAL_COVERAGE.validate(bad)
-    schemas.NATIONAL_COVERAGE.validate(bad.with_columns(pl.lit(1, dtype=pl.Int64).alias("above")))
+    good = bad.with_columns(pl.lit(1, dtype=pl.Int64).alias("above"))
+    schemas.NATIONAL_COVERAGE.validate(good)
+    with pytest.raises(pandera.errors.SchemaError, match="never lowers"):
+        schemas.NATIONAL_COVERAGE.validate(
+            good.with_columns(pl.lit(0.9).alias("coverage_before_widening"))
+        )
 
 
 # Publication of breakdowns ------------------------------------------------------------------
@@ -611,15 +682,24 @@ def test_run_writes_an_interval_for_every_ward_and_level(
         coverage.filter(pl.col("grouping") == "outside_western_cape")["wards"].to_list()
         == [outside] * 3
     )
-    # Overall coverage recomputed here from the files, at every level.
-    actual = national_files.select("ward_id", TARGET)
+    # Overall coverage recomputed here from the files, at every level, after and before the
+    # midpoint and the move to the estimate.
+    actual = national_files.select("ward_id", TARGET, "ward_area_km2")
     for level in LEVELS:
         part = intervals.filter(pl.col("level") == level).join(actual, on="ward_id")
         inside = (
             (part[TARGET] >= part["interval_low"]) & (part[TARGET] <= part["interval_high"])
         ).mean()
+        area, q = part["ward_area_km2"], part["adjustment_log"]
+        before = (
+            ~part["collapsed"]
+            & (part[TARGET] >= area * (part["band_low_log_density"] - q).exp())
+            & (part[TARGET] <= area * (part["band_high_log_density"] + q).exp())
+        ).mean()
         stored_row = coverage.filter((pl.col("grouping") == "all") & (pl.col("level") == level))
         assert stored_row["coverage"][0] == pytest.approx(inside)
+        assert stored_row["coverage_before_widening"][0] == pytest.approx(before)
+    assert (coverage["coverage_before_widening"] <= coverage["coverage"]).all()
     assert district_run.meta["publication_stops"] == []
 
 

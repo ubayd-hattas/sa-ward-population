@@ -424,6 +424,7 @@ def _summary(part: pl.DataFrame) -> dict[str, object]:
         "below": below,
         "above": above,
         "coverage": (part.height - below - above) / part.height,
+        "coverage_before_widening": int(part["is_covered_before"].sum()) / part.height,
         "median_width_pct": float(part["width"].median()),  # type: ignore[arg-type]
     }
 
@@ -450,6 +451,7 @@ COVERAGE_COLUMNS: dict[str, type[pl.DataType]] = {
     "below": pl.Int64,
     "above": pl.Int64,
     "coverage": pl.Float64,
+    "coverage_before_widening": pl.Float64,
     "median_width_pct": pl.Float64,
     "calibration_wards": pl.Int64,
     "adjustment_log": pl.Float64,
@@ -461,14 +463,20 @@ def coverage_table(
 ) -> pl.DataFrame:
     """Coverage per grouping, group and level, in that order.
 
-    `wards` has one row per ward: `ward_id`, `actual` (Stats SA's figure), `province_code`,
-    `province` and `settlement_type`. A ward is covered when low <= actual <= high, both ends
-    included. Width is (high - low) / estimate. Provinces come in code order, settlement types
-    in the fixed order of `typology.SETTLEMENT_TYPES`, never in an order of coverage.
+    `wards` has one row per ward: `ward_id`, `actual` (Stats SA's figure), `ward_area_km2`,
+    `province_code`, `province` and `settlement_type`. A ward is covered when low <= actual <=
+    high, both ends included. Width is (high - low) / estimate. Provinces come in code order,
+    settlement types in the fixed order of `typology.SETTLEMENT_TYPES`, never in an order of
+    coverage.
+
+    Coverage before widening counts a ward inside low - Q to high + Q alone, before an emptied
+    band goes to its midpoint and before an end moves out to the estimate; an emptied band
+    covers nothing. Its ends are computed as `attach_intervals` computes them, so it is never
+    above the coverage of the published interval, which contains that range.
     """
     from wardpop.validation.folds import PILOT_PROVINCE_CODE
 
-    for column in ("actual", "province_code", "province", "settlement_type"):
+    for column in ("actual", "ward_area_km2", "province_code", "province", "settlement_type"):
         if wards[column].null_count():
             raise IntervalError(f"{wards[column].null_count()} wards have no {column}")
     public = pooled_types(wards["settlement_type"])  # one row per ward, so counts are wards
@@ -477,10 +485,18 @@ def coverage_table(
     joined = intervals.join(wards, on="ward_id", how="left", validate="m:1")
     if joined["actual"].null_count():
         raise IntervalError(f"{joined['actual'].null_count()} interval rows have no ward row")
+    area = pl.col("ward_area_km2")
+    low_before = area * (pl.col("band_low_log_density") - pl.col("adjustment_log")).exp()
+    high_before = area * (pl.col("band_high_log_density") + pl.col("adjustment_log")).exp()
     joined = joined.with_columns(
         (pl.col("actual") < pl.col("interval_low")).alias("is_below"),
         (pl.col("actual") > pl.col("interval_high")).alias("is_above"),
         ((pl.col("interval_high") - pl.col("interval_low")) / pl.col("predicted")).alias("width"),
+        (
+            ~pl.col("collapsed")
+            & (pl.col("actual") >= low_before)
+            & (pl.col("actual") <= high_before)
+        ).alias("is_covered_before"),
     )
     adjustment = {(r["fold"], r["level"]): r for r in adjustments.iter_rows(named=True)}
     provinces = wards.select("province_code", "province").unique().sort("province_code")
@@ -749,7 +765,9 @@ def run_national_intervals(
     if unnamed:
         raise IntervalError(f"province codes with no name in the ward table: {sorted(unnamed)}")
     wards = (
-        table.select("ward_id", pl.col(TARGET).alias("actual"), "province_code", "muni_code")
+        table.select(
+            "ward_id", pl.col(TARGET).alias("actual"), "ward_area_km2", "province_code", "muni_code"
+        )
         .with_columns(
             pl.col("province_code").replace_strict(names, return_dtype=pl.String).alias("province")
         )
@@ -800,6 +818,7 @@ def run_national_intervals(
         for r in overall.iter_rows(named=True):
             tag = f"{round(100 * r['level'])}"
             metrics[f"coverage_{tag}"] = float(r["coverage"])
+            metrics[f"coverage_before_widening_{tag}"] = float(r["coverage_before_widening"])
             metrics[f"median_width_pct_{tag}"] = float(r["median_width_pct"])
         for r in calibrated.adjustments.iter_rows(named=True):
             metrics[f"adjustment_fold_{r['fold']}_{round(100 * r['level'])}"] = float(
@@ -845,6 +864,7 @@ def _group_table(
     if fold:
         header += ["Calibration wards", f"Adjustment, log ({' / '.join(tags)})"]
     header += [f"{tag} interval: coverage (below, above)" for tag in tags]
+    header.append(f"Coverage before widening ({' / '.join(tags)})")
     header.append(f"Median width, % of the estimate ({' / '.join(tags)})")
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     groups = list(dict.fromkeys(rows["group"].to_list()))
@@ -860,6 +880,7 @@ def _group_table(
         for level in levels:
             r = by_level[level]
             cells.append(f"{_pct(r['coverage'])} ({r['below']}, {r['above']})")
+        cells.append(" / ".join(_pct(by_level[v]["coverage_before_widening"]) for v in levels))
         cells.append(" / ".join(f"{100 * by_level[v]['median_width_pct']:.0f}%" for v in levels))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
@@ -932,7 +953,10 @@ def coverage_markdown(run: IntervalRun) -> str:
         "widens the quantile band, below 0 narrows it.",
         "",
         f"Wards whose band a negative adjustment emptied, set to its midpoint ({tags}): "
-        f"{collapsed}. Wards with an end moved out to the estimate ({tags}): {widened}.",
+        f"{collapsed}. Wards with an end moved out to the estimate ({tags}): {widened}. "
+        "Coverage before widening counts a ward inside the adjusted band alone, before either "
+        "step, with an emptied band covering no ward. Both steps only widen an interval, so the "
+        "published coverage is never below it.",
         "",
     ]
     if scheme == "province_lopo":

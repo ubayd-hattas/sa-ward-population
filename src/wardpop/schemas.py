@@ -491,8 +491,11 @@ NATIONAL_CALIBRATION = pa.DataFrameSchema(
 )
 
 # Coverage of the national intervals per grouping, group and level. `fold` rows also carry the
-# fold's calibration count and adjustment. Private file: `docs/results.md` shows the
-# breakdowns only when every group is large enough; otherwise the run stops (decision M25).
+# fold's calibration count and adjustment. `coverage_before_widening` is the share inside the
+# adjusted band alone, before the midpoint and the move to the estimate; it changes no interval.
+# `median_width_pct` is a fraction of the estimate, as in the pilot file. Private file:
+# `docs/results.md` shows the breakdowns only when every group is large enough; otherwise the
+# run stops (decision M25).
 INTERVAL_GROUPINGS = (
     "all",
     "outside_western_cape",
@@ -512,6 +515,7 @@ NATIONAL_COVERAGE = pa.DataFrameSchema(
         "below": pa.Column(pl.Int64, pa.Check.ge(0)),
         "above": pa.Column(pl.Int64, pa.Check.ge(0)),
         "coverage": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "coverage_before_widening": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
         "median_width_pct": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
         "calibration_wards": pa.Column(pl.Int64, pa.Check.ge(1), nullable=True),
         "adjustment_log": _finite(nullable=True),
@@ -520,6 +524,10 @@ NATIONAL_COVERAGE = pa.DataFrameSchema(
         _row_check(
             pl.col("covered") + pl.col("below") + pl.col("above") == pl.col("wards"),
             "covered, below and above add up to the wards",
+        ),
+        _row_check(
+            pl.col("coverage_before_widening") <= pl.col("coverage"),
+            "widening never lowers coverage",
         ),
         _row_check(
             (pl.col("grouping") == "fold") == pl.col("calibration_wards").is_not_null(),
