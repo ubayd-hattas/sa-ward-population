@@ -20,6 +20,37 @@ Twelve weeks, Monday 16 November 2026 to Sunday 7 February 2027. Week 6 contains
 - If a session hits its limit mid-task: commit what works on the branch, write where it stopped in the PR description, and pick it up in the next session. Do not start the following task.
 - A session carries on into the next task only under the autonomy rule in `CLAUDE.md` (same model, effort no higher than the session's, never into a review).
 
+## Fast finish (from 8 December 2026)
+
+Approved by Ubayd on 8 December 2026 (decisions P13 to P15, M27, C12, W12). This section
+replaces weeks 4 to 12 below for ordering and for who does what. The week tables still hold
+each task's full description. Agents build and verify; reviews R2, R3 and R4 are fresh Opus
+sessions at xhigh; Ubayd validates the finished preview. Run with `/conduct`, following
+`docs/conduct-run.md`, stage G.
+
+| Step | Task | Model, effort | Done when |
+|---|---|---|---|
+| G1 | Split pilot and national runs (R2 open question 2): national runs get prediction and results paths of their own, the pilot train stages leave `wardpop all`, and the pilot release files stay as they are. A test fails if a national run can write a pilot path or the pilot section of `results.md`. | Opus, high | `wardpop all` runs end to end on the national table. The trap in R2 open question 5 is gone. |
+| G2 | GHS-POP: give the T1.5 run the product's grid explicitly (Mollweide, from the asset's own projection WKT) instead of refusing a row with no EPSG code, then rerun the one-district pilot and all 9 provinces under the guard (C12). Then T2.3n: B3 and the national baseline tables. Real runs in the main checkout. | Opus, medium | Ward sums for both products checked against each product's totals, or B3 on WorldPop alone under C12. National baseline table with B3 in `results.md`. |
+| G3 | Small fixes: RMSE column in the ablation table (M26), lowercase labels `v3` and `ghsl` in figures and tables, `method.md` line 185 (M25), the 119 raked wards limit (M17) stated in `results.md`, a caveat line for the 33 pooled small-type wards, and the private residual map from `data/processed/errors/` on the localhost-only build (P11). | Sonnet, medium | Each item done or its reason recorded. No deployed build carries geometry yet (L2). |
+| G4 | Agent-written notes replacing T3.4 and T3.6 (P14): `docs/notes/how-the-model-works.md` and `docs/notes/largest-differences.md` (the 20 wards with the largest differences, from the feature table, settlement type and residuals; no imagery claim). Both say at the top that an agent wrote them. Neutral wording from `responsible-ai.md`. | Opus, high | Both notes exist. The copy-check phrases are run over both and none appears. The top-20 note stays internal; R4 says whether it may be public (W3). |
+| R2 | Model audit, fresh session. First the build side updates `docs/review-notes/R2.md` with G1 to G4 and notes that C12 answers its open question 1 and P14 its T3.4 and T3.6 items. | Opus, xhigh | `docs/review-notes/R2.md` has a go or a change list. Changes are built and rechecked before G5. |
+| G5 | T4.1 national intervals, under M27. | Opus, xhigh | Out-of-fold intervals for every ward, coverage tables, synthetic test passes. |
+| G6 | T4.3 municipal aggregation with intervals and the constrained variant. | Opus, medium | As in week 7. |
+| G7 | T4.4 national release export, v0.9.0. Ward geometry is written only to a private folder until W12's MDB condition is met. | Opus, medium | Files validate against `schema.json`. |
+| G7b | T4.5 kept current: after G1 and G7, `wardpop all` rebuilds the national release from cached exports with stage skipping, and CI runs the fixture pipeline through export. | Sonnet, medium | One command rebuilds `data/release/v0.9.0/`. CI green. |
+| R3 | Uncertainty and schema review, fresh session. | Opus, xhigh | Schema frozen. |
+| G8 | T5.4n national site: nine provinces, ward lookup, municipality table, downloads page, pilot label removed, still `noindex`. | Sonnet, medium | Phone and desktop width, keyboard, loading, empty and error states. Every number reachable without a map. |
+| G9 | Map (W12): measure the size of simplified ward outlines per province first, then a MapLibre route reading one static file per province, with ward search and a ward panel (estimate, interval, Stats SA figure, caveat), and MDB credited in the wording it asked for. Built behind the private-map flag until W12's MDB condition is met. | Sonnet, high | The map works on localhost at phone and desktop width. The size per province is recorded. |
+| G10 | T5.5 accessibility and performance pass, T6.1 model and data cards, T6.2 README (agent drafts, P14). The T5.6 Stats SA line check stays Ubayd's: a "Needs you" item (browse-for-me, about 5 minutes), since no agent loop requests statssa.gov.za. | Sonnet, medium | Checklist in the PR. Every number traces to `results.md`. |
+| G11 | Preview deploy (P15). The preview URL needs a Vercel login, so the phone and desktop width check, and R4, use the same `web/out` folder served on localhost; Ubayd opens the preview itself at validation. | Sonnet, low | Preview URL recorded. |
+| R4 | Launch review of the preview, fresh session, scoped by P14. | Opus, xhigh | Launch go, conditional on the P14 items, or a change list. |
+| G12 | Hand Ubayd the validation list: the preview URL, the P14 and "Needs you" items, the production deploy command, and the yes questions for `noindex`, a public repo, T6b.2 (the SA Data Hub link) and T6.5. | Sonnet, low | Everything in the status file's "Needs you" with links and time estimates. |
+
+Moved to v2: T3.5b (Western Cape 2021 sensitivity), T3.7 (IEC check), T5.1 and T5.2 (API),
+T6.4 (report), T7.x (stretch). T5.3 (tiles) is replaced by G9's static files. T6.3 (blog
+post) and posting stay with Ubayd, after launch. T6b.2 and T6.5 stay as written, Ubayd's, after R4.
+
 ## Done (15 and 16 November)
 
 | ID | Task | Result |
