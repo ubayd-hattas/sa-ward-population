@@ -12,6 +12,7 @@ byte as they were.
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -20,8 +21,9 @@ from typer.testing import CliRunner
 
 from wardpop import config
 from wardpop.cli import app
+from wardpop.ee import gridded
 from wardpop.ee.feature_groups import MODEL_FEATURES
-from wardpop.models import baselines, tuning
+from wardpop.models import b3, baselines, tuning
 from wardpop.models.baselines import TARGET
 
 REPO = Path(__file__).resolve().parents[1]
@@ -149,6 +151,7 @@ def country(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Country:
     monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "data" / "interim")
     monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "data" / "processed")
     monkeypatch.setattr(config, "EE_DIR", tmp_path / "data" / "interim" / "ee")
+    monkeypatch.setattr(gridded, "COMPARISON_DIR", tmp_path / "data" / "interim" / "ee" / "cmp")
     # The fixed search takes about an hour on the real wards; two tiny settings stand in for
     # it, with their own hash, as the T3.2 tests do.
     monkeypatch.setattr(tuning, "search_settings", lambda: TINY)
@@ -194,9 +197,11 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
     Engine exports; the features stage runs on national inputs in `test_pipeline.py`.
     """
     first = invoke("all", "--from", "folds")
-    for stage in ("folds", "train-baselines", "train-national"):
+    for stage in ("folds", "train-baselines", "train-b3", "train-national"):
         line = next(x for x in first.splitlines() if x.startswith(stage))
         assert "RUN" in line, first
+    # No comparison sums on disk: the B3 stage does nothing and says so.
+    assert "train-b3: no comparison sums yet" in first
     for scheme in config.NATIONAL_SCHEMES:
         assert (country.predictions / f"baselines_national_{scheme}.parquet").is_file()
         assert (country.predictions / f"gbm_national_{scheme}.parquet").is_file()
@@ -206,7 +211,82 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
 
     again = invoke("all", "--from", "folds")
     assert "RUN" not in again, again
-    assert again.count("skip") == 3
+    assert again.count("skip") == 4
+
+
+def stage_line(output: str, stage: str) -> str:
+    return next(x for x in output.splitlines() if x.startswith(f"{stage} "))
+
+
+def write_comparison_files(country: Country, meta: str = '{"product": null}') -> None:
+    """Placeholder WorldPop files for each province: B3 sees sums on disk. GHS-POP has none."""
+    for province in ("WC", "EC", "GT"):
+        for path in gridded.output_paths(gridded.WORLDPOP, province, gridded.COMPARISON_DIR):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(meta if path.suffix == ".json" else f"sums {province}", "utf-8")
+
+
+def test_all_keeps_the_b3_rows_and_reruns_b3_after_a_hand_run_of_the_baselines(
+    country: Country, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G1 report: `train --model b3` rewrote a `train-baselines` output, so the next `all`
+    reran the baselines and dropped B3. With the `train-b3` stage it stays."""
+    invoke("all", "--from", "folds")
+    write_comparison_files(country)
+    population = pl.read_parquet(config.INTERIM_DIR / baselines.POPULATION_FILE)
+
+    def read_product(product: gridded.Product, wards: pl.DataFrame, folder: Path) -> Any:
+        # Stands in for the CSV checks, tested in test_b3.py: 1.1 times each ward's figure.
+        sums = population.select("ward_id", (1.1 * pl.col(TARGET)).alias("predicted"))
+        files = b3.comparison_files(folder)
+        inputs = {b3._relative(p): baselines._sha256(p) for p in files}
+        return b3.ProductSums(sums, "EPSG:4326", inputs)
+
+    monkeypatch.setattr(b3, "read_product", read_product)
+    monkeypatch.setattr(b3, "read_wards", lambda year: country.wards)  # it has no geometry
+    worldpop = b3.PRODUCT_BASELINES[gridded.WORLDPOP.key]
+
+    def has_b3() -> None:
+        for scheme in config.NATIONAL_SCHEMES:
+            stored = pl.read_parquet(country.predictions / f"baselines_national_{scheme}.parquet")
+            assert worldpop in stored["baseline"].to_list()
+            for key in (f"national_baselines:{scheme}", f"national:{scheme}"):
+                assert f"| {worldpop} |" in country.section(key)
+                assert "B3 (WorldPop only)" in country.section(key)
+
+    new_sums = invoke("all", "--from", "folds")
+    assert "skip" in stage_line(new_sums, "train-baselines"), new_sums
+    assert "parameters changed" in stage_line(new_sums, "train-b3"), new_sums
+    assert "RUN" in stage_line(new_sums, "train-national"), new_sums
+    has_b3()
+
+    again = invoke("all", "--from", "folds")
+    assert "RUN" not in again, again
+    has_b3()
+
+    # A hand run of the baselines drops the B3 rows from one scheme's file: `all` puts them
+    # back with `train-b3`, and does not rerun the baselines.
+    invoke("train", "--model", "baselines", "--scheme", "district_5fold")
+    dropped = pl.read_parquet(country.predictions / "baselines_national_district_5fold.parquet")
+    assert worldpop not in dropped["baseline"].to_list()
+    after_hand_run = invoke("all", "--from", "folds")
+    assert "skip" in stage_line(after_hand_run, "train-baselines"), after_hand_run
+    assert "an output changed" in stage_line(after_hand_run, "train-b3"), after_hand_run
+    has_b3()
+    assert country.pilot_state() == country.pilot_before
+
+
+def test_all_stops_at_train_b3_when_the_comparison_sums_are_stale(
+    country: Country, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(b3, "read_wards", lambda year: country.wards)  # it has no geometry
+    invoke("all", "--from", "folds")
+    write_comparison_files(country)  # placeholder metas name no product: B3 refuses them
+    result = CliRunner().invoke(app, ["all", "--from", "folds"])
+    assert result.exit_code == 1, result.output
+    assert "its meta names no product" in result.output
+    assert "all: stage train-b3 failed" in result.output
+    assert "train-national" not in result.output.split("train-b3")[-1]
 
 
 def test_a_pilot_scheme_on_the_national_table_stays_the_pilot(country: Country) -> None:
