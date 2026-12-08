@@ -22,9 +22,9 @@ uv run wardpop ee group --group lights_2022 --province WC
 
 ## Stages
 
-In order: `ingest`, `ee` (a check only), `features` (the national table, `--province ZA`), `folds`, `train-baselines` (B0 to B2 on `district_5fold`, `province_lopo` and `random_5fold`), `train-b3` (adds B3 to those baselines), `train-national` (the national model with its nested search, the longest stage).
+In order: `ingest`, `ee` (a check only), `features` (the national table, `--province ZA`), `folds`, `train-baselines` (B0 to B2 on `district_5fold`, `province_lopo` and `random_5fold`), `train-b3` (adds B3 to those baselines), `train-national` (the national model with its nested search, the longest stage), `train-intervals` (national intervals around that model on `district_5fold` and `province_lopo`, decision M28; by hand, `uv run wardpop train --model national-intervals --scheme <scheme>`).
 
-`train-*` also update the national tables in `docs/results.md`, as `wardpop train` does. They write the national files (`baselines_national_<scheme>`, `gbm_national_<scheme>`) and the national sections only (decision P16).
+`train-*` also update the national tables in `docs/results.md`, as `wardpop train` does. They write the national files (`baselines_national_<scheme>`, `gbm_national_<scheme>`, `intervals_national_<scheme>`) and the national sections only (decision P16).
 
 `train-b3` adds the B3 rows to the `baselines_national_<scheme>` files that `train-baselines` writes, so only `train-b3` hashes those files (decision P17). A hand run of `wardpop train --model baselines` drops the B3 rows, and the next `all` puts them back without rerunning the baselines. The comparison sums in `data/interim/ee/comparison/` are made by hand with `wardpop ee gridded`. With no GHS-POP sums, `train-b3` prints a line and does nothing, and the tables say B3 is not in them. B3 runs on WorldPop alone only in the two cases of decision C12, recorded by hand as `data/interim/ee/comparison/b3-worldpop-only.json` holding `{"reason": "..."}` with no GHS-POP file present; the tables then say "B3 (WorldPop only)". Sums that are partial or stale stop `all` at `train-b3` with the reason, and so do B3 rows left from an earlier run once their sums or the opt-in are gone.
 
