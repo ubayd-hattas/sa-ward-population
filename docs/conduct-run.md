@@ -57,3 +57,26 @@ their real runs.
 
 T3.7 stays out unless Ubayd finds usable IEC data. T5.1, T5.2 and T7.x are not part of this
 run.
+
+## Stage G: fast finish, from 8 December 2026
+
+Approved by Ubayd on 8 December 2026 (decision P13). The steps are in the "Fast finish"
+section of `docs/implementation-plan.md`, in that order. Command:
+
+```
+/loop /conduct docs/implementation-plan.md local 1 cloud 0. Follow docs/conduct-run.md, stage G.
+```
+
+For stage G these rules replace the "Stops for Ubayd" rule above:
+
+- Reviews R2, R3 and R4 do not stop the run. The conductor starts each one as a fresh Opus
+  subagent at xhigh with no part in the code, gives it `docs/review-checklist.md` and the
+  review notes, and acts on its verdict. A change list is built and then rechecked by
+  another fresh reviewer before the run moves on.
+- The run stops for Ubayd only for: the MDB reply and its terms (W12), an Earth Engine
+  sign-in or quota reading, a production deploy, removing `noindex`, making the repo
+  public, work in another repo, and posts. A stop goes into the hq status file's
+  "Needs you" with a link and a time estimate, and the run carries on with any step that
+  does not depend on it.
+- A preview deploy behind Vercel Authentication is allowed (P15). A production deploy is not.
+- Real-data runs stay in the main checkout, from merged code, one at a time.
