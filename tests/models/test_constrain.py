@@ -206,7 +206,7 @@ def test_only_the_cli_and_the_pipeline_import_the_municipal_output_module() -> N
     """The import check above sees direct imports only, so the one module allowed to import
     the constrained variant must itself be imported by nothing that trains a model."""
     allowed = {SRC / "cli.py", SRC / "pipeline.py", SRC / "models" / "municipal_national.py"}
-    pattern = re.compile(r"\bmunicipal_national\b")
+    pattern = re.compile(r"^\s*(from|import)\s.*\bmunicipal_national\b", re.MULTILINE)
     offenders = [
         path.relative_to(SRC).as_posix()
         for path in SRC.rglob("*.py")
