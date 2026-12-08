@@ -236,10 +236,13 @@ NATIONAL_SEARCH_SHA256 = "d12ba45a556370f676408ba9e434848d67dcd52b5321df19356f52
 #   so no calibration ward could avoid the districts of the wards it covers (M12, checklist C1).
 # - Levels 50, 80 and 90%, each with its own pair of quantile models at alpha / 2 and
 #   1 - alpha / 2 of log density (method.md section 7).
-# - Settings: the pilot settings (M13), fixed before any score and dependent on no target, with
-#   the objective set to LightGBM's quantile loss. 300 rounds, no search, no early stopping.
-#   T3.2's per-fold winners are not reused: fold k's winner was chosen on inner predictions of
-#   the other folds, which are the wards that calibrate k (decision M28).
+# - Settings: the pilot settings of M13, values in `PILOT_LGBM_PARAMS` (M19), fixed before any
+#   score and dependent on no target, with the objective set to LightGBM's quantile loss. 300
+#   rounds, no search, no early stopping. T3.2's per-fold winners are not reused: fold k's
+#   winner was chosen on inner predictions of the other folds, which are the wards that
+#   calibrate k (decision M28). The cost: these trees are no deeper than any winner (depth 3
+#   against 3 to 5) and train on a smaller step budget (15 against 20 to 40), so the bands may
+#   be wider and adapt less to each ward; M28 records it.
 NATIONAL_INTERVAL_SCHEMES: tuple[str, ...] = ("district_5fold", "province_lopo")
 NATIONAL_INTERVAL_LEVELS: tuple[float, ...] = (0.5, 0.8, 0.9)
 NATIONAL_INTERVAL_QUANTILES: Mapping[float, tuple[float, float]] = MappingProxyType(

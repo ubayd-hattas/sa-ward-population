@@ -589,10 +589,12 @@ its band, and the adjustment is the score at the split-conformal rank. No model 
 adjustment was trained on that fold or on the scored ward's district. The estimate inside each
 interval is the out-of-fold national estimate above, which the same code reproduces before it
 builds any interval. The quantile levels, the LightGBM settings (the pilot settings of decision
-M13 with the quantile objective, 300 rounds, no search), the score, the rank rule, the grouping
-and the rule for which breakdowns are shown were fixed on 8 December 2026, before the first run
-on real figures (decision M28). The coverage target at 90% is 88 to 92% (decision M11), and the
-result is published as measured (decision M27).
+M13, values in decision M19, with the quantile objective, 300 rounds, no search), the score,
+the rank rule, the grouping and the rule for which breakdowns are shown were fixed on 8
+December 2026, before the first run on real figures (decision M28). The coverage target at 90%
+is 88 to 92% (decision M11), and the result is published as measured (decision M27). If any
+group in a breakdown would hold fewer than 30 wards, nothing from the run is added here and the
+command stops (decision M25).
 
 <!-- national_intervals:district_5fold:start -->
 <!-- national_intervals:district_5fold:end -->
