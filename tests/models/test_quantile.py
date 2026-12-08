@@ -680,6 +680,30 @@ def test_a_stand_in_fitter_needs_the_test_flag(
     assert run.meta["fixed_fitter"] is False
 
 
+def test_tracked_width_is_in_percent(
+    national_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wardpop.models import tracking
+
+    logged: dict[str, object] = {}
+
+    def log_run(**kwargs: object) -> str:
+        logged.update(kwargs)
+        return "run-id"
+
+    monkeypatch.setattr(tracking, "log_run", log_run)
+    monkeypatch.setattr(quantile, "ALLOW_TEST_FITTER", True)
+    run = quantile.run_national_intervals("district_5fold", track=True, fit=_oracle)
+    metrics = logged["metrics"]
+    assert isinstance(metrics, dict)
+    for level in LEVELS:
+        tag = round(100 * level)
+        row = run.coverage.filter((pl.col("grouping") == "all") & (pl.col("level") == level))
+        assert metrics[f"median_width_pct_{tag}"] == pytest.approx(100 * row["median_width_pct"][0])
+        assert metrics[f"coverage_before_widening_{tag}"] == row["coverage_before_widening"][0]
+    assert run.meta["mlflow_run_id"] == "run-id"
+
+
 # run_national_intervals and `wardpop train --model national-intervals`, on synthetic files --
 
 

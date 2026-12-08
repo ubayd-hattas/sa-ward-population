@@ -838,7 +838,8 @@ def run_national_intervals(
             tag = f"{round(100 * r['level'])}"
             metrics[f"coverage_{tag}"] = float(r["coverage"])
             metrics[f"coverage_before_widening_{tag}"] = float(r["coverage_before_widening"])
-            metrics[f"median_width_pct_{tag}"] = float(r["median_width_pct"])
+            # The coverage column holds a fraction of the estimate; the metric is in percent.
+            metrics[f"median_width_pct_{tag}"] = 100 * float(r["median_width_pct"])
         for r in calibrated.adjustments.iter_rows(named=True):
             metrics[f"adjustment_fold_{r['fold']}_{round(100 * r['level'])}"] = float(
                 r["adjustment_log"]
