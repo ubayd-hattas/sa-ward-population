@@ -650,7 +650,7 @@ def national_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> pl.DataFr
     monkeypatch.setattr(config, "NATIONAL_SEARCH_SHA256", tuning.search_sha256(TINY))
 
     stored = baselines.out_of_fold(table, "district_5fold")
-    stored.write_parquet(processed / "predictions" / "baselines_district_5fold.parquet")
+    stored.write_parquet(processed / "predictions" / "baselines_national_district_5fold.parquet")
     meta = {
         "folds_file_sha256": fake.file_sha256,
         "folds_content_sha256": fake.content_sha256,
@@ -658,7 +658,7 @@ def national_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> pl.DataFr
         "population_sha256": baselines._sha256(interim / baselines.POPULATION_FILE),
         "baselines_code_sha256": baselines.code_sha256(),
     }
-    (processed / "predictions" / "baselines_district_5fold.meta.json").write_text(
+    (processed / "predictions" / "baselines_national_district_5fold.meta.json").write_text(
         json.dumps(meta), encoding="utf-8"
     )
     return table
@@ -693,7 +693,7 @@ def test_run_national_logs_to_mlflow(national_files: pl.DataFrame) -> None:
 
 
 def test_run_national_refuses_stale_baselines(national_files: pl.DataFrame) -> None:
-    meta_path = config.PROCESSED_DIR / "predictions" / "baselines_district_5fold.meta.json"
+    meta_path = config.PROCESSED_DIR / "predictions" / "baselines_national_district_5fold.meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     meta["features_sha256"] = "older"
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
@@ -705,7 +705,7 @@ def test_run_national_refuses_stale_baselines(national_files: pl.DataFrame) -> N
 
 
 def test_run_national_refuses_baselines_for_other_wards(national_files: pl.DataFrame) -> None:
-    path = config.PROCESSED_DIR / "predictions" / "baselines_district_5fold.parquet"
+    path = config.PROCESSED_DIR / "predictions" / "baselines_national_district_5fold.parquet"
     pl.read_parquet(path).filter(pl.col("ward_id") != national_files["ward_id"][0]).write_parquet(
         path
     )
@@ -714,7 +714,7 @@ def test_run_national_refuses_baselines_for_other_wards(national_files: pl.DataF
 
 
 def test_run_national_refuses_baselines_missing_a_row(national_files: pl.DataFrame) -> None:
-    path = config.PROCESSED_DIR / "predictions" / "baselines_district_5fold.parquet"
+    path = config.PROCESSED_DIR / "predictions" / "baselines_national_district_5fold.parquet"
     pl.read_parquet(path).filter(pl.col("baseline") != "B0b").write_parquet(path)
     with pytest.raises(tuning.TuningError, match="lack B0b"):
         tuning.run_national("district_5fold", track=False)

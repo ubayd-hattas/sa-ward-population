@@ -398,7 +398,7 @@ def load_national_table(scheme: str) -> pl.DataFrame:
 
 
 def _baseline_meta(scheme: str) -> dict[str, object]:
-    path = config.PROCESSED_DIR / "predictions" / f"baselines_{scheme}.meta.json"
+    path = baselines.predictions_path(scheme, national=True).with_suffix(".meta.json")
     meta: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
     return meta
 
@@ -429,8 +429,8 @@ def _check_appended(scheme: str, added: set[str]) -> None:
         *((package / name, name, sha) for name, sha in code.items()),
     ]
     if predictions_sha is not None:
-        name = f"baselines_{scheme}.parquet"
-        files.append((config.PROCESSED_DIR / "predictions" / name, name, predictions_sha))
+        stored_path = baselines.predictions_path(scheme, national=True)
+        files.append((stored_path, stored_path.name, predictions_sha))
     stale = [n for path, n, sha in files if not path.is_file() or baselines._sha256(path) != sha]
     if stale:
         raise TuningError(
@@ -448,7 +448,7 @@ def stored_baselines(
     by name, so rows added later (B3) join the table. A step that adds rows records the hashes
     of its inputs and code in the meta file, and they are checked again here.
     """
-    stored = gbm._baseline_predictions(scheme, hashes)
+    stored = gbm._baseline_predictions(scheme, hashes, national=True)
     present = set(stored["baseline"].unique().to_list())
     _check_appended(scheme, present - set(baselines.BASELINES))
     missing = [name for name in baselines.BASELINES if name not in present]

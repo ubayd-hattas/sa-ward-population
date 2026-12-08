@@ -165,9 +165,14 @@ def shuffled_target_check(table: pl.DataFrame, scheme: str) -> dict[str, float |
 # Running on the stored files ---------------------------------------------------------------
 
 
-def _baseline_predictions(scheme: str, hashes: Mapping[str, str]) -> pl.DataFrame:
-    """The stored baseline predictions, only if they came from the same data and folds."""
-    path = config.PROCESSED_DIR / "predictions" / f"baselines_{scheme}.parquet"
+def _baseline_predictions(
+    scheme: str, hashes: Mapping[str, str], *, national: bool
+) -> pl.DataFrame:
+    """The stored baseline predictions, only if they came from the same data and folds.
+
+    `national` picks the national files or the pilot ones (`baselines.predictions_path`).
+    """
+    path = baselines.predictions_path(scheme, national=national)
     meta_path = path.with_suffix(".meta.json")
     if not path.is_file() or not meta_path.is_file():
         raise ModelError(f"no baselines for {scheme}: run `wardpop train --model baselines` first")
@@ -196,9 +201,15 @@ def data_hashes() -> dict[str, str]:
 def run_model(scheme: str, track: bool = True) -> tuple[pl.DataFrame, dict[str, object], Path]:
     """Train out-of-fold, score beside the baselines, run the shuffled check, write and log."""
     table = baselines.load_table(scheme, columns=MODEL_FEATURES)
+    if baselines.run_scope(table, scheme).national:
+        raise ModelError(
+            f"the pilot model trains on Western Cape wards only, but {scheme} here holds "
+            "wards outside it (the national features table). For a national run use "
+            "`uv run wardpop train --model national`"
+        )
     hashes = data_hashes()
     stored = _baseline_predictions(
-        scheme, {**hashes, "baselines_code_sha256": baselines.code_sha256()}
+        scheme, {**hashes, "baselines_code_sha256": baselines.code_sha256()}, national=False
     )
 
     predictions, used = out_of_fold(table, scheme)

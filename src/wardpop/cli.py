@@ -742,6 +742,7 @@ def train(
     track: Annotated[bool, typer.Option(help="Log the model run to MLflow (mlruns/).")] = True,
 ) -> None:
     from wardpop.models.baselines import (
+        NO_B3_NOTE,
         SCHEME_LABELS,
         BaselineError,
         replace_section,
@@ -762,8 +763,11 @@ def train(
     label = SCHEME_LABELS.get(scheme, scheme)
     try:
         if model == "baselines":
-            _, results, path = run_baselines(scheme)
-            key, table = f"baselines:{scheme}", results_markdown(results)
+            # The wards loaded decide pilot or national, and with it the file and section.
+            _, results, scope = run_baselines(scheme)
+            path, label = scope.path, scope.label
+            key, table = scope.results_key, results_markdown(results)
+            extra = NO_B3_NOTE if scope.national else ""
         elif model == "b3":  # comparison products beside the stored national baselines
             # Imported only here: this module reads the comparison sums (M5, D11).
             from wardpop.models.b3 import SCHEME_TITLES, b3_markdown, run_b3
@@ -1012,7 +1016,8 @@ def run_all(
     ] = False,
     force: Annotated[bool, typer.Option(help="Run the selected stages even if unchanged.")] = False,
 ) -> None:
-    """The pilot pipeline. Earth Engine is never run: the cached exports must already exist."""
+    """The national pipeline, through the national train stages. Earth Engine is never run:
+    the cached exports must already exist. The pilot commands are run by hand."""
     from wardpop.pipeline import Options, default_stages, manifest_path, run_pipeline
 
     code = run_pipeline(
