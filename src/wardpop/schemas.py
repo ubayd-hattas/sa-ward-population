@@ -408,6 +408,135 @@ CALIBRATION_SCORES = pa.DataFrameSchema(
 )
 
 
+# National prediction intervals (task T4.1, decision M28) ------------------------------------
+
+_INTERVAL_SCHEMES = ["district_5fold", "province_lopo"]
+_INTERVAL_LEVELS = [0.5, 0.8, 0.9]
+
+
+def _finite(nullable: bool = False) -> pa.Column:
+    """A float of any sign that is never NaN or infinite."""
+    checks = [pa.Check.gt(float("-inf")), pa.Check.lt(float("inf"))]
+    return pa.Column(pl.Float64, checks, nullable=nullable)
+
+
+# One row per ward and level: the T3.2 estimate, the sorted quantile band of the outer fold's
+# models in log density, the fold's adjustment for that level and the interval in people.
+# `collapsed`: a negative adjustment emptied the band, so both ends start at its midpoint.
+# `widened`: an end was moved out to the estimate. Neither ever narrows an interval.
+NATIONAL_INTERVALS = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "model": pa.Column(pl.String, pa.Check.isin(["LightGBM"])),
+        "level": pa.Column(pl.Float64, pa.Check.isin(_INTERVAL_LEVELS)),
+        "predicted": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+        "band_low_log_density": _finite(),
+        "band_high_log_density": _finite(),
+        "adjustment_log": _finite(),
+        "interval_low": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+        "interval_high": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+        "collapsed": pa.Column(pl.Boolean),
+        "widened": pa.Column(pl.Boolean),
+    },
+    checks=[
+        _row_check(
+            pl.col("band_low_log_density") <= pl.col("band_high_log_density"),
+            "the band is sorted",
+        ),
+        _row_check(pl.col("interval_low") <= pl.col("predicted"), "low is at most the estimate"),
+        _row_check(pl.col("predicted") <= pl.col("interval_high"), "the estimate is at most high"),
+        _row_check(
+            pl.col("adjustment_log").n_unique().over("fold", "level") == 1,
+            "one adjustment per fold and level",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id", "level"],
+    name="national_intervals",
+)
+
+# The calibration scores behind the national adjustments. One row per ward, covered fold and
+# level: the ward's own fold, the fold it helps calibrate, the inner models' sorted band, the
+# ward's log density and the score max(low - actual, actual - high), negative inside the band.
+NATIONAL_CALIBRATION = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "calibrates_fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "level": pa.Column(pl.Float64, pa.Check.isin(_INTERVAL_LEVELS)),
+        "band_low_log_density": _finite(),
+        "band_high_log_density": _finite(),
+        "actual_log_density": _finite(),
+        "score": _finite(),
+    },
+    checks=[
+        _row_check(
+            pl.col("fold") != pl.col("calibrates_fold"), "a ward never calibrates its own fold"
+        ),
+        _row_check(
+            pl.col("band_low_log_density") <= pl.col("band_high_log_density"),
+            "the band is sorted",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id", "calibrates_fold", "level"],
+    name="national_calibration",
+)
+
+# Coverage of the national intervals per grouping, group and level. `fold` rows also carry the
+# fold's calibration count and adjustment. Private file: `docs/results.md` shows a breakdown
+# only when every group in it is large enough (decision M28).
+INTERVAL_GROUPINGS = (
+    "all",
+    "outside_western_cape",
+    "fold",
+    "province",
+    "settlement_type",
+    "settlement_type_public",
+)
+NATIONAL_COVERAGE = pa.DataFrameSchema(
+    {
+        "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
+        "grouping": pa.Column(pl.String, pa.Check.isin(list(INTERVAL_GROUPINGS))),
+        "group": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
+        "level": pa.Column(pl.Float64, pa.Check.isin(_INTERVAL_LEVELS)),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "covered": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "below": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "above": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "coverage": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "median_width_pct": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "calibration_wards": pa.Column(pl.Int64, pa.Check.ge(1), nullable=True),
+        "adjustment_log": _finite(nullable=True),
+    },
+    checks=[
+        _row_check(
+            pl.col("covered") + pl.col("below") + pl.col("above") == pl.col("wards"),
+            "covered, below and above add up to the wards",
+        ),
+        _row_check(
+            (pl.col("grouping") == "fold") == pl.col("calibration_wards").is_not_null(),
+            "calibration counts are filled for folds only",
+        ),
+        _row_check(
+            (pl.col("grouping") == "fold") == pl.col("adjustment_log").is_not_null(),
+            "adjustments are filled for folds only",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["grouping", "group", "level"],
+    name="national_coverage",
+)
+
+
 # Pilot municipal intervals (decision M23). One row per Western Cape municipality: the summed
 # out-of-fold ward estimates, the district's municipal width and the rounded interval, beside
 # Stats SA's summed ward figures. Stays in data/processed: never published (decision W11).

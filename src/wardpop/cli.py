@@ -728,8 +728,9 @@ def train(
         typer.Option(
             help="`baselines`, `b3` (adds the comparison products to a national scheme's "
             "baselines), `gbm` (pilot model), `intervals` (pilot intervals), "
-            "`municipal` (pilot municipal summary) or `national` (national model with its "
-            "nested search, district_5fold, province_lopo or random_5fold)."
+            "`municipal` (pilot municipal summary), `national` (national model with its "
+            "nested search, district_5fold, province_lopo or random_5fold) or "
+            "`national-intervals` (national intervals, district_5fold or province_lopo)."
         ),
     ] = "baselines",
     scheme: Annotated[
@@ -751,15 +752,19 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    if model not in ("baselines", "b3", "gbm", "intervals", "municipal", "national"):
+    models = ("baselines", "b3", "gbm", "intervals", "municipal", "national", "national-intervals")
+    if model not in models:
         typer.echo(
-            f"train: model {model!r} is not built yet. "
-            "Use `baselines`, `b3`, `gbm`, `intervals`, `municipal` or `national`.",
+            f"train: model {model!r} is not built yet. Use "
+            f"{', '.join(f'`{m}`' for m in models[:-1])} or `{models[-1]}`.",
             err=True,
         )
         raise typer.Exit(code=2)
     extra = ""
     coverage_inside = True
+    # Set by the interval branches: the 90% target (M11) and what happens outside it.
+    coverage_target = (0.0, 1.0)
+    outside_note = ""
     label = SCHEME_LABELS.get(scheme, scheme)
     try:
         if model == "baselines":
@@ -796,8 +801,27 @@ def train(
             except (ConformalError, ModelError) as err:
                 raise BaselineError(str(err)) from err
             overall = float(coverage.filter(coverage["fold"].is_null())["coverage"][0])
+            coverage_target = COVERAGE_TARGET
             coverage_inside = COVERAGE_TARGET[0] <= overall <= COVERAGE_TARGET[1]
+            outside_note = "Recorded as is (P3); review checklist C2 treats it as a should-change."
             key, table = f"intervals:{scheme}", coverage_markdown(coverage)
+        elif model == "national-intervals":  # national intervals (T4.1, decision M28)
+            from wardpop.models import quantile
+            from wardpop.models.gbm import ModelError
+            from wardpop.models.tuning import TuningError
+
+            try:
+                interval_run = quantile.run_national_intervals(scheme, track=track)
+            except (quantile.IntervalError, TuningError, ModelError) as err:
+                raise BaselineError(str(err)) from err
+            path = interval_run.path
+            label = quantile.SCHEME_LABELS[scheme]
+            coverage_target = quantile.COVERAGE_TARGET
+            overall = quantile.overall_coverage(interval_run)
+            coverage_inside = coverage_target[0] <= overall <= coverage_target[1]
+            outside_note = "Published as measured (decision M27)."
+            key = quantile.results_key(scheme)
+            table = quantile.coverage_markdown(interval_run)
         elif model == "municipal":  # pilot municipal summary from stored files (M23)
             from wardpop.models.municipal import MunicipalError, run_municipal, summary_markdown
 
@@ -857,10 +881,9 @@ def train(
     if shuffled_failed:
         raise typer.Exit(code=1)
     if not coverage_inside:
-        low, high = (round(100 * v) for v in COVERAGE_TARGET)
+        low, high = (round(100 * v) for v in coverage_target)
         typer.echo(
-            f"train: overall coverage is outside the {low} to {high}% target. Recorded as is "
-            "(P3); review checklist C2 treats it as a should-change.",
+            f"train: overall coverage is outside the {low} to {high}% target. {outside_note}",
             err=True,
         )
 

@@ -1,0 +1,932 @@
+"""National prediction intervals: conformalized quantile regression (task T4.1).
+
+Decisions M11, M12, M27 and M28. Every setting is in `config.py` and is pinned by one SHA-256
+(`method_sha256`); the run refuses any other.
+
+What an interval is. Each ward gets a 50%, an 80% and a 90% interval around its national model
+estimate (T3.2, out-of-fold). A 90% interval is meant to contain Stats SA's figure for about 9
+wards in 10. Everything below happens in log density, ln(people / ward area), the model's
+target (M1); the ward area cancels in a difference, so a log density error is a log
+population error.
+
+How, for outer fold k of a grouped scheme and one level L with quantiles a and b:
+
+1. Band. Two LightGBM models with the quantile loss, at a and b, are trained on every fold
+   except k and predict k's wards. Per ward the two predictions are sorted into low and high,
+   so a crossed pair never gives an inverted band.
+2. Calibration scores. For each other fold j of the same scheme, two quantile models trained
+   on the folds other than k and j predict j's wards. The score of a ward with log density y
+   is max(low - y, y - high): how far y lies outside its band, negative when inside. No model
+   behind a score saw k, j or the ward it scores, and no scored ward shares a district with k
+   (M12). The outer out-of-fold residuals of T3.2 are never read: those models trained on k.
+3. Adjustment. Q is the k-th smallest of the n pooled scores from all wards outside k, with
+   k = ceil((n + 1) x L), each ward counted once (`conformal.conformal_rank`). This is the
+   split-conformal rank rule; the scores may be negative, so a band that was too wide shrinks.
+4. Interval. low - Q to high + Q. If that is empty (Q below minus half the band), both ends
+   become the band's midpoint. Then an end is moved out to the T3.2 estimate where the
+   estimate lies outside, so every estimate sits inside its own interval (W2, checklist C5).
+   Neither step ever narrows an interval. Back in people: ward area times exp of each end.
+
+Each level has its own models and its own Q, so a ward's 50% interval need not lie inside its
+80% one. Quantile models are usually too narrow on districts they never saw; Q measures by how
+much on held-out folds and corrects it. Coverage is measured in held-out folds and reported as
+measured (M11): districts are not exchangeable, so the conformal guarantee does not hold.
+
+Before any band is fitted, the run reproduces every stored T3.2 estimate to a relative 1e-9 by
+refitting each outer fold's stored winning setting, as M22 does for the pilot.
+
+`random_5fold` gets no interval: its folds split every district, so no calibration ward could
+avoid the districts of the wards it covers.
+"""
+
+import datetime
+import hashlib
+import json
+import math
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import lightgbm as lgb
+import numpy as np
+import polars as pl
+
+from wardpop import config, schemas
+from wardpop.ee.feature_groups import MODEL_FEATURES
+from wardpop.evaluate import errors, typology
+from wardpop.models import baselines, conformal, gbm, tuning
+from wardpop.models.baselines import TARGET
+from wardpop.models.conformal import ConformalError, conformal_rank
+
+OUTPUT_STEM = "intervals_national"
+COVERAGE_TARGET: tuple[float, float] = conformal.COVERAGE_TARGET  # 88 to 92%, the 90% level (M11)
+REPRODUCE_TOLERANCE = 1e-9  # relative, against the stored T3.2 estimates (as M22)
+MIN_PUBLIC_WARDS = errors.MIN_PUBLIC_WARDS  # the M25 rule, 30 wards
+HEADLINE_LEVEL = 0.9  # the only level with a target (M11)
+# The rules this module implements, in words. They enter the method hash with the settings.
+SCORE = (
+    "max(low - y, y - high); low and high the sorted quantile predictions, y = ln(people / area)"
+)
+RANK_RULE = "k-th smallest of the n pooled scores, k = ceil((n + 1) x level), each ward once"
+GROUPING = (
+    "one adjustment per outer fold and level, from every ward outside the fold, each predicted "
+    "by an inner model trained on the scheme's folds other than the covered fold and its own"
+)
+INTERVAL_RULE = (
+    "low - Q to high + Q in log density; if empty, both ends at the band midpoint; then each end "
+    "moved out to the T3.2 estimate where it lies outside; never narrowed"
+)
+PUBLICATION_RULE = (
+    "a breakdown goes into results.md whole or not at all: every group at least 30 wards, "
+    "settlement types pooled first (M25); the row outside the Western Cape only if the Western "
+    "Cape also has at least 30 wards"
+)
+HELD_OUT = {"district_5fold": "districts", "province_lopo": "provinces"}
+SCHEME_LABELS = {
+    "district_5fold": "National intervals, district-grouped 5-fold (primary)",
+    "province_lopo": "National intervals, leave one province out",
+}
+OUTSIDE_LABEL = "Outside the Western Cape"
+ALL_LABEL = "All wards"
+
+# alpha -> predicted log density, one value per row given
+BandPredictor = Callable[[pl.DataFrame], dict[float, list[float]]]
+BandFitter = Callable[[pl.DataFrame], BandPredictor]
+
+
+class IntervalError(ValueError):
+    """The national intervals cannot be computed on these inputs, or a split would leak."""
+
+
+# The fixed method ---------------------------------------------------------------------------
+
+
+def method_document() -> dict[str, object]:
+    """Everything decision M28 fixes, as plain data."""
+    return {
+        "schemes": list(config.NATIONAL_INTERVAL_SCHEMES),
+        "levels": list(config.NATIONAL_INTERVAL_LEVELS),
+        "quantiles": {
+            str(level): list(pair) for level, pair in config.NATIONAL_INTERVAL_QUANTILES.items()
+        },
+        "params": dict(config.NATIONAL_INTERVAL_PARAMS),
+        "rounds": config.NATIONAL_INTERVAL_ROUNDS,
+        "score": SCORE,
+        "rank_rule": RANK_RULE,
+        "grouping": GROUPING,
+        "interval_rule": INTERVAL_RULE,
+        "reproduce_tolerance": REPRODUCE_TOLERANCE,
+        "coverage_target": list(COVERAGE_TARGET),
+        "target_level": HEADLINE_LEVEL,
+        "publication_rule": PUBLICATION_RULE,
+        "min_public_wards": MIN_PUBLIC_WARDS,
+    }
+
+
+def method_sha256() -> str:
+    text = json.dumps(method_document(), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def alphas(levels: Sequence[float] = config.NATIONAL_INTERVAL_LEVELS) -> tuple[float, ...]:
+    """Every quantile the levels need, in order."""
+    return tuple(sorted({a for level in levels for a in config.NATIONAL_INTERVAL_QUANTILES[level]}))
+
+
+def lightgbm_band(train: pl.DataFrame) -> BandPredictor:
+    """One quantile LightGBM per alpha, with the fixed settings and rounds (M28)."""
+    boosters = {
+        a: gbm.fit_fold(
+            train, {**config.NATIONAL_INTERVAL_PARAMS, "alpha": a}, config.NATIONAL_INTERVAL_ROUNDS
+        )
+        for a in alphas()
+    }
+
+    def predict(rows: pl.DataFrame) -> dict[float, list[float]]:
+        if TARGET in rows.columns:
+            raise IntervalError("rows to predict must not carry the population column")
+        matrix = gbm._matrix(rows)
+        out: dict[float, list[float]] = {}
+        for a, booster in boosters.items():
+            if booster.feature_name() != list(MODEL_FEATURES):
+                raise IntervalError("a quantile model was trained on other features than the list")
+            out[a] = np.asarray(booster.predict(matrix), dtype=float).tolist()
+        return out
+
+    return predict
+
+
+# Scores, rank and interval, by hand -------------------------------------------------------
+
+
+def sorted_band(
+    predicted: Mapping[float, Sequence[float]], level: float
+) -> tuple[list[float], list[float]]:
+    """The level's two quantile predictions per row, sorted into low and high."""
+    a, b = config.NATIONAL_INTERVAL_QUANTILES[level]
+    pairs = list(zip(predicted[a], predicted[b], strict=True))
+    return [min(x, y) for x, y in pairs], [max(x, y) for x, y in pairs]
+
+
+def cqr_scores(low: Sequence[float], high: Sequence[float], actual: Sequence[float]) -> list[float]:
+    """max(low - y, y - high) per row: distance outside the band, negative inside it."""
+    return [max(lo - y, y - hi) for lo, hi, y in zip(low, high, actual, strict=True)]
+
+
+def cqr_quantile(scores: Sequence[float], level: float) -> float:
+    """The k-th smallest score, k = ceil((n + 1) x level). Scores may be negative."""
+    values = sorted(scores)
+    for value in values:
+        if not math.isfinite(value):
+            raise IntervalError(f"scores must be finite, got {value}")
+    try:
+        k = conformal_rank(len(values), level)
+    except ConformalError as err:
+        raise IntervalError(str(err)) from err
+    return values[k - 1]
+
+
+def interval_ends(
+    band_low: float, band_high: float, adjustment: float, estimate: float, area: float
+) -> tuple[float, float, bool, bool]:
+    """One ward's interval in people, and whether it collapsed and whether it was widened.
+
+    The same rule as `attach_intervals`, one ward at a time, for reading and for tests.
+    """
+    low, high = band_low - adjustment, band_high + adjustment
+    collapsed = low > high
+    if collapsed:
+        low = high = (band_low + band_high) / 2
+    people_low, people_high = area * math.exp(low), area * math.exp(high)
+    widened = estimate < people_low or estimate > people_high
+    return min(people_low, estimate), max(people_high, estimate), collapsed, widened
+
+
+# Splits -------------------------------------------------------------------------------------
+
+
+def _check_apart(covered: pl.DataFrame, used: pl.DataFrame, what: str) -> None:
+    """Refuse a set that shares a ward or a district with `covered`."""
+    wards = set(covered["ward_id"].to_list()) & set(used["ward_id"].to_list())
+    if wards:
+        raise IntervalError(f"{what} holds {len(wards)} wards it must not see")
+    districts = set(covered["district_code"].to_list()) & set(used["district_code"].to_list())
+    if districts:
+        raise IntervalError(f"{what} holds districts it must not see: {sorted(districts)}")
+
+
+def _folds(rows: pl.DataFrame, scheme: str) -> list[int]:
+    folds: list[int] = sorted(rows[scheme].unique().to_list())
+    if len(folds) < 3:
+        raise IntervalError(f"{scheme}: need at least three folds, found {len(folds)}")
+    return folds
+
+
+def _log_density(rows: pl.DataFrame) -> list[float]:
+    pop, area = rows[TARGET].to_list(), rows["ward_area_km2"].to_list()
+    if any(p <= 0 for p in pop) or any(a <= 0 for a in area):
+        raise IntervalError("population and ward area must be above 0 for a log density")
+    return [math.log(p / a) for p, a in zip(pop, area, strict=True)]
+
+
+def _band_frame(
+    target: pl.DataFrame,
+    fold_column: str,
+    predicted: Mapping[float, Sequence[float]],
+    levels: Sequence[float],
+) -> pl.DataFrame:
+    parts = []
+    for level in levels:
+        low, high = sorted_band(predicted, level)
+        parts.append(
+            pl.DataFrame(
+                {
+                    "ward_id": target["ward_id"],
+                    "fold": target[fold_column].cast(pl.Int8),
+                    "level": pl.Series([level] * target.height, dtype=pl.Float64),
+                    "band_low_log_density": pl.Series(low, dtype=pl.Float64),
+                    "band_high_log_density": pl.Series(high, dtype=pl.Float64),
+                }
+            )
+        )
+    return pl.concat(parts)
+
+
+def outer_bands(
+    table: pl.DataFrame,
+    scheme: str,
+    fit: BandFitter = lightgbm_band,
+    levels: Sequence[float] = config.NATIONAL_INTERVAL_LEVELS,
+) -> pl.DataFrame:
+    """Each fold's band, from quantile models trained on every other fold."""
+    rows = table.drop_nulls(scheme)
+    parts = []
+    for fold in _folds(rows, scheme):
+        train = rows.filter(pl.col(scheme) != fold)
+        held_out = rows.filter(pl.col(scheme) == fold).sort("ward_id")
+        _check_apart(held_out, train, "an outer training set")
+        predict = fit(train.select("ward_id", TARGET, *MODEL_FEATURES))
+        predicted = predict(held_out.select("ward_id", *MODEL_FEATURES))
+        parts.append(_band_frame(held_out, scheme, predicted, levels))
+    return pl.concat(parts).sort("level", "ward_id")
+
+
+def calibration_scores(
+    table: pl.DataFrame,
+    scheme: str,
+    covered: int,
+    fit: BandFitter = lightgbm_band,
+    levels: Sequence[float] = config.NATIONAL_INTERVAL_LEVELS,
+) -> pl.DataFrame:
+    """The scores that set fold `covered`'s adjustments: inner leave-one-fold-out over the rest.
+
+    For each other fold j, quantile models trained on every fold except `covered` and j predict
+    j's wards, and each ward is scored once per level.
+    """
+    rows = table.drop_nulls(scheme)
+    folds = _folds(rows, scheme)
+    if covered not in folds:
+        raise IntervalError(f"{scheme}: no fold {covered}")
+    covered_rows = rows.filter(pl.col(scheme) == covered)
+    parts = []
+    for inner in (f for f in folds if f != covered):
+        train = rows.filter(~pl.col(scheme).is_in([covered, inner]))
+        target = rows.filter(pl.col(scheme) == inner).sort("ward_id")
+        _check_apart(covered_rows, train, "an inner training set (the covered fold)")
+        _check_apart(target, train, "an inner training set (the fold it predicts)")
+        _check_apart(covered_rows, target, "a calibration set")
+        predict = fit(train.select("ward_id", TARGET, *MODEL_FEATURES))
+        predicted = predict(target.select("ward_id", *MODEL_FEATURES))
+        bands = _band_frame(target, scheme, predicted, levels)
+        actual = _log_density(target)
+        parts.append(
+            bands.with_columns(
+                pl.lit(covered, dtype=pl.Int8).alias("calibrates_fold"),
+                pl.Series("actual_log_density", actual * len(levels), dtype=pl.Float64),
+            )
+        )
+    scored = pl.concat(parts).with_columns(
+        pl.max_horizontal(
+            pl.col("band_low_log_density") - pl.col("actual_log_density"),
+            pl.col("actual_log_density") - pl.col("band_high_log_density"),
+        ).alias("score")
+    )
+    return scored.select(
+        "ward_id",
+        "fold",
+        "calibrates_fold",
+        "level",
+        "band_low_log_density",
+        "band_high_log_density",
+        "actual_log_density",
+        "score",
+    ).sort("level", "ward_id")
+
+
+@dataclass(frozen=True)
+class Calibrated:
+    bands: pl.DataFrame  # ward_id, fold, level, band ends (outer models)
+    scores: pl.DataFrame  # every calibration score, for every covered fold
+    adjustments: pl.DataFrame  # fold, level, calibration_wards, adjustment_log
+
+
+def calibrate(
+    table: pl.DataFrame,
+    scheme: str,
+    fit: BandFitter = lightgbm_band,
+    levels: Sequence[float] = config.NATIONAL_INTERVAL_LEVELS,
+) -> Calibrated:
+    """Bands, scores and one adjustment per fold and level."""
+    rows = table.drop_nulls(scheme)
+    adjustments, scores = [], []
+    for fold in _folds(rows, scheme):
+        part = calibration_scores(rows, scheme, fold, fit, levels)
+        outside = rows.filter(pl.col(scheme) != fold).height
+        for level in levels:
+            values = part.filter(pl.col("level") == level)["score"].to_list()
+            if len(values) != outside:
+                raise IntervalError(
+                    f"fold {fold}: {len(values)} scores for {outside} wards outside it"
+                )
+            adjustments.append(
+                {
+                    "fold": fold,
+                    "level": level,
+                    "calibration_wards": len(values),
+                    "adjustment_log": cqr_quantile(values, level),
+                }
+            )
+        scores.append(part)
+    frame = pl.DataFrame(
+        adjustments,
+        schema={
+            "fold": pl.Int8,
+            "level": pl.Float64,
+            "calibration_wards": pl.Int64,
+            "adjustment_log": pl.Float64,
+        },
+    )
+    return Calibrated(
+        bands=outer_bands(rows, scheme, fit, levels),
+        scores=pl.concat(scores).sort("calibrates_fold", "level", "ward_id"),
+        adjustments=frame,
+    )
+
+
+def attach_intervals(estimates: pl.DataFrame, calibrated: Calibrated) -> pl.DataFrame:
+    """Intervals in people for `ward_id`, `fold`, `predicted`, `ward_area_km2` (rule above)."""
+    joined = calibrated.bands.join(
+        estimates.select(
+            "ward_id", pl.col("fold").alias("estimate_fold"), "predicted", "ward_area_km2"
+        ),
+        on="ward_id",
+        how="left",
+        validate="m:1",
+    ).join(calibrated.adjustments, on=["fold", "level"], how="left", validate="m:1")
+    for column in ("predicted", "adjustment_log"):
+        if joined[column].null_count():
+            raise IntervalError(f"{joined[column].null_count()} ward intervals have no {column}")
+    if (joined["fold"] != joined["estimate_fold"]).any():
+        raise IntervalError("a ward's band comes from another fold than its estimate")
+    low = pl.col("band_low_log_density") - pl.col("adjustment_log")
+    high = pl.col("band_high_log_density") + pl.col("adjustment_log")
+    middle = (pl.col("band_low_log_density") + pl.col("band_high_log_density")) / 2
+    area = pl.col("ward_area_km2")
+    return (
+        joined.with_columns((low > high).alias("collapsed"))
+        .with_columns(
+            (area * pl.when(pl.col("collapsed")).then(middle).otherwise(low).exp()).alias("_low"),
+            (area * pl.when(pl.col("collapsed")).then(middle).otherwise(high).exp()).alias("_high"),
+        )
+        .with_columns(
+            (
+                (pl.col("predicted") < pl.col("_low")) | (pl.col("predicted") > pl.col("_high"))
+            ).alias("widened"),
+            pl.min_horizontal("_low", "predicted").alias("interval_low"),
+            pl.max_horizontal("_high", "predicted").alias("interval_high"),
+        )
+        .drop("_low", "_high", "estimate_fold")
+        .sort("level", "ward_id")
+    )
+
+
+# Coverage -----------------------------------------------------------------------------------
+
+
+def _summary(part: pl.DataFrame) -> dict[str, object]:
+    below, above = int(part["is_below"].sum()), int(part["is_above"].sum())
+    return {
+        "wards": part.height,
+        "covered": part.height - below - above,
+        "below": below,
+        "above": above,
+        "coverage": (part.height - below - above) / part.height,
+        "median_width_pct": float(part["width"].median()),  # type: ignore[arg-type]
+    }
+
+
+def pooled_types(types: pl.Series, min_wards: int = MIN_PUBLIC_WARDS) -> pl.Series | None:
+    """Settlement types with the small ones pooled (M25), or None if the pool is too small."""
+    counts = types.value_counts()
+    small = set(counts.filter(pl.col("count") < min_wards)[types.name].to_list())
+    pooled = int(types.is_in(list(small)).sum())
+    if 0 < pooled < min_wards:
+        return None
+    return pl.Series(
+        types.name, [errors.POOLED if t in small else t for t in types.to_list()], dtype=pl.String
+    )
+
+
+COVERAGE_COLUMNS: dict[str, type[pl.DataType]] = {
+    "scheme": pl.String,
+    "grouping": pl.String,
+    "group": pl.String,
+    "level": pl.Float64,
+    "wards": pl.Int64,
+    "covered": pl.Int64,
+    "below": pl.Int64,
+    "above": pl.Int64,
+    "coverage": pl.Float64,
+    "median_width_pct": pl.Float64,
+    "calibration_wards": pl.Int64,
+    "adjustment_log": pl.Float64,
+}
+
+
+def coverage_table(
+    intervals: pl.DataFrame, wards: pl.DataFrame, adjustments: pl.DataFrame, scheme: str
+) -> pl.DataFrame:
+    """Coverage per grouping, group and level, in that order.
+
+    `wards` has one row per ward: `ward_id`, `actual` (Stats SA's figure), `province_code`,
+    `province` and `settlement_type`. A ward is covered when low <= actual <= high, both ends
+    included. Width is (high - low) / estimate. Provinces come in code order, settlement types
+    in the fixed order of `typology.SETTLEMENT_TYPES`, never in an order of coverage.
+    """
+    from wardpop.validation.folds import PILOT_PROVINCE_CODE
+
+    for column in ("actual", "province_code", "province", "settlement_type"):
+        if wards[column].null_count():
+            raise IntervalError(f"{wards[column].null_count()} wards have no {column}")
+    public = pooled_types(wards["settlement_type"])  # one row per ward, so counts are wards
+    if public is not None:
+        wards = wards.with_columns(public.alias("public_type"))
+    joined = intervals.join(wards, on="ward_id", how="left", validate="m:1")
+    if joined["actual"].null_count():
+        raise IntervalError(f"{joined['actual'].null_count()} interval rows have no ward row")
+    joined = joined.with_columns(
+        (pl.col("actual") < pl.col("interval_low")).alias("is_below"),
+        (pl.col("actual") > pl.col("interval_high")).alias("is_above"),
+        ((pl.col("interval_high") - pl.col("interval_low")) / pl.col("predicted")).alias("width"),
+    )
+    adjustment = {(r["fold"], r["level"]): r for r in adjustments.iter_rows(named=True)}
+    provinces = wards.select("province_code", "province").unique().sort("province_code")
+    present_types = set(wards["settlement_type"].to_list())
+    groupings: list[tuple[str, list[tuple[str, pl.Expr]]]] = [
+        ("all", [(ALL_LABEL, pl.lit(True))]),
+        ("outside_western_cape", [(OUTSIDE_LABEL, pl.col("province_code") != PILOT_PROVINCE_CODE)]),
+        (
+            "fold",
+            [(str(f), pl.col("fold") == f) for f in sorted(joined["fold"].unique().to_list())],
+        ),
+        ("province", [(p, pl.col("province") == p) for p in provinces["province"].to_list()]),
+        (
+            "settlement_type",
+            [
+                (t, pl.col("settlement_type") == t)
+                for t in typology.SETTLEMENT_TYPES
+                if t in present_types
+            ],
+        ),
+    ]
+    if public is not None:
+        present = set(public.to_list())
+        groupings.append(
+            (
+                "settlement_type_public",
+                [
+                    (t, pl.col("public_type") == t)
+                    for t in (*typology.SETTLEMENT_TYPES, errors.POOLED)
+                    if t in present
+                ],
+            )
+        )
+    levels = sorted(set(joined["level"].to_list()))
+    rows = []
+    for grouping, groups in groupings:
+        for group, selected in groups:
+            for level in levels:
+                part = joined.filter(selected & (pl.col("level") == level))
+                if part.height == 0:
+                    continue
+                extra = adjustment.get((int(group), level)) if grouping == "fold" else None
+                rows.append(
+                    {
+                        "scheme": scheme,
+                        "grouping": grouping,
+                        "group": group,
+                        "level": level,
+                        **_summary(part),
+                        "calibration_wards": None if extra is None else extra["calibration_wards"],
+                        "adjustment_log": None if extra is None else extra["adjustment_log"],
+                    }
+                )
+    validated: pl.DataFrame = schemas.NATIONAL_COVERAGE.validate(
+        pl.DataFrame(rows, schema=COVERAGE_COLUMNS)
+    )
+    return validated
+
+
+def publishable(coverage: pl.DataFrame, grouping: str) -> bool:
+    """Whether a breakdown may go into results.md (decision M28, PUBLICATION_RULE)."""
+    rows = coverage.filter(pl.col("grouping") == grouping)
+    if rows.height == 0:
+        return False
+    if grouping == "outside_western_cape":
+        total = int(coverage.filter(pl.col("grouping") == "all")["wards"][0])
+        outside = int(rows["wards"][0])
+        return outside >= MIN_PUBLIC_WARDS and total - outside >= MIN_PUBLIC_WARDS
+    return bool((rows["wards"] >= MIN_PUBLIC_WARDS).all())
+
+
+# Running on the stored files ---------------------------------------------------------------
+
+
+def output_paths(scheme: str) -> tuple[Path, Path, Path, Path]:
+    """Intervals, calibration scores, coverage and the meta file of one scheme."""
+    out = config.PROCESSED_DIR / "predictions"
+    stem = f"{OUTPUT_STEM}_{scheme}"
+    path = out / f"{stem}.parquet"
+    return (
+        path,
+        out / f"{stem}_calibration.parquet",
+        out / f"{stem}_coverage.parquet",
+        path.with_suffix(".meta.json"),
+    )
+
+
+def results_key(scheme: str) -> str:
+    """The marker key of a national interval section in docs/results.md."""
+    return f"national_intervals:{scheme}"
+
+
+def reproduce_estimates(
+    table: pl.DataFrame, scheme: str, chosen: Mapping[int, tuning.Setting]
+) -> pl.DataFrame:
+    """The T3.2 estimate of every ward, refitted from each outer fold's stored winner."""
+    rows = table.drop_nulls(scheme)
+    folds = sorted(rows[scheme].unique().to_list())
+    if sorted(chosen) != folds:
+        raise IntervalError(f"stored settings for folds {sorted(chosen)}, table has {folds}")
+    parts = []
+    for fold in folds:
+        train = rows.filter(pl.col(scheme) != fold)
+        held_out = rows.filter(pl.col(scheme) == fold).sort("ward_id")
+        _check_apart(held_out, train, "an outer training set")
+        predict = tuning.gbm_fitter(train.select("ward_id", TARGET, *MODEL_FEATURES), chosen[fold])
+        parts.append(
+            pl.DataFrame(
+                {
+                    "ward_id": held_out["ward_id"],
+                    "fold": held_out[scheme].cast(pl.Int8),
+                    "predicted": pl.Series(
+                        predict(held_out.select("ward_id", *MODEL_FEATURES)), dtype=pl.Float64
+                    ),
+                }
+            )
+        )
+    return pl.concat(parts).sort("ward_id")
+
+
+def check_reproduces(reproduced: pl.DataFrame, stored: pl.DataFrame) -> float:
+    """The largest relative difference from the stored estimates, refused above 1e-9."""
+    joined = reproduced.join(
+        stored.select(
+            "ward_id", pl.col("fold").alias("stored_fold"), pl.col("predicted").alias("stored")
+        ),
+        on="ward_id",
+        how="full",
+        coalesce=True,
+    )
+    if joined["predicted"].null_count() or joined["stored"].null_count():
+        raise IntervalError("the reproduced wards are not the stored estimates' wards")
+    if (joined["fold"] != joined["stored_fold"]).any():
+        raise IntervalError("a ward is reproduced in another fold than it was predicted in")
+    relative = (joined["predicted"] - joined["stored"]).abs() / joined["stored"]
+    worst = float(relative.max() or 0.0)  # type: ignore[arg-type]
+    if worst > REPRODUCE_TOLERANCE:
+        raise IntervalError(
+            f"the code does not reproduce the stored national estimates (relative difference up "
+            f"to {worst:.3g}): find out why before computing any interval"
+        )
+    return worst
+
+
+def _province_names() -> dict[str, str]:
+    groups = errors.load_ward_groups()
+    return dict(groups.select("province_code", "province").unique().iter_rows())
+
+
+def _stored_inputs(scheme: str) -> tuple[pl.DataFrame, dict[int, tuning.Setting], dict[str, str]]:
+    """The stored T3.2 estimates, each fold's winning setting and the data hashes, all checked."""
+    from wardpop.evaluate.contributions import ContributionsError, chosen_settings
+
+    hashes = gbm.data_hashes()
+    try:
+        stored = errors.load_predictions(scheme, hashes)
+    except errors.ErrorsError as err:
+        raise IntervalError(str(err)) from err
+    path = config.PROCESSED_DIR / "predictions" / f"{tuning.OUTPUT_STEM}_{scheme}_search.parquet"
+    if not path.is_file():
+        raise IntervalError(f"no stored search table for {scheme}: rerun the national model")
+    search: pl.DataFrame = schemas.NATIONAL_SEARCH.validate(pl.read_parquet(path))
+    try:
+        chosen = chosen_settings(search.filter(pl.col("scheme") == scheme))
+    except ContributionsError as err:
+        raise IntervalError(str(err)) from err
+    fixed = {s.candidate: s for s in tuning.search_settings()}
+    for fold, setting in chosen.items():
+        if fixed.get(setting.candidate) != setting:
+            raise IntervalError(f"fold {fold}'s stored setting is not in the fixed search (M24)")
+    return stored, chosen, hashes
+
+
+@dataclass(frozen=True)
+class IntervalRun:
+    coverage: pl.DataFrame
+    meta: dict[str, object]
+    path: Path
+
+
+def run_national_intervals(
+    scheme: str, track: bool = True, fit: BandFitter | None = None
+) -> IntervalRun:
+    """Reproduce the estimates, then bands, adjustments, intervals and coverage, written and logged.
+
+    With `fit` left out the fixed quantile LightGBM runs. Passing a fitter is for tests; the
+    meta file says which ran.
+    """
+    if scheme not in config.NATIONAL_INTERVAL_SCHEMES:
+        raise IntervalError(
+            f"national intervals run on {', '.join(config.NATIONAL_INTERVAL_SCHEMES)}, not "
+            f"{scheme!r}: random folds split every district, so no calibration ward could avoid "
+            "the districts it covers (decision M28)"
+        )
+    sha = method_sha256()
+    if sha != config.NATIONAL_INTERVAL_SHA256:
+        raise IntervalError(
+            f"the interval method in the code is not the one fixed in decision M28 (hash "
+            f"{sha[:12]}, fixed {config.NATIONAL_INTERVAL_SHA256[:12]})"
+        )
+    if typology.rules_sha256() != typology.RULES_SHA256:
+        raise IntervalError("the settlement-type rules are not the ones fixed in decision M25")
+    stored, chosen, hashes = _stored_inputs(scheme)
+    table = tuning.load_national_table(scheme)
+    if set(stored["ward_id"].to_list()) != set(table.drop_nulls(scheme)["ward_id"].to_list()):
+        raise IntervalError("the stored estimates cover other wards than the features table")
+
+    # 1. The estimate the intervals surround, reproduced before any width (as M22).
+    started = time.perf_counter()
+    worst = check_reproduces(reproduce_estimates(table, scheme, chosen), stored)
+
+    # 2. Bands, scores and adjustments.
+    fits = 0
+    band = lightgbm_band if fit is None else fit
+
+    def counted(train: pl.DataFrame) -> BandPredictor:
+        nonlocal fits
+        fits += 1
+        return band(train)
+
+    calibrated = calibrate(table, scheme, counted)
+    estimates = stored.select("ward_id", "fold", "predicted").join(
+        table.select("ward_id", "ward_area_km2"), on="ward_id", how="left", validate="1:1"
+    )
+    keys = (pl.lit(2020, dtype=pl.Int16).alias("boundary_year"), pl.lit(scheme).alias("scheme"))
+    intervals: pl.DataFrame = schemas.NATIONAL_INTERVALS.validate(
+        attach_intervals(estimates, calibrated)
+        .with_columns(*keys, pl.lit(gbm.MODEL_NAME).alias("model"))
+        .select(*schemas.NATIONAL_INTERVALS.columns)
+    )
+    levels = config.NATIONAL_INTERVAL_LEVELS
+    if intervals.height != len(levels) * stored.height:
+        raise IntervalError(f"{intervals.height} interval rows for {stored.height} wards")
+    calibration: pl.DataFrame = schemas.NATIONAL_CALIBRATION.validate(
+        calibrated.scores.with_columns(*keys).select(*schemas.NATIONAL_CALIBRATION.columns)
+    )
+    seconds = time.perf_counter() - started
+
+    # 3. Coverage against Stats SA's figures.
+    try:
+        types = typology.classify(table.select("ward_id", "boundary_year", *typology.INPUTS))
+        names = _province_names()
+    except (typology.TypologyError, errors.ErrorsError) as err:
+        raise IntervalError(str(err)) from err
+    unnamed = set(table["province_code"].to_list()) - set(names)
+    if unnamed:
+        raise IntervalError(f"province codes with no name in the ward table: {sorted(unnamed)}")
+    wards = (
+        table.select("ward_id", pl.col(TARGET).alias("actual"), "province_code")
+        .with_columns(
+            pl.col("province_code").replace_strict(names, return_dtype=pl.String).alias("province")
+        )
+        .join(types.select("ward_id", "settlement_type"), on="ward_id", how="left", validate="1:1")
+    )
+    coverage = coverage_table(intervals, wards, calibrated.adjustments, scheme)
+    counts = {
+        str(level): {
+            "collapsed": int(intervals.filter(pl.col("level") == level)["collapsed"].sum()),
+            "widened": int(intervals.filter(pl.col("level") == level)["widened"].sum()),
+        }
+        for level in levels
+    }
+    published = {g: publishable(coverage, g) for g in schemas.INTERVAL_GROUPINGS if g != "all"}
+    paths = output_paths(scheme)
+    meta: dict[str, object] = {
+        "written": datetime.date.today().isoformat(),
+        "task": "T4.1",
+        "scheme": scheme,
+        "wards": stored.height,
+        "lightgbm_version": lgb.__version__,
+        "method_sha256": sha,
+        "method": method_document(),
+        "fixed_fitter": fit is None,
+        "selected": [{"fold": f, "candidate": s.candidate} for f, s in sorted(chosen.items())],
+        "largest_relative_difference_from_stored": worst,
+        **hashes,
+        "national_predictions_sha256": baselines._sha256(errors.predictions_path(scheme)),
+        "national_search_file_sha256": baselines._sha256(
+            config.PROCESSED_DIR / "predictions" / f"{tuning.OUTPUT_STEM}_{scheme}_search.parquet"
+        ),
+        "tuning_code_sha256": errors.tuning_code_sha256(),
+        "quantile_code_sha256": baselines._sha256(Path(__file__)),
+        "rules_sha256": typology.RULES_SHA256,
+        "band_fits": fits,
+        "quantile_models": fits * len(alphas()),
+        "seconds": round(seconds, 1),
+        "adjustments": calibrated.adjustments.to_dicts(),
+        "collapsed_and_widened": counts,
+        "published": published,
+        "coverage": coverage.to_dicts(),
+    }
+    if track:
+        from wardpop.models.tracking import log_run
+
+        overall = coverage.filter(pl.col("grouping") == "all")
+        metrics: dict[str, float] = {"seconds": seconds, "band_fits": float(fits)}
+        for r in overall.iter_rows(named=True):
+            tag = f"{round(100 * r['level'])}"
+            metrics[f"coverage_{tag}"] = float(r["coverage"])
+            metrics[f"median_width_pct_{tag}"] = float(r["median_width_pct"])
+        for r in calibrated.adjustments.iter_rows(named=True):
+            metrics[f"adjustment_fold_{r['fold']}_{round(100 * r['level'])}"] = float(
+                r["adjustment_log"]
+            )
+        meta["mlflow_run_id"] = log_run(
+            run_name=f"national-intervals-{scheme}",
+            params={
+                "method_sha256": sha,
+                "levels": list(levels),
+                "rounds": config.NATIONAL_INTERVAL_ROUNDS,
+                "fixed_fitter": fit is None,
+                **{f"param_{k}": v for k, v in config.NATIONAL_INTERVAL_PARAMS.items()},
+            },
+            tags={"scheme": scheme, "task": "T4.1", **hashes},
+            metrics=metrics,
+            documents={"coverage": {"rows": coverage.to_dicts()}, "method": method_document()},
+        )
+    # Written only after tracking succeeded, so the files and the meta never disagree.
+    paths[0].parent.mkdir(parents=True, exist_ok=True)
+    intervals.write_parquet(paths[0])
+    calibration.write_parquet(paths[1])
+    coverage.write_parquet(paths[2])
+    paths[3].write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return IntervalRun(coverage, meta, paths[0])
+
+
+# results.md --------------------------------------------------------------------------------
+
+
+def _pct(value: float) -> str:
+    return f"{100 * value:.1f}%"
+
+
+def _group_table(
+    coverage: pl.DataFrame, grouping: str, label: str, names: Mapping[str, str]
+) -> str:
+    rows = coverage.filter(pl.col("grouping") == grouping)
+    levels = sorted(set(rows["level"].to_list()))
+    tags = [f"{round(100 * level)}%" for level in levels]
+    fold = grouping == "fold"
+    header = [label, "Wards"]
+    if fold:
+        header += ["Calibration wards", f"Adjustment, log ({' / '.join(tags)})"]
+    header += [f"{tag} interval: coverage (below, above)" for tag in tags]
+    header.append(f"Median width, % of the estimate ({' / '.join(tags)})")
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    groups = list(dict.fromkeys(rows["group"].to_list()))
+    for group in groups:
+        by_level = {
+            r["level"]: r for r in rows.filter(pl.col("group") == group).iter_rows(named=True)
+        }
+        first = by_level[levels[0]]
+        cells = [names.get(group, group), str(first["wards"])]
+        if fold:
+            cells.append(str(first["calibration_wards"]))
+            cells.append(" / ".join(f"{by_level[v]['adjustment_log']:+.3f}" for v in levels))
+        for level in levels:
+            r = by_level[level]
+            cells.append(f"{_pct(r['coverage'])} ({r['below']}, {r['above']})")
+        cells.append(" / ".join(f"{100 * by_level[v]['median_width_pct']:.0f}%" for v in levels))
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def coverage_markdown(run: IntervalRun) -> str:
+    """The coverage tables and the sentences that must stand beside them (checklist C6)."""
+    meta, coverage = run.meta, run.coverage
+    scheme = str(meta["scheme"])
+    held = HELD_OUT[scheme]
+    published = meta["published"]
+    assert isinstance(published, dict)
+    overall = coverage.filter(
+        (pl.col("grouping") == "all") & (pl.col("level") == HEADLINE_LEVEL)
+    ).row(0, named=True)
+    low, high = COVERAGE_TARGET
+    verdict = "inside" if low <= overall["coverage"] <= high else "outside"
+    counts = meta["collapsed_and_widened"]
+    assert isinstance(counts, dict)
+    levels = sorted(float(k) for k in counts)
+    tags = " / ".join(f"{round(100 * v)}%" for v in levels)
+    collapsed = " / ".join(str(counts[str(v)]["collapsed"]) for v in levels)
+    widened = " / ".join(str(counts[str(v)]["widened"]) for v in levels)
+    type_names = {**typology.TYPE_LABELS, errors.POOLED: errors.POOLED_LABEL}
+    withheld = []
+    parts = [
+        f"{SCHEME_LABELS[scheme]}. Out-of-fold 50%, 80% and 90% intervals for all "
+        f"{meta['wards']} wards, around the national model estimates above, by conformalized "
+        "quantile regression (decision M28). Coverage counts a ward when Stats SA's figure lies "
+        "inside its interval, ends included. It was measured in held-out "
+        f"{held}: no model behind a ward's interval or its fold's adjustment trained on the "
+        "ward's fold.",
+        "",
+    ]
+    overall_groupings = ["all"]
+    if published.get("outside_western_cape"):
+        overall_groupings.append("outside_western_cape")
+    else:
+        withheld.append("the row outside the Western Cape")
+    parts += [
+        _group_table(
+            coverage.filter(pl.col("grouping").is_in(overall_groupings)).with_columns(
+                pl.lit("overall").alias("grouping")
+            ),
+            "overall",
+            "Scope",
+            {},
+        ),
+        "",
+    ]
+    for grouping, label, names in (
+        ("fold", "Fold", {}),
+        ("province", "Province", {}),
+        ("settlement_type_public", "Settlement type", type_names),
+    ):
+        if published.get(grouping):
+            parts += [_group_table(coverage, grouping, label, names), ""]
+        else:
+            withheld.append(f"the {label.lower()} table")
+    parts += [
+        f"Coverage of the 90% interval over all {overall['wards']} wards is "
+        f"{_pct(overall['coverage'])}, {verdict} the {100 * low:.0f} to {100 * high:.0f}% target "
+        "(decision M11). It is published as measured (decision M27). The 50% and 80% intervals "
+        "and every breakdown have no mark.",
+        "",
+        "Each level has its own quantile models and its own adjustment, so a ward's narrower "
+        "interval need not lie inside its wider one. Adjustments are in log density; above 0 "
+        "widens the quantile band, below 0 narrows it.",
+        "",
+        f"Wards whose band a negative adjustment emptied, set to its midpoint ({tags}): "
+        f"{collapsed}. Wards with an end moved out to the estimate ({tags}): {widened}.",
+        "",
+    ]
+    if scheme == "province_lopo":
+        parts += ["Each fold here is one province, so the fold rows repeat the province rows.", ""]
+    if withheld:
+        parts += [
+            f"Left out of this page because a group holds fewer than {MIN_PUBLIC_WARDS} wards: "
+            f"{', '.join(withheld)} (decision M28).",
+            "",
+        ]
+    parts += [
+        "The interval covers model error only. It does not cover uncertainty in Stats SA's "
+        "ward figures or in the census itself. A difference between a model estimate and "
+        "Stats SA's figure shows that two methods disagree. It does not show which is closer.",
+    ]
+    return "\n".join(parts)
+
+
+def overall_coverage(run: IntervalRun, level: float = HEADLINE_LEVEL) -> float:
+    row = run.coverage.filter((pl.col("grouping") == "all") & (pl.col("level") == level))
+    return float(row["coverage"][0])
