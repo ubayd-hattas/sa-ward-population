@@ -150,7 +150,7 @@ def test_stale_baselines_are_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         json.dumps({"folds_content_sha256": "old"}), encoding="utf-8"
     )
     with pytest.raises(gbm.ModelError, match="other data"):
-        gbm._baseline_predictions("pilot_wc", {"folds_content_sha256": "new"})
+        gbm._baseline_predictions("pilot_wc", {"folds_content_sha256": "new"}, national=False)
 
 
 def test_tracking_logs_a_run(tmp_path: Path) -> None:

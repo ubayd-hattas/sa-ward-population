@@ -20,6 +20,7 @@ import json
 import math
 import statistics
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
@@ -127,6 +128,15 @@ SCHEME_LABELS = {
     "district_5fold": "District-grouped 5-fold",
     "province_lopo": "Leave one province out",
 }
+NATIONAL_SCHEME_LABELS: Mapping[str, str] = {
+    "district_5fold": "National baselines, district-grouped 5-fold",
+    "province_lopo": "National baselines, leave one province out",
+    "random_5fold": "National baselines, random 5-fold (reference only)",
+}
+# The schemes the Western Cape pilot ran on. `random_5fold` is also a national scheme.
+PILOT_SCHEMES = ("pilot_wc", "random_5fold")
+NATIONAL_STEM = "baselines_national"
+NO_B3_NOTE = "B3, the comparison products, is not in this table."
 RESULT_COLUMNS = (
     "baseline",
     "wards",
@@ -143,6 +153,64 @@ RESULT_COLUMNS = (
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def predictions_path(scheme: str, *, national: bool) -> Path:
+    """Where a scheme's baseline predictions are stored. National runs have files of their own
+    (`baselines_national_<scheme>`, beside the model's `gbm_national_<scheme>`), so a national
+    run never writes a pilot file (R2 open questions 2 and 5)."""
+    stem = f"{NATIONAL_STEM}_{scheme}" if national else f"baselines_{scheme}"
+    return config.PROCESSED_DIR / "predictions" / f"{stem}.parquet"
+
+
+@dataclass(frozen=True)
+class RunScope:
+    """Whether a baselines run is the pilot or national, and where it writes."""
+
+    scheme: str
+    national: bool
+
+    @property
+    def path(self) -> Path:
+        return predictions_path(self.scheme, national=self.national)
+
+    @property
+    def results_key(self) -> str:
+        """The marker key of the run's section in docs/results.md."""
+        prefix = "national_baselines" if self.national else "baselines"
+        return f"{prefix}:{self.scheme}"
+
+    @property
+    def label(self) -> str:
+        labels = NATIONAL_SCHEME_LABELS if self.national else SCHEME_LABELS
+        return labels.get(self.scheme, self.scheme)
+
+
+def run_scope(table: pl.DataFrame, scheme: str) -> RunScope:
+    """Pilot or national, decided from the wards the run loaded (`load_table`).
+
+    A run is the pilot only if every ward it scores is in the Western Cape (the first digit
+    of a 2020 ward code is its province). One ward from another province makes it national.
+    The scheme name cannot decide this alone: `random_5fold` scores the Western Cape on the
+    pilot features table and every ward on the national one. A national scheme on the
+    Western Cape table is refused.
+    """
+    from wardpop.validation.folds import PILOT_PROVINCE_CODE
+
+    provinces = table["ward_id"].str.slice(0, 1)
+    if table.height and bool((provinces == PILOT_PROVINCE_CODE).all()):
+        if scheme not in PILOT_SCHEMES:
+            raise BaselineError(
+                f"{scheme} is a national scheme, but the features table holds Western Cape "
+                "wards only: build the national table first (`uv run wardpop features`)"
+            )
+        return RunScope(scheme, national=False)
+    if scheme not in config.NATIONAL_SCHEMES:
+        raise BaselineError(
+            f"{scheme} holds wards outside the Western Cape, which only a national scheme "
+            f"({', '.join(config.NATIONAL_SCHEMES)}) may score"
+        )
+    return RunScope(scheme, national=True)
 
 
 def code_sha256() -> str:
@@ -238,11 +306,16 @@ def replace_section(document: str, key: str, body: str) -> str:
     return f"{head}{start}\n{body}\n{end}{tail}"
 
 
-def run_baselines(scheme: str) -> tuple[pl.DataFrame, pl.DataFrame, Path]:
-    """Out-of-fold baseline predictions for one scheme, written with a meta file."""
+def run_baselines(scheme: str) -> tuple[pl.DataFrame, pl.DataFrame, RunScope]:
+    """Out-of-fold baseline predictions for one scheme, written with a meta file.
+
+    The returned scope says whether this was the pilot or a national run, and so which file
+    and which section of docs/results.md it belongs to (`run_scope`).
+    """
     from wardpop.validation.folds import fold_hashes, folds_path
 
     table = load_table(scheme)
+    scope = run_scope(table, scheme)
     predictions = out_of_fold(table, scheme).with_columns(
         pl.lit(2020, dtype=pl.Int16).alias("boundary_year"), pl.lit(scheme).alias("scheme")
     )
@@ -250,14 +323,14 @@ def run_baselines(scheme: str) -> tuple[pl.DataFrame, pl.DataFrame, Path]:
         predictions.select("ward_id", "boundary_year", "scheme", "fold", "baseline", "predicted")
     )
     results = score(table, validated)
-    out_dir = config.PROCESSED_DIR / "predictions"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"baselines_{scheme}.parquet"
+    path = scope.path
+    path.parent.mkdir(parents=True, exist_ok=True)
     validated.write_parquet(path)
     hashes = fold_hashes(folds_path())
     meta = {
         "written": datetime.date.today().isoformat(),
         "scheme": scheme,
+        "run": "national" if scope.national else "pilot",
         "wards": table.height,
         "folds_file_sha256": hashes.file_sha256,
         "folds_content_sha256": hashes.content_sha256,
@@ -267,4 +340,4 @@ def run_baselines(scheme: str) -> tuple[pl.DataFrame, pl.DataFrame, Path]:
         "results": results.to_dicts(),
     }
     path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    return validated, results, path
+    return validated, results, scope

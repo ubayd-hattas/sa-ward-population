@@ -216,10 +216,9 @@ def provinces(province: str, interim_dir: Path | None = None) -> list[str]:
 def refuse_to_shrink(path: Path, province: str) -> None:
     """Refuse a one-province run over a stored national table.
 
-    The pilot pipeline (`wardpop all`) still builds the Western Cape table, and its pilot
-    schemes include `random_5fold`, which covers every ward. A national table under the pilot
-    stages would put national scores into the Western Cape pilot results, so the two must not
-    share the file silently. Remove the file by hand to go back to the pilot table.
+    `wardpop all` builds and trains on the national table. A one-province run would replace it
+    silently, so it is refused. Remove the file by hand to build the Western Cape table for a
+    pilot run on `random_5fold` (the `pilot_wc` runs work on either table).
     """
     if province == NATIONAL or not path.with_suffix(".meta.json").is_file():
         return
@@ -227,7 +226,7 @@ def refuse_to_shrink(path: Path, province: str) -> None:
     if stored.get("province") == NATIONAL:
         raise FeaturesError(
             f"{path.name} holds the national table (T2.1c); a {province} run would replace it. "
-            "The pilot pipeline is not national yet (see docs/notes/feature-groups.md)"
+            "Remove the file by hand first if that is what you want"
         )
 
 

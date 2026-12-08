@@ -28,8 +28,9 @@ from wardpop import config
 
 MANIFEST_NAME = "pipeline-manifest.json"
 MANIFEST_VERSION = 1
-PILOT_PROVINCE = "WC"
-PILOT_SCHEMES = ("pilot_wc", "random_5fold")
+# The provinces whose cached Earth Engine exports the national run needs. A fixed list, not
+# read from the ward table, which `ingest` may write in the same run.
+NATIONAL_PROVINCES: tuple[str, ...] = ("EC", "FS", "GT", "KZN", "LIM", "MP", "NC", "NW", "WC")
 
 Action = Literal["run", "skip", "cached", "blocked"]
 Echo = Callable[..., None]  # typer.echo-like: echo(message, err=False)
@@ -363,37 +364,27 @@ def _call(function: Callable[[], None]) -> Callable[[], None]:
     return run
 
 
-def refuse_national_features(features: Path) -> None:
-    """Stop the pilot train stages on a national features table (T2.1c).
-
-    `random_5fold` has a fold for every ward, so on a national table a pilot run would score
-    all 4,468 wards under the Western Cape label. `--from` and `--only` skip the features
-    stage, so the check sits here too.
-    """
-    meta = features.with_suffix(".meta.json")
-    if meta.is_file() and json.loads(meta.read_text(encoding="utf-8")).get("province") == "ZA":
-        raise StageError(
-            f"{features.name} is the national table; the pilot stages train on the Western "
-            "Cape table only (see docs/notes/feature-groups.md)"
-        )
-
-
-def _ee_hint(stem: str) -> str:
+def _ee_hint(stem: str, province: str) -> str:
     if stem.startswith("buildings_"):
         year = stem.split("_")[1]
-        return f"uv run wardpop ee extract --province {PILOT_PROVINCE} --year {year}"
+        return f"uv run wardpop ee extract --province {province} --year {year}"
     if stem.startswith(("growth_", "context_local")):
-        return f"uv run wardpop ee local-features --province {PILOT_PROVINCE}"
-    return f"uv run wardpop ee group --group {stem} --province {PILOT_PROVINCE}"
+        return f"uv run wardpop ee local-features --province {province}"
+    return f"uv run wardpop ee group --group {stem} --province {province}"
 
 
 def default_stages() -> list[Stage]:
-    """The pilot pipeline, with paths read from `config` now (so tests can point elsewhere)."""
+    """The national pipeline, with paths read from `config` now (so tests can point elsewhere).
+
+    It ends with the national train stages. The pilot train stages and the pilot export are
+    not part of it (task G1): the pilot release stays as it is, and the pilot commands are run
+    by hand (`docs/reproduce.md`).
+    """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
-    from wardpop.export import pilot
-    from wardpop.features.build import FEATURES_FILE, sources
-    from wardpop.models.baselines import POPULATION_FILE
+    from wardpop.features.build import FEATURES_FILE, NATIONAL, sources
+    from wardpop.models.baselines import POPULATION_FILE, predictions_path
+    from wardpop.models.tuning import OUTPUT_STEM
     from wardpop.validation.folds import folds_path
     from wardpop.wards import ward_table_path
 
@@ -407,6 +398,7 @@ def default_stages() -> list[Stage]:
     wards_2020 = ward_table_path(2020)
     features = processed / FEATURES_FILE
     folds = folds_path()
+    schemes = config.NATIONAL_SCHEMES
 
     ingest_tables = (
         population,
@@ -416,49 +408,34 @@ def default_stages() -> list[Stage]:
         *(ward_table_path(year) for year in (2020, 2016, 2011)),
     )
 
-    # Earth Engine files made by hand. Names come from the code that writes and reads them.
-    ee_files = sources(PILOT_PROVINCE, config.EE_DIR)
+    # Earth Engine files made by hand, for every province. Names come from the code that
+    # writes and reads them.
     ee_hints: dict[Path, str] = {}
     ee_paths: list[Path] = []
-    for source in ee_files.values():
-        command = _ee_hint(source.csv.name.removesuffix(f"_{PILOT_PROVINCE}.csv"))
-        for path in (source.csv, source.meta):
-            ee_hints[path] = command
-            ee_paths.append(path)
-    features_inputs = tuple(ee_paths)
+    for province in NATIONAL_PROVINCES:
+        for source in sources(province, config.EE_DIR).values():
+            command = _ee_hint(source.csv.name.removesuffix(f"_{province}.csv"), province)
+            for path in (source.csv, source.meta):
+                ee_hints[path] = command
+                ee_paths.append(path)
 
     def baselines_files(scheme: str) -> tuple[Path, Path]:
-        return (
-            predictions / f"baselines_{scheme}.parquet",
-            predictions / f"baselines_{scheme}.meta.json",
-        )
+        path = predictions_path(scheme, national=True)
+        return path, path.with_suffix(".meta.json")
 
-    def gbm_files(scheme: str) -> tuple[Path, Path]:
-        return predictions / f"gbm_{scheme}.parquet", predictions / f"gbm_{scheme}.meta.json"
+    def national_files(scheme: str) -> tuple[Path, Path, Path]:
+        path = predictions / f"{OUTPUT_STEM}_{scheme}.parquet"
+        search = predictions / f"{OUTPUT_STEM}_{scheme}_search.parquet"
+        return path, search, path.with_suffix(".meta.json")
 
     def train_runner(model: str) -> Callable[[], None]:
         def run() -> None:
-            refuse_national_features(features)
-            for scheme in PILOT_SCHEMES:
+            for scheme in schemes:
                 cli.train(model=model, scheme=scheme, write_results=True, track=True)
 
         return _call(run)
 
-    def intervals_run() -> None:
-        cli.train(model="intervals", scheme="pilot_wc", write_results=True, track=True)
-
     model_inputs = (features, population, folds, wards_2020)
-    intervals_files = (
-        predictions / "intervals_pilot_wc.parquet",
-        predictions / "intervals_pilot_wc_calibration.parquet",
-    )
-
-    def municipal_run() -> None:
-        cli.train(model="municipal", scheme="pilot_wc", write_results=True, track=False)
-
-    municipal_file = predictions / "municipal_pilot_wc.parquet"
-    release = pilot.release_dir()
-    release_files = tuple(release / name for name in pilot.FILES)
 
     return [
         Stage(
@@ -480,12 +457,12 @@ def default_stages() -> list[Stage]:
         Stage(
             "features",
             cli.STAGES["features"],
-            _call(lambda: cli.features(province=PILOT_PROVINCE, dictionary=False)),
-            inputs=(wards_2020, *features_inputs),
+            _call(lambda: cli.features(province=NATIONAL, dictionary=False)),
+            inputs=(wards_2020, *ee_paths),
             outputs=(features,),
             sidecars=(features.with_suffix(".meta.json"),),
             code=shared,
-            params={"province": PILOT_PROVINCE},
+            params={"province": NATIONAL},
         ),
         Stage(
             "folds",
@@ -498,71 +475,26 @@ def default_stages() -> list[Stage]:
         ),
         Stage(
             "train-baselines",
-            "Train the baselines and write out-of-fold predictions.",
+            "Train the national baselines and write out-of-fold predictions.",
             train_runner("baselines"),
             inputs=model_inputs,
-            outputs=tuple(baselines_files(s)[0] for s in PILOT_SCHEMES),
-            sidecars=tuple(baselines_files(s)[1] for s in PILOT_SCHEMES),
+            outputs=tuple(baselines_files(s)[0] for s in schemes),
+            sidecars=tuple(baselines_files(s)[1] for s in schemes),
             code=shared,
-            params={"schemes": PILOT_SCHEMES},
+            params={"schemes": schemes},
         ),
         Stage(
-            "train-gbm",
-            "Train the pilot gradient-boosted model.",
-            train_runner("gbm"),
-            inputs=(*model_inputs, *(baselines_files(s)[0] for s in PILOT_SCHEMES)),
-            outputs=tuple(gbm_files(s)[0] for s in PILOT_SCHEMES),
-            sidecars=tuple(gbm_files(s)[1] for s in PILOT_SCHEMES),
+            "train-national",
+            "Train the national model with its nested search (decision M24).",
+            train_runner("national"),
+            inputs=(*model_inputs, *(baselines_files(s)[0] for s in schemes)),
+            outputs=tuple(f for s in schemes for f in national_files(s)[:2]),
+            sidecars=tuple(national_files(s)[2] for s in schemes),
             code=shared,
             params={
-                "schemes": PILOT_SCHEMES,
-                "rounds": config.PILOT_LGBM_ROUNDS,
-                "lgbm": dict(config.PILOT_LGBM_PARAMS),
+                "schemes": schemes,
+                "search_sha256": config.NATIONAL_SEARCH_SHA256,
+                "fixed": dict(config.NATIONAL_FIXED_PARAMS),
             },
-        ),
-        Stage(
-            "train-intervals",
-            "Add the pilot prediction intervals.",
-            _call(intervals_run),
-            inputs=(*model_inputs, gbm_files("pilot_wc")[0]),
-            outputs=intervals_files,
-            sidecars=(intervals_files[0].with_suffix(".meta.json"),),
-            code=shared,
-            params={"scheme": "pilot_wc", "lgbm": dict(config.PILOT_LGBM_PARAMS)},
-        ),
-        Stage(
-            "train-municipal",
-            "Add the pilot municipal intervals and their summary (decision M23).",
-            _call(municipal_run),
-            inputs=(
-                population,
-                wards_2020,
-                *gbm_files("pilot_wc"),
-                *intervals_files,
-                intervals_files[0].with_suffix(".meta.json"),
-            ),
-            outputs=(municipal_file,),
-            sidecars=(municipal_file.with_suffix(".meta.json"),),
-            code=shared,
-            params={"scheme": "pilot_wc"},
-        ),
-        Stage(
-            "export",
-            "Write the pilot release files (`export --pilot`).",
-            _call(lambda: cli.export(pilot=True)),
-            inputs=(
-                population,
-                wards_2020,
-                interim / "municipal_population_2022.parquet",
-                *(baselines_files("pilot_wc")),
-                *(gbm_files("pilot_wc")),
-                *(gbm_files("random_5fold")),
-                *intervals_files,
-                intervals_files[0].with_suffix(".meta.json"),
-                municipal_file.with_suffix(".meta.json"),
-            ),
-            outputs=release_files,
-            code=shared,
-            params={"release": pilot.release_name()},
         ),
     ]

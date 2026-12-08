@@ -1,0 +1,257 @@
+"""Pilot and national runs write to different places (task G1, R2 open questions 2 and 5).
+
+A synthetic country stands in for the real data: 52 districts in three provinces, six of them
+in the Western Cape (province code "1"), four wards each, so the real `folds` stage accepts
+it. The features table covers every ward, as the national table does.
+
+The pilot files and the pilot half of `docs/results.md` (everything above `## National`) are
+seeded first. Every national run, by hand and through `wardpop all`, must leave them byte for
+byte as they were.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from typer.testing import CliRunner
+
+from wardpop import config
+from wardpop.cli import app
+from wardpop.ee.feature_groups import MODEL_FEATURES
+from wardpop.models import baselines, tuning
+from wardpop.models.baselines import TARGET
+
+REPO = Path(__file__).resolve().parents[1]
+# Province code, province, number of districts. 52 district groups, as `check_folds` expects.
+PROVINCES = (("1", "WC", 6), ("2", "EC", 23), ("7", "GT", 23))
+WARDS_PER_DISTRICT = 4
+TINY = (
+    tuning.Setting(0, 2, 4, 10, 0.1, 20, 0.9, 0.8, 1.0),
+    tuning.Setting(1, 3, 8, 10, 0.1, 30, 0.7, 1.0, 0.0),
+)
+PILOT_FILES = (
+    *(
+        f"{model}_{scheme}.{suffix}"
+        for model in ("baselines", "gbm")
+        for scheme in ("pilot_wc", "random_5fold")
+        for suffix in ("parquet", "meta.json")
+    ),
+    "intervals_pilot_wc.parquet",
+    "intervals_pilot_wc.meta.json",
+    "intervals_pilot_wc_calibration.parquet",
+    "municipal_pilot_wc.parquet",
+    "municipal_pilot_wc.meta.json",
+)
+
+
+def synthetic_country(seed: int = 0) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The 2020 ward table, the features table and the population, one row per ward."""
+    rng = np.random.default_rng(seed)
+    rows: list[tuple[str, str, str, str, str]] = []
+    district = 0
+    for code, name, districts in PROVINCES:
+        for _ in range(districts):
+            for i in range(WARDS_PER_DISTRICT):
+                ward = f"{code}{district:03d}{i:04d}"
+                rows.append((ward, f"DC{district}", code, name, f"M{district}{i % 2}"))
+            district += 1
+    ids = [r[0] for r in rows]
+    n = len(ids)
+    wards = pl.DataFrame(
+        {
+            "ward_id": ids,
+            "boundary_year": [2020] * n,
+            "district_code": [r[1] for r in rows],
+            "province_code": [r[2] for r in rows],
+            "province": [r[3] for r in rows],
+            "muni_code": [r[4] for r in rows],
+        },
+        schema_overrides={"boundary_year": pl.Int16},
+    )
+    data: dict[str, object] = {name: rng.uniform(1.0, 100.0, n) for name in MODEL_FEATURES}
+    area = rng.uniform(1.0, 500.0, n)
+    count = rng.uniform(100.0, 20000.0, n)
+    data["ward_area_km2"] = area
+    data["building_count"] = count
+    data["building_volume_m3"] = count * rng.uniform(50.0, 400.0, n)
+    data["building_volume_built_m3"] = count * rng.uniform(40.0, 300.0, n)
+    features = pl.DataFrame(
+        {"ward_id": ids, "boundary_year": [2020] * n, **data},
+        schema_overrides={"boundary_year": pl.Int16},
+    )
+    population = pl.DataFrame(
+        {
+            "ward_id": ids,
+            "boundary_year": [2020] * n,
+            TARGET: 3.0 * count * rng.lognormal(0.0, 0.2, n),
+        },
+        schema_overrides={"boundary_year": pl.Int16},
+    )
+    return wards, features, population
+
+
+class Country:
+    """A temporary repo holding the synthetic country, the seeded pilot files and a copy of
+    the real `docs/results.md`."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.predictions = config.PROCESSED_DIR / "predictions"
+        self.release = config.DATA_DIR / "release" / "pilot-0.2.0"
+        self.results = root / "docs" / "results.md"
+        wards, features, population = synthetic_country()
+        self.wards = wards
+        config.INTERIM_DIR.mkdir(parents=True)
+        self.predictions.mkdir(parents=True)
+        wards.write_parquet(config.INTERIM_DIR / "wards_2020.parquet")
+        population.write_parquet(config.INTERIM_DIR / baselines.POPULATION_FILE)
+        features.write_parquet(config.PROCESSED_DIR / "features.parquet")
+        (config.PROCESSED_DIR / "features.meta.json").write_text(
+            json.dumps({"province": "ZA", "rows": features.height}), encoding="utf-8"
+        )
+        self.results.parent.mkdir(parents=True)
+        shutil.copyfile(REPO / "docs" / "results.md", self.results)
+        for name in PILOT_FILES:
+            (self.predictions / name).write_text(f"pilot file {name}", encoding="utf-8")
+        self.release.mkdir(parents=True)
+        (self.release / "results.json").write_text("pilot release", encoding="utf-8")
+        self.pilot_before = self.pilot_state()
+
+    def pilot_half(self) -> str:
+        """Everything in results.md above the national part: the pilot tables and notes."""
+        text = self.results.read_text(encoding="utf-8")
+        assert "\n## National\n" in text
+        return text.split("\n## National\n")[0]
+
+    def pilot_state(self) -> dict[str, bytes | str]:
+        state: dict[str, bytes | str] = {"results.md": self.pilot_half()}
+        for path in sorted(self.predictions.iterdir()):
+            stem = path.name.split(".")[0]
+            if not stem.startswith(("baselines_national_", "gbm_national_")):
+                state[path.name] = path.read_bytes()
+        for path in sorted(self.release.rglob("*")):
+            state[path.relative_to(self.root).as_posix()] = path.read_bytes()
+        return state
+
+    def section(self, key: str) -> str:
+        text = self.results.read_text(encoding="utf-8")
+        return text.split(f"<!-- {key}:start -->")[1].split(f"<!-- {key}:end -->")[0]
+
+
+@pytest.fixture
+def country(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Country:
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "data" / "raw")
+    monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "data" / "interim")
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "data" / "processed")
+    monkeypatch.setattr(config, "EE_DIR", tmp_path / "data" / "interim" / "ee")
+    # The fixed search takes about an hour on the real wards; two tiny settings stand in for
+    # it, with their own hash, as the T3.2 tests do.
+    monkeypatch.setattr(tuning, "search_settings", lambda: TINY)
+    monkeypatch.setattr(config, "NATIONAL_SEARCH_SHA256", tuning.search_sha256(TINY))
+    return Country(tmp_path)
+
+
+def invoke(*args: str) -> str:
+    result = CliRunner().invoke(app, list(args))
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_national_runs_by_hand_leave_every_pilot_file_and_section_alone(country: Country) -> None:
+    """R2 open question 5: `train --model baselines --scheme random_5fold` with results on
+    replaced the pilot random-fold table. Every train command a national table accepts runs
+    here, and the pilot half of results.md and every pilot file stay as they were."""
+    invoke("folds")
+    for scheme in config.NATIONAL_SCHEMES:
+        output = invoke("train", "--model", "baselines", "--scheme", scheme)
+        assert baselines.NATIONAL_SCHEME_LABELS[scheme] in output
+        assert "Western Cape wards only" not in output
+        assert (country.predictions / f"baselines_national_{scheme}.parquet").is_file()
+        assert "| B0b |" in country.section(f"national_baselines:{scheme}")
+        assert baselines.NO_B3_NOTE in country.section(f"national_baselines:{scheme}")
+    invoke("train", "--model", "national", "--scheme", "random_5fold", "--no-track")
+    assert "| LightGBM |" in country.section("national:random_5fold")
+
+    # The pilot model on a national scheme would score every ward under the pilot label.
+    refused = CliRunner().invoke(
+        app, ["train", "--model", "gbm", "--scheme", "random_5fold", "--no-track"]
+    )
+    assert refused.exit_code == 2
+    assert "--model national" in refused.output
+
+    assert country.pilot_state() == country.pilot_before
+
+
+def test_all_runs_the_national_train_stages_then_skips_them(country: Country) -> None:
+    """`wardpop all` from the folds stage on: folds, national baselines, national model.
+
+    It starts at `folds` because `ingest` needs the Stats SA files and `features` the Earth
+    Engine exports; the features stage runs on national inputs in `test_pipeline.py`.
+    """
+    first = invoke("all", "--from", "folds")
+    for stage in ("folds", "train-baselines", "train-national"):
+        line = next(x for x in first.splitlines() if x.startswith(stage))
+        assert "RUN" in line, first
+    for scheme in config.NATIONAL_SCHEMES:
+        assert (country.predictions / f"baselines_national_{scheme}.parquet").is_file()
+        assert (country.predictions / f"gbm_national_{scheme}.parquet").is_file()
+        assert "| B0b |" in country.section(f"national_baselines:{scheme}")
+        assert "| LightGBM |" in country.section(f"national:{scheme}")
+    assert country.pilot_state() == country.pilot_before
+
+    again = invoke("all", "--from", "folds")
+    assert "RUN" not in again, again
+    assert again.count("skip") == 3
+
+
+def test_a_pilot_scheme_on_the_national_table_stays_the_pilot(country: Country) -> None:
+    """`pilot_wc` folds hold Western Cape wards only, so its runs are the pilot on either
+    table and write the pilot file and section."""
+    invoke("folds")
+    table = baselines.load_table("pilot_wc")
+    scope = baselines.run_scope(table, "pilot_wc")
+    assert not scope.national
+    assert scope.path == country.predictions / "baselines_pilot_wc.parquet"
+    assert scope.results_key == "baselines:pilot_wc"
+    assert table.height == 6 * WARDS_PER_DISTRICT
+
+    # Run by hand, it writes the pilot file and section and nothing national.
+    before = country.results.read_text(encoding="utf-8")
+    output = invoke("train", "--model", "baselines", "--scheme", "pilot_wc")
+    assert baselines.SCHEME_LABELS["pilot_wc"] in output
+    written = pl.read_parquet(country.predictions / "baselines_pilot_wc.parquet")
+    assert written["ward_id"].n_unique() == 6 * WARDS_PER_DISTRICT
+    assert f"| B0b | {6 * WARDS_PER_DISTRICT} |" in country.section("baselines:pilot_wc")
+    assert not list(country.predictions.glob("baselines_national_*"))
+    after = country.results.read_text(encoding="utf-8")
+    assert after.split("\n## National\n")[1] == before.split("\n## National\n")[1]
+
+
+def test_the_western_cape_table_keeps_the_pilot_scope(country: Country) -> None:
+    """On the Western Cape table `random_5fold` is the pilot, and a national scheme is
+    refused rather than written anywhere."""
+    invoke("folds")
+    western_cape = country.wards.filter(pl.col("province") == "WC")["ward_id"]
+    features = pl.read_parquet(config.PROCESSED_DIR / "features.parquet")
+    features.filter(pl.col("ward_id").is_in(western_cape.implode())).write_parquet(
+        config.PROCESSED_DIR / "features.parquet"
+    )
+    scope = baselines.run_scope(baselines.load_table("random_5fold"), "random_5fold")
+    assert not scope.national
+    assert scope.results_key == "baselines:random_5fold"
+    with pytest.raises(baselines.BaselineError, match="national scheme"):
+        baselines.run_scope(baselines.load_table("district_5fold"), "district_5fold")
+
+
+def test_national_and_pilot_paths_never_meet() -> None:
+    for scheme in config.NATIONAL_SCHEMES:
+        national = baselines.RunScope(scheme, national=True)
+        pilot = baselines.RunScope(scheme, national=False)
+        assert national.path != pilot.path
+        assert national.results_key == f"national_baselines:{scheme}"
+        assert not national.results_key.startswith("baselines:")

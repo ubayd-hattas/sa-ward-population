@@ -13,9 +13,9 @@ one, directly or through another module, and a test checks it (`tests/ee/test_gr
 Only the `train` command of the CLI loads it.
 
 `wardpop train --model b3 --scheme <scheme>` runs after `--model baselines` for the same
-scheme. It adds the B3 rows to the stored `baselines_<scheme>` files, so the national run
-(`tuning.stored_baselines`) reports them with the others. The other rows are carried over as
-they are. It runs on the national schemes only and needs every 2020 ward, so the pilot files
+scheme. It adds the B3 rows to the stored `baselines_national_<scheme>` files, so the national
+run (`tuning.stored_baselines`) reports them with the others. The other rows are carried over
+as they are. It runs on the national schemes only and needs every 2020 ward, so the pilot files
 are never touched. Rerunning the baselines drops the B3 rows, and B3 is then run again.
 
 Inputs are refused when stale: each province's meta must name the product as the code
@@ -51,11 +51,7 @@ B3_BASELINES: tuple[str, ...] = tuple(PRODUCT_BASELINES.values())
 # The code that decides what the B3 rows are, named from the package root: this module and the
 # product definitions. `tuning.stored_baselines` hashes these files again.
 CODE_FILES: tuple[str, ...] = ("models/b3.py", "ee/gridded.py")
-SCHEME_TITLES: Mapping[str, str] = {
-    "district_5fold": "National baselines, district-grouped 5-fold",
-    "province_lopo": "National baselines, leave one province out",
-    "random_5fold": "National baselines, random 5-fold (reference only)",
-}
+SCHEME_TITLES: Mapping[str, str] = baselines.NATIONAL_SCHEME_LABELS
 
 # Printed under every table that holds the B3 rows. The facts come from docs/data-sources.md
 # ("Comparison baselines"); the wording rules from docs/responsible-ai.md.
@@ -295,10 +291,10 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
 
     hashes = {**gbm.data_hashes(), "baselines_code_sha256": baselines.code_sha256()}
     try:
-        stored = gbm._baseline_predictions(scheme, hashes)
+        stored = gbm._baseline_predictions(scheme, hashes, national=True)
     except gbm.ModelError as err:
         raise B3Error(str(err)) from err
-    path = config.PROCESSED_DIR / "predictions" / f"baselines_{scheme}.parquet"
+    path = baselines.predictions_path(scheme, national=True)
     meta_path = path.with_suffix(".meta.json")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     others = stored.filter(~pl.col("baseline").is_in(list(B3_BASELINES)))

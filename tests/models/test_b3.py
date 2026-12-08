@@ -107,7 +107,7 @@ def _edit_csv(
 
 
 def _baseline_paths() -> tuple[Path, Path]:
-    path = config.PROCESSED_DIR / "predictions" / f"baselines_{SCHEME}.parquet"
+    path = config.PROCESSED_DIR / "predictions" / f"baselines_national_{SCHEME}.parquet"
     return path, path.with_suffix(".meta.json")
 
 
@@ -483,7 +483,7 @@ def test_the_national_run_refuses_a_parquet_the_meta_was_not_written_with(
     b3.run_b3(SCHEME)
     path, _ = _baseline_paths()
     pl.read_parquet(path).with_columns(pl.col("predicted") * 2).write_parquet(path)
-    with pytest.raises(tuning.TuningError, match=r"baselines_district_5fold\.parquet"):
+    with pytest.raises(tuning.TuningError, match=r"baselines_national_district_5fold\.parquet"):
         tuning.run_national(SCHEME, track=False)
 
 

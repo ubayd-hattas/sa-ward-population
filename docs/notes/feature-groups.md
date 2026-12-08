@@ -147,10 +147,8 @@ Missing values:
 
 `lc_other_share` is constant nationally, as it was in the Western Cape (question 3 above).
 
-The pilot pipeline (`wardpop all`) still builds the Western Cape table. Its pilot schemes
-include `random_5fold`, which covers every ward, so a national table under the pilot stages
-would put national scores into the Western Cape pilot results and release. A one-province run
-therefore refuses to replace a stored national table, and `wardpop all` stops at the features
-stage until the pilot and national runs are separated. The pilot train stages refuse a
-national table too, because `--from` and `--only` skip the features stage. Separating the
-runs is a decision for Ubayd.
+Since task G1 (decision P16), `wardpop all` builds the national table and trains the national
+baselines and model on it. A one-province run still refuses to replace a stored national
+table. On the national table, `random_5fold` baselines are a national run with files and a
+results section of their own, and the pilot model refuses `random_5fold`, so national scores
+never reach the Western Cape pilot results or release.

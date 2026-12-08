@@ -75,11 +75,11 @@ One repo holds the pipeline, the API and the map. They are small, they version t
 | train | `wardpop train` | features, folds, population | Out-of-fold predictions, models, MLflow run | Laptop |
 | evaluate | `wardpop evaluate` | Predictions | Metrics tables, figures, `docs/results.md` | Laptop |
 | export | `wardpop export` | Predictions, wards | `release/v<version>/` | Laptop |
-| all | `wardpop all` | Everything above except Earth Engine | The pilot pipeline: ingest, features, folds, baselines, pilot model, intervals, pilot export. The crosswalk is left out (decisions M8, M9) | Skips stages whose inputs, code and parameters are unchanged (`data/processed/pipeline-manifest.json`). Never runs Earth Engine |
+| all | `wardpop all` | Everything above except Earth Engine | The national pipeline: ingest, features, folds, national baselines, national model (decision P16). The pilot runs and pilot export are run by hand. The crosswalk is left out (decisions M8, M9) | Skips stages whose inputs, code and parameters are unchanged (`data/processed/pipeline-manifest.json`). Never runs Earth Engine |
 
 The SuperWEB exports need a dedicated reader (semicolon separator, decimal comma, header block, `Total` row and column, three label formats). The rules are listed in `data-sources.md` under "Files on disk". Tables of different ward vintages are never joined by ward code, only through a crosswalk table.
 
-"One command rebuilds everything" means: given the manual Stats SA files and the cached Earth Engine exports in `data/interim`, `uv run wardpop all` rebuilds the pilot tables, models and release files. `all` never calls Earth Engine. If an export is missing it stops and prints the `wardpop ee ...` command to run by hand. A stage is skipped only when the SHA-256 of its inputs, its code (the whole `src/wardpop` package, `pyproject.toml` and `uv.lock`) and its parameters match the manifest, every output file is present and still hashes to the recorded value, and no earlier stage ran in the same invocation. How to run it: `docs/reproduce.md`.
+"One command rebuilds everything" means: given the manual Stats SA files and the cached Earth Engine exports in `data/interim`, `uv run wardpop all` rebuilds the national tables and models. The national release export joins it in task G7b. `all` never calls Earth Engine. If an export is missing it stops and prints the `wardpop ee ...` command to run by hand. A stage is skipped only when the SHA-256 of its inputs, its code (the whole `src/wardpop` package, `pyproject.toml` and `uv.lock`) and its parameters match the manifest, every output file is present and still hashes to the recorded value, and no earlier stage ran in the same invocation. How to run it: `docs/reproduce.md`.
 
 ### Earth Engine rules
 
