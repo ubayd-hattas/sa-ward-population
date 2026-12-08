@@ -454,33 +454,33 @@ wards. Each row reruns the whole nested search on the features it keeps.
 <!-- ablation:district_5fold:start -->
 Out-of-fold on the district-grouped folds, 4468 wards. Each row reruns the whole nested search on the features it keeps (decision M26). A positive change means the error is higher without that group, or for the intensive-only row, higher without ward area and the ward totals.
 
-| Model | Features | Median abs. % error | Change (points) | Mean abs. log error | Change | Median abs. municipal % error | Change (points) |
-|---|---|---|---|---|---|---|---|
-| Full model (T3.2) | 44 | 18.0% | +0.0 | 0.243 | +0.000 | 11.5% | +0.0 |
-| Without buildings, level (2022) | 33 | 18.9% | +0.9 | 0.254 | +0.012 | 12.2% | +0.7 |
-| Without buildings, size distribution (v3 polygons) | 37 | 18.5% | +0.4 | 0.252 | +0.009 | 11.3% | -0.2 |
-| Without buildings, growth 2016 to 2022 | 38 | 18.1% | +0.1 | 0.243 | +0.000 | 11.2% | -0.4 |
-| Without night lights | 42 | 17.6% | -0.4 | 0.241 | -0.001 | 11.5% | -0.1 |
-| Without land cover | 36 | 18.0% | +0.0 | 0.243 | +0.000 | 11.9% | +0.4 |
-| Without built-up (ghsl) | 39 | 17.9% | -0.1 | 0.243 | +0.000 | 12.0% | +0.5 |
-| Without terrain | 42 | 18.1% | +0.1 | 0.245 | +0.003 | 11.3% | -0.3 |
-| Without shape and context | 41 | 17.7% | -0.3 | 0.241 | -0.002 | 11.7% | +0.2 |
-| Intensive features only (no ward area, no ward totals) | 28 | 18.6% | +0.6 | 0.254 | +0.012 | 12.1% | +0.6 |
+| Model | Features | Median abs. % error | Change (points) | Mean abs. log error | Change | RMSE log density | Change | Median abs. municipal % error | Change (points) |
+|---|---|---|---|---|---|---|---|---|---|
+| Full model (T3.2) | 44 | 18.0% | +0.0 | 0.243 | +0.000 | 0.355 | +0.000 | 11.5% | +0.0 |
+| Without buildings, level (2022) | 33 | 18.9% | +0.9 | 0.254 | +0.012 | 0.367 | +0.013 | 12.2% | +0.7 |
+| Without buildings, size distribution (v3 polygons) | 37 | 18.5% | +0.4 | 0.252 | +0.009 | 0.363 | +0.009 | 11.3% | -0.2 |
+| Without buildings, growth 2016 to 2022 | 38 | 18.1% | +0.1 | 0.243 | +0.000 | 0.354 | -0.000 | 11.2% | -0.4 |
+| Without night lights | 42 | 17.6% | -0.4 | 0.241 | -0.001 | 0.353 | -0.001 | 11.5% | -0.1 |
+| Without land cover | 36 | 18.0% | +0.0 | 0.243 | +0.000 | 0.354 | -0.000 | 11.9% | +0.4 |
+| Without built-up (ghsl) | 39 | 17.9% | -0.1 | 0.243 | +0.000 | 0.354 | -0.000 | 12.0% | +0.5 |
+| Without terrain | 42 | 18.1% | +0.1 | 0.245 | +0.003 | 0.354 | -0.000 | 11.3% | -0.3 |
+| Without shape and context | 41 | 17.7% | -0.3 | 0.241 | -0.002 | 0.353 | -0.002 | 11.7% | +0.2 |
+| Intensive features only (no ward area, no ward totals) | 28 | 18.6% | +0.6 | 0.254 | +0.012 | 0.368 | +0.014 | 12.1% | +0.6 |
 
 Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
 
-| Model | Features | Median abs. % error | Change (points) | Mean abs. log error | Change | Median abs. municipal % error | Change (points) |
-|---|---|---|---|---|---|---|---|
-| Full model (T3.2) | 44 | 17.5% | +0.0 | 0.239 | +0.000 | 11.5% | +0.0 |
-| Without buildings, level (2022) | 33 | 18.7% | +1.2 | 0.253 | +0.014 | 12.3% | +0.8 |
-| Without buildings, size distribution (v3 polygons) | 37 | 18.0% | +0.5 | 0.247 | +0.009 | 11.4% | -0.2 |
-| Without buildings, growth 2016 to 2022 | 38 | 17.6% | +0.1 | 0.239 | -0.000 | 11.0% | -0.5 |
-| Without night lights | 42 | 17.1% | -0.4 | 0.237 | -0.002 | 11.4% | -0.1 |
-| Without land cover | 36 | 17.6% | +0.1 | 0.240 | +0.001 | 11.6% | +0.0 |
-| Without built-up (ghsl) | 39 | 17.5% | -0.1 | 0.239 | +0.000 | 11.5% | -0.1 |
-| Without terrain | 42 | 17.6% | +0.0 | 0.240 | +0.001 | 10.7% | -0.9 |
-| Without shape and context | 41 | 17.4% | -0.2 | 0.236 | -0.003 | 11.7% | +0.1 |
-| Intensive features only (no ward area, no ward totals) | 28 | 18.3% | +0.8 | 0.250 | +0.011 | 12.0% | +0.5 |
+| Model | Features | Median abs. % error | Change (points) | Mean abs. log error | Change | RMSE log density | Change | Median abs. municipal % error | Change (points) |
+|---|---|---|---|---|---|---|---|---|---|
+| Full model (T3.2) | 44 | 17.5% | +0.0 | 0.239 | +0.000 | 0.355 | +0.000 | 11.5% | +0.0 |
+| Without buildings, level (2022) | 33 | 18.7% | +1.2 | 0.253 | +0.014 | 0.370 | +0.015 | 12.3% | +0.8 |
+| Without buildings, size distribution (v3 polygons) | 37 | 18.0% | +0.5 | 0.247 | +0.009 | 0.361 | +0.007 | 11.4% | -0.2 |
+| Without buildings, growth 2016 to 2022 | 38 | 17.6% | +0.1 | 0.239 | -0.000 | 0.354 | -0.001 | 11.0% | -0.5 |
+| Without night lights | 42 | 17.1% | -0.4 | 0.237 | -0.002 | 0.353 | -0.002 | 11.4% | -0.1 |
+| Without land cover | 36 | 17.6% | +0.1 | 0.240 | +0.001 | 0.355 | +0.000 | 11.6% | +0.0 |
+| Without built-up (ghsl) | 39 | 17.5% | -0.1 | 0.239 | +0.000 | 0.354 | -0.001 | 11.5% | -0.1 |
+| Without terrain | 42 | 17.6% | +0.0 | 0.240 | +0.001 | 0.353 | -0.001 | 10.7% | -0.9 |
+| Without shape and context | 41 | 17.4% | -0.2 | 0.236 | -0.003 | 0.352 | -0.003 | 11.7% | +0.1 |
+| Intensive features only (no ward area, no ward totals) | 28 | 18.3% | +0.8 | 0.250 | +0.011 | 0.367 | +0.012 | 12.0% | +0.5 |
 
 Procedure SHA-256 `30ccf8300010936c`.
 <!-- ablation:district_5fold:end -->
