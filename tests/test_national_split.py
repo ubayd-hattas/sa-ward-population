@@ -307,27 +307,25 @@ def test_all_stops_at_train_b3_when_the_comparison_sums_are_stale(
     assert "train-national" not in result.output.split("train-b3")[-1]
 
 
-def test_a_pilot_scheme_on_the_national_table_stays_the_pilot(country: Country) -> None:
-    """`pilot_wc` folds hold Western Cape wards only, so its runs are the pilot on either
-    table and write the pilot file and section."""
+def test_a_pilot_scheme_on_the_national_table_is_refused(country: Country) -> None:
+    """`pilot_wc` folds hold Western Cape wards only, but a pilot run on the national features
+    file would rewrite the pilot table from a different file (G1 review): it stops."""
     invoke("folds")
     table = baselines.load_table("pilot_wc")
-    scope = baselines.run_scope(table, "pilot_wc")
-    assert not scope.national
-    assert scope.path == country.predictions / "baselines_pilot_wc.parquet"
-    assert scope.results_key == "baselines:pilot_wc"
     assert table.height == 6 * WARDS_PER_DISTRICT
+    with pytest.raises(baselines.BaselineError, match="national one.*province ZA"):
+        baselines.run_scope(table, "pilot_wc")
 
-    # Run by hand, it writes the pilot file and section and nothing national.
+    # Run by hand it stops too, and writes no pilot file and no section.
     before = country.results.read_text(encoding="utf-8")
-    output = invoke("train", "--model", "baselines", "--scheme", "pilot_wc")
-    assert baselines.SCHEME_LABELS["pilot_wc"] in output
-    written = pl.read_parquet(country.predictions / "baselines_pilot_wc.parquet")
-    assert written["ward_id"].n_unique() == 6 * WARDS_PER_DISTRICT
-    assert f"| B0b | {6 * WARDS_PER_DISTRICT} |" in country.section("baselines:pilot_wc")
+    pilot_file = country.predictions / "baselines_pilot_wc.parquet"
+    stored = pilot_file.read_bytes() if pilot_file.exists() else None
+    result = CliRunner().invoke(app, ["train", "--model", "baselines", "--scheme", "pilot_wc"])
+    assert result.exit_code != 0
+    assert "province ZA" in result.output
+    assert (pilot_file.read_bytes() if pilot_file.exists() else None) == stored
     assert not list(country.predictions.glob("baselines_national_*"))
-    after = country.results.read_text(encoding="utf-8")
-    assert after.split("\n## National\n")[1] == before.split("\n## National\n")[1]
+    assert country.results.read_text(encoding="utf-8") == before
 
 
 def test_the_western_cape_table_keeps_the_pilot_scope(country: Country) -> None:
@@ -338,6 +336,9 @@ def test_the_western_cape_table_keeps_the_pilot_scope(country: Country) -> None:
     features = pl.read_parquet(config.PROCESSED_DIR / "features.parquet")
     features.filter(pl.col("ward_id").is_in(western_cape.implode())).write_parquet(
         config.PROCESSED_DIR / "features.parquet"
+    )
+    (config.PROCESSED_DIR / "features.meta.json").write_text(
+        json.dumps({"province": "WC", "rows": features.height}), encoding="utf-8"
     )
     scope = baselines.run_scope(baselines.load_table("random_5fold"), "random_5fold")
     assert not scope.national
