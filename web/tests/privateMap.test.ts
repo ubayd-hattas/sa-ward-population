@@ -16,6 +16,9 @@ import {
   matchesFilter,
   parseEstimates,
   parseOutlines,
+  parseResiduals,
+  residualText,
+  RESIDUAL_CLASSES,
   signedPercent,
 } from '../src/lib/privateMap'
 
@@ -85,6 +88,48 @@ describe('difference colours', () => {
 
   it('words every class as above or below, not as a fault', () => {
     for (const item of DIFFERENCE_CLASSES) expect(item.label).toMatch(/above|below|Within/)
+  })
+})
+
+describe('residual colours', () => {
+  const residuals = parseResiduals(read('ward_residuals.json'))
+  const withResiduals = join(outlines, estimates, residuals)
+
+  it('reads the synthetic residuals and refuses a bad file', () => {
+    expect(residuals.wards).toHaveLength(6)
+    expect(withResiduals.residuals.get('10000001')).toBe(0.3)
+    expect(joined.residuals.size).toBe(0)
+    const bad = JSON.parse(JSON.stringify(read('ward_residuals.json')))
+    bad.wards[0].log_error = 'high'
+    expect(() => parseResiduals(bad)).toThrow(MapDataError)
+    expect(() => parseResiduals({ ...bad, wards: [] })).toThrow(MapDataError)
+  })
+
+  it('puts the class edges at the 10% and 25% marks of the ratio to the Stats SA figure', () => {
+    const at = (value: number) => classIndex(value, RESIDUAL_CLASSES)
+    expect(at(-0.29)).toBe(0)
+    expect(at(Math.log(0.75))).toBe(1)
+    expect(at(Math.log(0.9))).toBe(2)
+    expect(at(0)).toBe(2)
+    expect(at(Math.log(1.1))).toBe(3)
+    expect(at(Math.log(1.25))).toBe(4)
+  })
+
+  it('colours each synthetic ward by its log error and greys a ward with none', () => {
+    const scale = buildScale('residual', withResiduals)
+    const colour = (code: string) => scale.colourOf(code, 4)
+    expect(colour('10000001')).toBe(RESIDUAL_CLASSES[4]?.colour)
+    expect(colour('10000002')).toBe(RESIDUAL_CLASSES[0]?.colour)
+    expect(colour('10000003')).toBe(RESIDUAL_CLASSES[2]?.colour)
+    expect(colour('10000004')).toBe(RESIDUAL_CLASSES[3]?.colour)
+    expect(colour('10000005')).toBe(RESIDUAL_CLASSES[1]?.colour)
+    expect(buildScale('residual', joined).colourOf('10000001', 4)).toBe(NO_DATA_COLOUR)
+  })
+
+  it('words every class as above or below, and writes the log error as a ratio too', () => {
+    for (const item of RESIDUAL_CLASSES) expect(item.label).toMatch(/above|below|Within/)
+    expect(residualText(Math.log(1.2))).toBe('+20.0% (log error +0.182)')
+    expect(residualText(undefined)).toBe('not available')
   })
 })
 

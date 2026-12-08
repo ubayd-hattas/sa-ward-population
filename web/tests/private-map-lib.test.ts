@@ -123,12 +123,46 @@ describe('destinations', () => {
 })
 
 describe('prepareDataset', () => {
-  it('copies the two files into public-private only', () => {
+  it('copies the three files into public-private only', () => {
     const dest = path.join(web, 'public-private')
     prepareDataset({ sourceDir: FIXTURE, destDir: dest, webDir: web, env: ON })
-    expect(fs.readdirSync(dest).sort()).toEqual(['ward_estimates.json', 'wards_wc_simplified.geojson'])
+    expect(fs.readdirSync(dest).sort()).toEqual([
+      'ward_estimates.json',
+      'ward_residuals.json',
+      'wards_wc_simplified.geojson',
+    ])
     expect(fs.existsSync(path.join(web, 'public'))).toBe(false)
     expect(fs.existsSync(path.join(web, 'out'))).toBe(false)
+  })
+
+  it('works without the residual layer, which is optional', () => {
+    const release = path.join(web, 'release')
+    fs.mkdirSync(path.join(release, 'private'), { recursive: true })
+    for (const name of ['ward_estimates.json', 'wards_wc_simplified.geojson']) {
+      fs.copyFileSync(path.join(FIXTURE, name), path.join(release, 'private', name))
+    }
+    const dest = path.join(web, 'public-private')
+    prepareDataset({ sourceDir: release, destDir: dest, webDir: web, env: ON })
+    expect(fs.readdirSync(dest).sort()).toEqual(['ward_estimates.json', 'wards_wc_simplified.geojson'])
+  })
+
+  it('refuses a residual layer whose wards do not match the ward records', () => {
+    const release = path.join(web, 'release')
+    fs.mkdirSync(path.join(release, 'private'), { recursive: true })
+    for (const name of ['ward_estimates.json', 'wards_wc_simplified.geojson']) {
+      fs.copyFileSync(path.join(FIXTURE, name), path.join(release, 'private', name))
+    }
+    const residuals = readFixture('ward_residuals.json')
+    residuals.wards.pop()
+    fs.writeFileSync(path.join(release, 'private', 'ward_residuals.json'), JSON.stringify(residuals))
+    expect(() =>
+      prepareDataset({
+        sourceDir: release,
+        destDir: path.join(web, 'public-private'),
+        webDir: web,
+        env: ON,
+      }),
+    ).toThrow(/residuals do not match/)
   })
 
   it('reads a release folder that keeps the files in private/', () => {
@@ -208,6 +242,7 @@ describe('publishToPrivateOut', () => {
     fs.mkdirSync(path.join(web, 'out-private'))
     publishToPrivateOut({ stagingDir: staging, webDir: web, env: ON })
     expect(fs.existsSync(path.join(web, 'out-private', 'private-map', 'wards_wc_simplified.geojson'))).toBe(true)
+    expect(fs.existsSync(path.join(web, 'out-private', 'private-map', 'ward_residuals.json'))).toBe(true)
     expect(fs.existsSync(path.join(web, 'out-private', 'map-worker', 'maplibre-gl-worker.mjs'))).toBe(true)
     expect(fs.existsSync(path.join(web, 'out'))).toBe(false)
   })

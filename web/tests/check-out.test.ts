@@ -44,6 +44,14 @@ describe('checkOut', () => {
     expect(checkOut(out).join('\n')).toMatch(/ward_estimates/)
   })
 
+  it('finds a ward_residuals file name and any mention of it', () => {
+    put('data/ward_residuals.json', '{}')
+    expect(checkOut(out).join('\n')).toMatch(/file name says ward_residuals/)
+    fs.rmSync(path.join(out, 'data', 'ward_residuals.json'))
+    put('index.html', '<p>ward_residuals</p>')
+    expect(checkOut(out).join('\n')).toMatch(/mentions ward_residuals/)
+  })
+
   it('finds a private path', () => {
     put('private/notes.txt', 'x')
     expect(checkOut(out).join('\n')).toMatch(/private/)

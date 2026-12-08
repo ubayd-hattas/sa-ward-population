@@ -49,6 +49,7 @@ describe('the private build', () => {
     expect(files).toContain('map/index.html')
     expect(files).toContain('private-map/wards_wc_simplified.geojson')
     expect(files).toContain('private-map/ward_estimates.json')
+    expect(files).toContain('private-map/ward_residuals.json')
     expect(files).toContain('map-worker/maplibre-gl-worker.mjs')
   })
 

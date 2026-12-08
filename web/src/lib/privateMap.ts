@@ -29,6 +29,20 @@ export interface EstimatesFile {
   wards: WardRecord[]
 }
 
+/** One ward's out-of-fold log error: ln(model estimate) minus ln(Stats SA figure). */
+export interface ResidualRecord {
+  ward_code: string
+  boundary_year: number
+  log_error: number
+}
+
+export interface ResidualsFile {
+  title: string
+  scheme: string
+  definition: string
+  wards: ResidualRecord[]
+}
+
 export interface OutlineProperties {
   ward_id: string
   boundary_year: number
@@ -46,7 +60,7 @@ export interface OutlineCollection {
   features: OutlineFeature[]
 }
 
-export type ColourMode = 'difference' | 'density'
+export type ColourMode = 'difference' | 'density' | 'residual'
 
 export class MapDataError extends Error {
   constructor(message: string) {
@@ -118,17 +132,47 @@ export function parseOutlines(value: unknown): OutlineCollection {
   return value as unknown as OutlineCollection
 }
 
+export function parseResiduals(value: unknown): ResidualsFile {
+  if (!isRecord(value) || !Array.isArray(value.wards)) {
+    throw new MapDataError('the residuals file has no wards list')
+  }
+  for (const key of ['title', 'scheme', 'definition']) {
+    if (typeof value[key] !== 'string') throw new MapDataError(`the residuals file has no ${key}`)
+  }
+  for (const [i, ward] of value.wards.entries()) {
+    if (
+      !isRecord(ward) ||
+      typeof ward.ward_code !== 'string' ||
+      ward.boundary_year !== 2020 ||
+      !isNumber(ward.log_error)
+    ) {
+      throw new MapDataError(
+        `residuals.wards[${i}] lacks a string ward_code, boundary_year 2020 or a log_error number`,
+      )
+    }
+  }
+  if (value.wards.length === 0) throw new MapDataError('the residuals file has no wards')
+  return value as unknown as ResidualsFile
+}
+
 export interface Joined {
   collection: OutlineCollection
   byCode: Map<string, WardRecord>
+  /** Log error per ward code. Empty when the residuals file was not built. */
+  residuals: Map<string, number>
   /** Outlines with no ward record. They are drawn grey and counted, never dropped silently. */
   unmatched: number
 }
 
-export function join(collection: OutlineCollection, estimates: EstimatesFile): Joined {
+export function join(
+  collection: OutlineCollection,
+  estimates: EstimatesFile,
+  residuals?: ResidualsFile | null,
+): Joined {
   const byCode = new Map(estimates.wards.map((ward) => [ward.ward_code, ward]))
   const unmatched = collection.features.filter((f) => !byCode.has(f.properties.ward_id)).length
-  return { collection, byCode, unmatched }
+  const logErrors = new Map((residuals?.wards ?? []).map((ward) => [ward.ward_code, ward.log_error]))
+  return { collection, byCode, residuals: logErrors, unmatched }
 }
 
 // Colour scales -----------------------------------------------------------------------------
@@ -150,6 +194,17 @@ export const DIFFERENCE_CLASSES: Class[] = [
   { from: -0.1, colour: '#f1efe9', label: 'Within 10% of the Stats SA figure' },
   { from: 0.1, colour: '#fdb863', label: 'Estimate 10% to 25% above' },
   { from: 0.25, colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
+]
+
+// Out-of-fold log error of the national model, with the edges at ln(0.75), ln(0.9), ln(1.1)
+// and ln(1.25): the same 10% and 25% marks as the classes above, on the ratio of the estimate to
+// the Stats SA figure. A positive log error means the estimate is above that figure.
+export const RESIDUAL_CLASSES: Class[] = [
+  { from: -Infinity, colour: '#5e3c99', label: 'Estimate more than 25% below the Stats SA figure' },
+  { from: Math.log(0.75), colour: '#b2abd2', label: 'Estimate 10% to 25% below' },
+  { from: Math.log(0.9), colour: '#f1efe9', label: 'Within 10% of the Stats SA figure' },
+  { from: Math.log(1.1), colour: '#fdb863', label: 'Estimate 10% to 25% above' },
+  { from: Math.log(1.25), colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
 ]
 
 const DENSITY_COLOURS = ['#edf8fb', '#b3cde3', '#8c96c6', '#8856a7', '#810f7c']
@@ -197,6 +252,16 @@ export interface Scale {
 }
 
 export function buildScale(mode: ColourMode, joined: Joined): Scale {
+  if (mode === 'residual') {
+    return {
+      classes: RESIDUAL_CLASSES,
+      colourOf: (code) => {
+        const logError = joined.residuals.get(code)
+        if (logError === undefined) return NO_DATA_COLOUR
+        return RESIDUAL_CLASSES[classIndex(logError, RESIDUAL_CLASSES)]?.colour ?? NO_DATA_COLOUR
+      },
+    }
+  }
   if (mode === 'difference') {
     return {
       classes: DIFFERENCE_CLASSES,
@@ -259,6 +324,15 @@ export const statssaText = (ward: WardRecord): string => people(ward.statssa_fig
 
 export function differenceText(ward: WardRecord): string {
   return `${signedPeople(ward.difference)} (${signedPercent(ward.difference_pct)})`
+}
+
+/** A log error as a ratio to the Stats SA figure, with the log error itself. */
+export function residualText(logError: number | undefined): string {
+  if (logError === undefined) return 'not available'
+  const ratio = Math.exp(logError) - 1
+  const percent = `${(ratio * 100).toFixed(1)}%`
+  const log = `${logError > 0 ? '+' : ''}${logError.toFixed(3)}`
+  return `${ratio > 0 ? '+' : ''}${percent} (log error ${log})`
 }
 
 /** Case-insensitive match on municipality name, ward code, ward number or district. */
