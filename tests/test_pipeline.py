@@ -341,6 +341,7 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
         "train-b3",
         "train-national",
         "train-intervals",
+        "train-municipal",
     ]
     ee = next(s for s in default_stages() if s.name == "ee")
     assert ee.run is None
@@ -379,6 +380,28 @@ def test_the_interval_stage_reads_the_national_model_and_names_the_fixed_method(
         assert predictions / f"intervals_national_{scheme}.parquet" in intervals.outputs
     assert not any("random_5fold" in p.name for p in intervals.outputs)
     assert intervals.params["method_sha256"] == config.NATIONAL_INTERVAL_SHA256
+
+
+def test_the_municipal_stage_reads_the_estimates_and_the_ward_intervals() -> None:
+    """National municipal intervals (T4.3) wrap the same estimates as the ward intervals, so
+    they run after them and rerun when the estimates, the ward intervals, the census municipal
+    totals or the method hash change (M29)."""
+    from wardpop.pipeline import default_stages
+
+    stages = {s.name: s for s in default_stages()}
+    municipal, intervals = stages["train-municipal"], stages["train-intervals"]
+    names = list(stages)
+    assert names.index("train-municipal") == names.index("train-intervals") + 1
+    predictions = config.PROCESSED_DIR / "predictions"
+    assert config.INTERIM_DIR / "municipal_population_2022.parquet" in municipal.inputs
+    assert set(intervals.outputs) <= set(municipal.inputs)
+    for scheme in ("district_5fold", "province_lopo"):
+        assert predictions / f"gbm_national_{scheme}.parquet" in municipal.inputs
+        assert predictions / f"municipal_national_{scheme}.parquet" in municipal.outputs
+        assert predictions / f"municipal_national_{scheme}.meta.json" in municipal.sidecars
+    assert predictions / "constrained_national_district_5fold.parquet" in municipal.outputs
+    assert not any("random_5fold" in p.name for p in municipal.outputs)
+    assert municipal.params["method_sha256"] == config.NATIONAL_MUNICIPAL_SHA256
 
 
 def test_the_ee_check_covers_every_province() -> None:

@@ -610,3 +610,34 @@ district with the wards they calibrate (decision M28).
 
 <!-- national_intervals:province_lopo:start -->
 <!-- national_intervals:province_lopo:end -->
+
+### National municipal intervals (90%), summary only, district-grouped 5-fold
+
+Not run yet. Filled by `uv run wardpop train --model national-municipal --scheme
+district_5fold` (task T4.3, decision M29). Each municipality's model estimate is the sum of its
+out-of-fold ward estimates. Its 90% interval runs from that sum divided by a factor to the sum
+multiplied by the same factor, one factor per outer fold. The factor comes from the
+municipalities outside the fold: their wards are predicted by models trained on neither the
+fold nor the ward's own fold (the pilot model with its fixed settings), each municipality's
+predictions are summed, and the factor is the log error at the split-conformal rank. This is
+the pilot rule of decision M23 on the national folds. The rule was fixed on 9 December 2026,
+before the first run. It has no coverage target. Only overall counts for the whole country are
+shown: no fold, province or municipality outcome, and no municipal estimate, interval or
+difference, is published (decision W11). Under 30 municipalities nothing is added here and the
+command stops (decision M25).
+
+The same run writes `estimate_constrained`: each ward's model estimate scaled so the wards of a
+municipality add up to its Census 2022 total (decision M16). It is a derived column for readers
+who need figures consistent with the official municipal totals. No model sees it.
+
+<!-- national_municipal:district_5fold:start -->
+<!-- national_municipal:district_5fold:end -->
+
+### National municipal intervals (90%), summary only, leave one province out
+
+Not run yet. Filled by `uv run wardpop train --model national-municipal --scheme
+province_lopo`. The same rule with provinces as folds, so a municipality's interval comes from
+the municipalities of the other eight provinces.
+
+<!-- national_municipal:province_lopo:start -->
+<!-- national_municipal:province_lopo:end -->

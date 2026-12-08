@@ -388,11 +388,18 @@ def default_stages() -> list[Stage]:
 
     `train-intervals` wraps the national model's estimates in intervals (task T4.1, decision
     M28). It reads the national prediction and search files, so it reruns when they change.
+
+    `train-municipal` sums the national estimates per municipality, gives each sum an interval
+    and writes the constrained variant (task T4.3, decision M29). It reads the ward interval
+    files too, and refuses ward intervals made around other estimates.
     """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
     from wardpop.features.build import FEATURES_FILE, NATIONAL, sources
     from wardpop.models.baselines import POPULATION_FILE, predictions_path
+    from wardpop.models.municipal_national import MUNICIPAL_FILE, constrained_path
+    from wardpop.models.municipal_national import SCHEMES as MUNICIPAL_SCHEMES
+    from wardpop.models.municipal_national import output_paths as municipal_paths
     from wardpop.models.quantile import output_paths as interval_paths
     from wardpop.models.tuning import OUTPUT_STEM
     from wardpop.validation.folds import folds_path
@@ -491,6 +498,14 @@ def default_stages() -> list[Stage]:
         for scheme in interval_schemes:
             cli.train(model="national-intervals", scheme=scheme, write_results=True, track=True)
 
+    # National municipal intervals and the constrained variant (T4.3, decision M29). They wrap
+    # the same estimates as the ward intervals, so they run after them.
+    municipal_files = {s: municipal_paths(s) for s in MUNICIPAL_SCHEMES}
+
+    def municipal_runner() -> None:
+        for scheme in MUNICIPAL_SCHEMES:
+            cli.train(model="national-municipal", scheme=scheme, write_results=True, track=False)
+
     return [
         Stage(
             "ingest",
@@ -576,6 +591,27 @@ def default_stages() -> list[Stage]:
             params={
                 "schemes": interval_schemes,
                 "method_sha256": config.NATIONAL_INTERVAL_SHA256,
+            },
+        ),
+        Stage(
+            "train-municipal",
+            "National municipal intervals and the constrained variant (decision M29).",
+            _call(municipal_runner),
+            inputs=(
+                *model_inputs,
+                interim / MUNICIPAL_FILE,
+                *(national_files(s)[0] for s in MUNICIPAL_SCHEMES),
+                *(f for s in interval_schemes for f in interval_files[s][:3]),
+            ),
+            outputs=(
+                *(f for s in MUNICIPAL_SCHEMES for f in municipal_files[s][:3]),
+                constrained_path(),
+            ),
+            sidecars=tuple(municipal_files[s][3] for s in MUNICIPAL_SCHEMES),
+            code=shared,
+            params={
+                "schemes": MUNICIPAL_SCHEMES,
+                "method_sha256": config.NATIONAL_MUNICIPAL_SHA256,
             },
         ),
     ]
