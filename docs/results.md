@@ -218,8 +218,9 @@ a comparison figure differ, the two methods disagree; it does not show which is 
 
 The national baseline tables are written by `uv run wardpop train --model baselines --scheme
 <scheme>` on the national features table (B0 to B2), and `uv run wardpop train --model b3
---scheme <scheme>` rewrites them with B3 added (task T2.3n). B3 needs both comparison
-products, and the GHS-POP sums stopped at their pilot (T1.5). A national run never writes the
+--scheme <scheme>` rewrites them with B3 added (task T2.3n). B3 is both comparison
+products (D8). GHS-POP passed its one-district pilot and then failed a check on the full
+Western Cape run, so under C12 the tables below show B3 on WorldPop alone, labelled so (P17). A national run never writes the
 pilot tables above (decision P16).
 
 ### National baselines, district-grouped 5-fold
