@@ -1,4 +1,7 @@
-"""`wardpop all`: the skipping rules, tested on fake stages, plus the real features stage."""
+"""`wardpop all`: the skipping rules, tested on fake stages, plus the real features stage.
+
+The national stages run end to end on synthetic wards in `tests/test_national_split.py`.
+"""
 
 import json
 from collections.abc import Callable
@@ -335,13 +338,22 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
         "features",
         "folds",
         "train-baselines",
-        "train-gbm",
-        "train-intervals",
-        "train-municipal",
-        "export",
+        "train-national",
     ]
     ee = next(s for s in default_stages() if s.name == "ee")
     assert ee.run is None
+    features = next(s for s in default_stages() if s.name == "features")
+    assert features.params == {"province": "ZA"}
+
+
+def test_the_ee_check_covers_every_province() -> None:
+    from wardpop.pipeline import NATIONAL_PROVINCES, default_stages
+    from wardpop.schemas import PROVINCES
+
+    assert sorted(NATIONAL_PROVINCES) == sorted(PROVINCES)
+    ee = next(s for s in default_stages() if s.name == "ee")
+    for province in PROVINCES:
+        assert config.EE_DIR / f"buildings_2022_{province}.csv" in ee.outputs
 
 
 def test_every_real_input_is_written_by_an_earlier_stage_or_given_a_hint() -> None:
@@ -383,11 +395,16 @@ def test_all_dry_run_on_an_empty_data_folder_explains_what_is_missing(sandbox: P
 def test_real_features_stage_runs_then_skips(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The real `features` stage on the invented four-ward inputs, through `wardpop all`."""
-    monkeypatch.syspath_prepend(str(Path(__file__).parent / "features"))
-    from feature_inputs import write_inputs, write_ward_table
+    """The real `features` stage on invented inputs for two provinces, through `wardpop all`.
 
+    It builds the national table: every ward of the two provinces in the ward table.
+    """
+    monkeypatch.syspath_prepend(str(Path(__file__).parent / "features"))
+    from feature_inputs import EC_IDS, IDS, write_inputs, write_ward_table
+
+    monkeypatch.setattr("wardpop.pipeline.NATIONAL_PROVINCES", ("EC", "WC"))
     write_inputs(config.EE_DIR)
+    write_inputs(config.EE_DIR, "EC", EC_IDS)
     write_ward_table(config.INTERIM_DIR)
 
     runner = CliRunner()
@@ -396,6 +413,9 @@ def test_real_features_stage_runs_then_skips(
     assert "RUN" in first.output
     features = config.PROCESSED_DIR / "features.parquet"
     assert features.is_file()
+    meta = json.loads(features.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta["province"] == "ZA"
+    assert meta["rows"] == len(IDS) + len(EC_IDS)
     assert "features" in json.loads(manifest_path().read_text(encoding="utf-8"))["stages"]
 
     again = runner.invoke(app, ["all", "--only", "features"])
@@ -495,13 +515,20 @@ def test_a_file_that_cannot_be_read_exits_with_a_message_not_a_traceback(
     assert chain.runs == []
 
 
-def test_pilot_training_refuses_a_national_features_table(tmp_path: Path) -> None:
-    from wardpop.pipeline import StageError, refuse_national_features
+def test_no_stage_of_all_writes_a_pilot_file() -> None:
+    """The pilot runs and the pilot release are outside `wardpop all` (task G1)."""
+    from wardpop.export import pilot
+    from wardpop.pipeline import default_stages
 
-    features = tmp_path / "features.parquet"
-    refuse_national_features(features)  # no meta yet: nothing to refuse
-    features.with_suffix(".meta.json").write_text(json.dumps({"province": "WC"}), "utf-8")
-    refuse_national_features(features)
-    features.with_suffix(".meta.json").write_text(json.dumps({"province": "ZA"}), "utf-8")
-    with pytest.raises(StageError, match="national table"):
-        refuse_national_features(features)
+    predictions = config.PROCESSED_DIR / "predictions"
+    pilot_stems = [
+        f"{model}_{scheme}"
+        for model in ("baselines", "gbm", "intervals", "municipal")
+        for scheme in ("pilot_wc", "random_5fold")
+    ]
+    for stage in default_stages():
+        for path in (*stage.outputs, *stage.sidecars):
+            assert pilot.release_dir() not in path.parents, (stage.name, path)
+            if path.parent == predictions:
+                stem = path.name.split(".")[0]
+                assert not any(stem.startswith(p) for p in pilot_stems), (stage.name, path)
