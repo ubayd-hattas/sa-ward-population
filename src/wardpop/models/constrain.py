@@ -8,8 +8,8 @@ official municipal totals.
 For municipality M with Census 2022 total T_M and out-of-fold ward estimates p_i:
 
 1. Unrounded: c_i = p_i x T_M / sum(p). These add up to T_M, a fractional count (decision D5).
-2. Whole people: the total is rounded half up, N_M = floor(T_M + 0.5), the rule the release
-   uses for every estimate. N_M is shared out by largest remainder (Hamilton's method): each
+2. Whole people: the total is rounded half up, N_M = floor(T_M + 0.5), the rule `round_interval`
+   uses for an estimate. N_M is shared out by largest remainder (Hamilton's method): each
    ward first gets floor(p_i x N_M / sum(p)) people, and the people still missing go one each
    to the wards with the largest remainders, ties to the lower ward code. The whole-people
    figures then add up to N_M exactly.
