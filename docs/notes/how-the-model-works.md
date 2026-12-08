@@ -11,7 +11,7 @@ Each row is one South African ward on the 2020 boundaries, 4,468 wards in all (`
 The model does not predict people directly. It predicts the **log population density**: the natural log of the ward's population divided by its area in km² (decision M1). Two reasons, from `method.md` section 2:
 
 - Ward populations and areas span several orders of magnitude. A model fitted on raw counts spends most of its effort on the largest numbers. On a log scale an error of 0.1 means roughly a 10% error whether the ward holds 2,000 people or 60,000.
-- Predicting density and then multiplying by area stops the model from learning the shortcut "large polygon, many people".
+- Predicting density and then multiplying by area means the target no longer grows with ward area. The model can still use ward area as a feature: it has the second-largest mean contribution (0.288, section 8), and the intensive-only ablation (section 8) shows how little the model leans on area and ward totals (+0.6 points of median error).
 
 To turn a prediction back into people: take exp of the predicted log density and multiply by the ward's area. The result is called the **model estimate**.
 
@@ -113,7 +113,7 @@ On the district-grouped folds (`results.md`, National model beside the baselines
 
 The best baseline differs by metric, so the model is compared with the best one for each (decision M20): B2_volume on median ward error (30.5% against 18.0%), B1 on RMSE (0.512 against 0.355) and B1 on municipal error (22.0% against 11.5%). B3's municipal error of 0.1% is not a test: WorldPop's South African figures are built from the same Census 2022 municipal totals that the ward figures sum to (`results.md`, B3 note under each national table).
 
-No R² is quoted anywhere in this project. Ward area alone explains about 92% of the variation in log density, so R² would look high for almost any model (decision M7b).
+No R² is quoted anywhere in this project. Ward area alone sets much of the log density: B0b, which ignores every feature and gives each ward the same population, scores an RMSE of log density of 0.691 on the district folds (table above), against 3.022 for B0 (in `results.md`), which gives each ward the same density. A figure such as R² would therefore look high for almost any model (decision M7b).
 
 The **mean signed log error** of +0.023 (same table) is the average of log(model estimate / Stats SA figure). Near zero means the model runs neither high nor low overall.
 
