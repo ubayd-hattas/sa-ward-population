@@ -182,7 +182,7 @@ Learn: [Angelopoulos and Bates 2021, A Gentle Introduction to Conformal Predicti
 
 ## 8. Error analysis
 
-Each ward gets a settlement type from simple, documented rules on its features (thresholds chosen in the pilot): dense small-structure, suburban, high-rise or apartment, small town, rural village, farmland and sparse. Then:
+Each ward gets a settlement type from simple, documented rules on its features (thresholds fixed by prior reasoning before any error was seen, decision M25): dense small-structure, suburban, high-rise or apartment, small town, rural village, farmland and sparse. Then:
 
 - Error and coverage per type.
 - A residual map, and Moran's I on the residuals. Clustered residuals mean a regional factor is missing, such as household size.
