@@ -16,19 +16,27 @@ Only the `train` command of the CLI loads it.
 scheme. It adds the B3 rows to the stored `baselines_national_<scheme>` files, so the national
 run (`tuning.stored_baselines`) reports them with the others. The other rows are carried over
 as they are. It runs on the national schemes only and needs every 2020 ward, so the pilot files
-are never touched. Rerunning the baselines drops the B3 rows, and B3 is then run again.
+are never touched. Rerunning the baselines drops the B3 rows. In `wardpop all` the
+`train-b3` stage runs right after `train-baselines`, so they come back in the same run.
 
 Inputs are refused when stale: each province's meta must name the product as the code
 defines it now, list the output assets that the current ward table would produce (their names
 hash the product version, the ward codes and the ward geometry), and record the hash of the
-CSV beside it. Every ward must be present once for both products.
+CSV beside it. Every ward must be present once for each product used.
+
+B3 is both products. Decision C12 allows WorldPop alone only if the GHS-POP fix was not done
+within one session or its pilot failed a check. That is opted into by hand: a file
+`b3-worldpop-only.json` in the comparison folder with a "reason", and no GHS-POP file. B3 then
+runs on WorldPop alone and every table and meta says "B3 (WorldPop only)". Without the file,
+no GHS-POP sums is refused. GHS-POP in some provinces but not all is refused: nothing is
+filled in.
 """
 
 import datetime
 import json
 import math
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -72,6 +80,21 @@ B3_NOTES: tuple[str, ...] = (
     "disaggregates CIESIN GPW v4.11, which rests on census inputs, using GHSL built-up. The "
     "project has not recorded which census year it uses for South Africa. Part of a "
     "difference from the 2022 figures can come from the older year and inputs.",
+)
+# Written by hand in the comparison folder to run B3 on WorldPop alone (decision C12).
+WORLDPOP_ONLY_MARKER = "b3-worldpop-only.json"
+BOTH_LABEL = "B3 (WorldPop and GHS-POP)"
+WORLDPOP_ONLY_LABEL = "B3 (WorldPop only)"
+# Used in place of `B3_NOTES` when GHS-POP's sums are absent (decision C12). The WorldPop note
+# is the same; the first one says that B3 is one product here.
+WORLDPOP_ONLY_NOTES: tuple[str, ...] = (
+    f"{WORLDPOP_ONLY_LABEL}. GHS-POP's ward sums are not available, so B3 here is WorldPop "
+    "alone. B3 rows are a comparison product summed in each ward. We did not train it and "
+    "nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It "
+    "rests on census inputs. Like every row, it is compared with Stats SA's ward-level "
+    "estimates. Agreement with a product built on census inputs is not evidence of accuracy, "
+    "and a difference does not show which figure is closer.",
+    B3_NOTES[1],
 )
 
 # One row per ward and product. Same columns as the other stored baseline rows. A sum of 0
@@ -233,6 +256,101 @@ def read_product(
     return ProductSums(pl.concat(parts).sort("ward_id"), crs_values.pop(), inputs)
 
 
+def _files_of(product: gridded.Product, comparison_dir: Path) -> list[Path]:
+    """The product's CSVs and metas present in the folder, for any province."""
+    return [
+        path
+        for province in schemas.PROVINCES
+        for path in gridded.output_paths(product, province, comparison_dir)
+        if path.is_file()
+    ]
+
+
+def _folder(comparison_dir: Path | None) -> Path:
+    return gridded.COMPARISON_DIR if comparison_dir is None else comparison_dir
+
+
+def worldpop_only_marker(comparison_dir: Path | None = None) -> Path:
+    """The file that opts B3 into WorldPop alone, written by hand (decision C12)."""
+    return _folder(comparison_dir) / WORLDPOP_ONLY_MARKER
+
+
+def comparison_files(comparison_dir: Path | None = None) -> list[Path]:
+    """Every comparison CSV and meta B3 could read, and the WorldPop-only marker if present."""
+    folder = _folder(comparison_dir)
+    found = [p for product in gridded.PRODUCTS.values() for p in _files_of(product, folder)]
+    marker = worldpop_only_marker(folder)
+    return sorted([*found, marker] if marker.is_file() else found)
+
+
+def b3_can_run(comparison_dir: Path | None = None) -> bool:
+    """Whether B3 has what it needs to run: GHS-POP files, or the WorldPop-only opt-in.
+
+    Without either, `train-b3` in `wardpop all` does nothing: WorldPop sums alone do not
+    make B3 (C12 allows WorldPop alone only after the GHS-POP fix failed).
+    """
+    folder = _folder(comparison_dir)
+    return bool(_files_of(gridded.PRODUCTS[gridded.GHS_POP.key], folder)) or (
+        worldpop_only_marker(folder).is_file()
+    )
+
+
+def worldpop_only_reason(comparison_dir: Path) -> str:
+    """The reason recorded in the opt-in marker. Refused if it gives none."""
+    marker = worldpop_only_marker(comparison_dir)
+    try:
+        reason = json.loads(marker.read_text(encoding="utf-8")).get("reason")
+    except (ValueError, AttributeError):
+        reason = None
+    if not isinstance(reason, str) or not reason.strip():
+        raise B3Error(
+            f'{marker.name} must be JSON with a "reason": why GHS-POP is left out under C12 '
+            "(the GHS-POP fix was not done within one session, or its pilot failed a check)"
+        )
+    return reason.strip()
+
+
+def products_used(comparison_dir: Path) -> tuple[gridded.Product, ...]:
+    """Both products; WorldPop alone only with the opt-in marker (decision C12).
+
+    A GHS-POP with some files is used, so `read_product` refuses it if any province is
+    missing or stale. No GHS-POP file and no marker is refused: WorldPop alone is never the
+    default. GHS-POP files and the marker together are refused too: one of them is wrong.
+    """
+    worldpop = gridded.PRODUCTS[gridded.WORLDPOP.key]
+    ghspop = gridded.PRODUCTS[gridded.GHS_POP.key]
+    has_ghspop = bool(_files_of(ghspop, comparison_dir))
+    marker = worldpop_only_marker(comparison_dir)
+    if has_ghspop and marker.is_file():
+        raise B3Error(
+            f"GHS-POP files and {marker.name} are both present: remove the marker to use "
+            "GHS-POP, or move the GHS-POP files out to run B3 on WorldPop alone"
+        )
+    if has_ghspop:
+        return (worldpop, ghspop)
+    if not marker.is_file():
+        raise B3Error(
+            "ghspop_2020: no CSV and meta for any province. B3 runs on WorldPop alone only "
+            f'under decision C12, opted into with {marker.name} (JSON with a "reason")'
+        )
+    worldpop_only_reason(comparison_dir)
+    return (worldpop,)
+
+
+def label_for(names: Sequence[str]) -> str:
+    """What the B3 rows are, in words: both products, or WorldPop only."""
+    if set(names) == set(B3_BASELINES):
+        return BOTH_LABEL
+    if list(names) == [PRODUCT_BASELINES[gridded.WORLDPOP.key]]:
+        return WORLDPOP_ONLY_LABEL
+    raise B3Error(f"B3 is WorldPop alone or both products, not {sorted(names)}")
+
+
+def notes_for(names: Sequence[str]) -> tuple[str, ...]:
+    """The notes printed under a table holding these B3 rows."""
+    return B3_NOTES if label_for(names) == BOTH_LABEL else WORLDPOP_ONLY_NOTES
+
+
 def predictions_for(
     table: pl.DataFrame, scheme: str, name: str, sums: pl.DataFrame
 ) -> pl.DataFrame:
@@ -306,12 +424,18 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
             )
 
     parts, inputs, products = [], {}, {}
-    for key, name in PRODUCT_BASELINES.items():
-        product = gridded.PRODUCTS[key]
+    used = products_used(comparison_dir)
+    names = tuple(PRODUCT_BASELINES[p.key] for p in used)
+    reason = worldpop_only_reason(comparison_dir) if len(used) == 1 else None
+    if reason is not None:  # the opt-in is an input too: a change to it makes the rows stale
+        marker = worldpop_only_marker(comparison_dir)
+        inputs[_relative(marker)] = baselines._sha256(marker)
+    for product in used:
+        name = PRODUCT_BASELINES[product.key]
         read = read_product(product, wards, comparison_dir)
         parts.append(predictions_for(table, scheme, name, read.sums))
         inputs.update(read.inputs)
-        products[name] = {"key": key, "version": product.version, "read_crs": read.read_crs}
+        products[name] = {"key": product.key, "version": product.version, "read_crs": read.read_crs}
     try:
         b3_rows: pl.DataFrame = B3_PREDICTIONS.validate(
             pl.concat(parts).sort("baseline", "ward_id")
@@ -321,7 +445,7 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
 
     # The other rows and their stored results are carried over, not computed again.
     kept = [r for r in meta["results"] if r["baseline"] not in B3_BASELINES]
-    results = [*kept, *baselines.score(table, b3_rows, names=B3_BASELINES).to_dicts()]
+    results = [*kept, *baselines.score(table, b3_rows, names=names).to_dicts()]
     # The predictions go first and the meta, which records their hash, second. If either write
     # fails, no meta vouches for a file it was not written with.
     combined = pl.concat([others, b3_rows])
@@ -330,12 +454,17 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
     meta.update(
         {
             "results": results,
-            "baseline_notes": list(B3_NOTES),
+            "baseline_notes": list(notes_for(names)),
             # `tuning.stored_baselines` hashes all of these again before it reports the rows.
             "appended_predictions_sha256": baselines._sha256(path),
             "appended_input_sha256": inputs,
             "appended_code_sha256": {n: baselines._sha256(package / n) for n in CODE_FILES},
-            "b3": {"written": datetime.date.today().isoformat(), "products": products},
+            "b3": {
+                "written": datetime.date.today().isoformat(),
+                "label": label_for(names),
+                "worldpop_only_reason": reason,
+                "products": products,
+            },
         }
     )
     text = json.dumps(meta, indent=2)
@@ -345,4 +474,5 @@ def run_b3(scheme: str, comparison_dir: Path | None = None) -> tuple[pl.DataFram
 
 def b3_markdown(results: pl.DataFrame) -> str:
     """Every baseline of the scheme, with what B3 is built from written under the table."""
-    return "\n\n".join([baselines.results_markdown(results), *B3_NOTES])
+    names = [n for n in results["baseline"].to_list() if n in B3_BASELINES]
+    return "\n\n".join([baselines.results_markdown(results), *notes_for(names)])

@@ -770,10 +770,17 @@ def train(
             extra = NO_B3_NOTE if scope.national else ""
         elif model == "b3":  # comparison products beside the stored national baselines
             # Imported only here: this module reads the comparison sums (M5, D11).
-            from wardpop.models.b3 import SCHEME_TITLES, b3_markdown, run_b3
+            from wardpop.models.b3 import (
+                B3_BASELINES,
+                SCHEME_TITLES,
+                b3_markdown,
+                label_for,
+                run_b3,
+            )
 
             results, path = run_b3(scheme)
-            label = SCHEME_TITLES[scheme]
+            used = [n for n in results["baseline"].to_list() if n in B3_BASELINES]
+            label = f"{SCHEME_TITLES[scheme]}, with {label_for(used)}"
             key, table = f"national_baselines:{scheme}", b3_markdown(results)
         elif model == "intervals":
             from wardpop.models.conformal import (

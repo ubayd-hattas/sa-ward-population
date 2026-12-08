@@ -379,6 +379,12 @@ def default_stages() -> list[Stage]:
     It ends with the national train stages. The pilot train stages and the pilot export are
     not part of it (task G1): the pilot release stays as it is, and the pilot commands are run
     by hand (`docs/reproduce.md`).
+
+    `train-b3` adds B3's rows to the files `train-baselines` writes (task G2). So those files
+    are hashed outputs of `train-b3` only: a hand run of the baselines that drops the B3 rows
+    reruns `train-b3`, and B3 no longer makes the baselines rerun. With no GHS-POP sums and
+    no WorldPop-only opt-in (C12) it does nothing, unless B3 rows from an earlier run remain,
+    which it refuses. With sums that are partial or stale it stops `all`.
     """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
@@ -435,7 +441,42 @@ def default_stages() -> list[Stage]:
 
         return _call(run)
 
+    # B3 reads the comparison sums only through `models/b3.py`, the one module allowed to
+    # (M5). They are made by hand (`wardpop ee gridded`), so they are not stage inputs: a
+    # missing input would block `all`. Their hashes are a parameter instead, so new or changed
+    # sums rerun the stage.
+    from wardpop.models.b3 import WORLDPOP_ONLY_MARKER, b3_can_run, comparison_files
+
+    comparison = comparison_files()
+
+    def b3_runner() -> None:
+        import typer
+
+        if not b3_can_run():
+            # B3 rows from an earlier run would stay in the tables with no sums behind them.
+            kept = [
+                scheme
+                for scheme in schemes
+                if baselines_files(scheme)[1].is_file()
+                and "b3" in json.loads(baselines_files(scheme)[1].read_text(encoding="utf-8"))
+            ]
+            if kept:
+                raise StageError(
+                    f"B3 rows from an earlier run remain in the baselines of {', '.join(kept)}, "
+                    "but there are no GHS-POP sums and no WorldPop-only opt-in now. Rerun "
+                    "`uv run wardpop train --model baselines --scheme <scheme>` for each"
+                )
+            typer.echo(
+                "train-b3: no GHS-POP sums (`uv run wardpop ee gridded`) and no "
+                f"{WORLDPOP_ONLY_MARKER} (decision C12), so B3 is left out and the baseline "
+                "tables say so"
+            )
+            return
+        train_runner("b3")()
+
     model_inputs = (features, population, folds, wards_2020)
+    baselines_parquets = tuple(baselines_files(s)[0] for s in schemes)
+    baselines_metas = tuple(baselines_files(s)[1] for s in schemes)
 
     return [
         Stage(
@@ -478,16 +519,30 @@ def default_stages() -> list[Stage]:
             "Train the national baselines and write out-of-fold predictions.",
             train_runner("baselines"),
             inputs=model_inputs,
-            outputs=tuple(baselines_files(s)[0] for s in schemes),
-            sidecars=tuple(baselines_files(s)[1] for s in schemes),
+            # Not hashed outputs: `train-b3` adds rows to these files next, and a stage reruns
+            # when its own hashed output has changed. They must still exist for a skip.
+            sidecars=(*baselines_parquets, *baselines_metas),
             code=shared,
             params={"schemes": schemes},
+        ),
+        Stage(
+            "train-b3",
+            "Add B3, the comparison products, to the national baselines (decisions D8, C12).",
+            b3_runner,
+            inputs=model_inputs,
+            outputs=baselines_parquets,
+            sidecars=baselines_metas,
+            code=shared,
+            params={
+                "schemes": schemes,
+                "comparison_sha256": {_show(p): hash_path(p) for p in comparison},
+            },
         ),
         Stage(
             "train-national",
             "Train the national model with its nested search (decision M24).",
             train_runner("national"),
-            inputs=(*model_inputs, *(baselines_files(s)[0] for s in schemes)),
+            inputs=(*model_inputs, *baselines_parquets),
             outputs=tuple(f for s in schemes for f in national_files(s)[:2]),
             sidecars=tuple(national_files(s)[2] for s in schemes),
             code=shared,

@@ -321,10 +321,95 @@ def test_a_missing_province_file_is_refused(setup: pl.DataFrame, suffix: str) ->
     _assert_refused("no CSV and meta for EC")
 
 
-def test_one_product_alone_is_not_enough(setup: pl.DataFrame) -> None:
+def test_worldpop_alone_runs_labelled_so(setup: pl.DataFrame) -> None:
+    """Decision C12: with no GHS-POP file and the opt-in written, B3 is WorldPop alone, and
+    says so."""
     for path in gridded.COMPARISON_DIR.glob("ghspop_*"):
         path.unlink()
-    _assert_refused("ghspop_2020: no CSV and meta")
+    _opt_in()
+    results, path = b3.run_b3(SCHEME)
+    worldpop = b3.PRODUCT_BASELINES[gridded.WORLDPOP.key]
+    assert results["baseline"].to_list() == [*BASELINES, worldpop]
+    rows = pl.read_parquet(path)
+    assert set(rows["baseline"].unique().to_list()) == {*BASELINES, worldpop}
+    meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta["b3"]["label"] == "B3 (WorldPop only)"
+    assert meta["b3"]["worldpop_only_reason"] == "GHS-POP pilot failed a check"
+    assert list(meta["b3"]["products"]) == [worldpop]
+    assert f"ee/comparison/{b3.WORLDPOP_ONLY_MARKER}" in meta["appended_input_sha256"]
+    assert meta["baseline_notes"] == list(b3.WORLDPOP_ONLY_NOTES)
+    assert all("ghspop" not in name for name in meta["appended_input_sha256"])
+    text = b3.b3_markdown(results)
+    assert text.count("B3 (WorldPop only)") == 1
+    assert "B3_ghspop" not in text and "Both" not in text
+
+    # The national run reports it with the same label and no GHS-POP row.
+    run = tuning.run_national(SCHEME, track=False)
+    assert run.results["baseline"].to_list() == ["LightGBM", *BASELINES, worldpop]
+    assert "B3 (WorldPop only)" in tuning.national_markdown(run)
+
+
+def _opt_in(text: str = '{"reason": "GHS-POP pilot failed a check"}') -> None:
+    b3.worldpop_only_marker().write_text(text, encoding="utf-8")
+
+
+def test_both_products_are_labelled_so(setup: pl.DataFrame) -> None:
+    _, path = b3.run_b3(SCHEME)
+    meta = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta["b3"]["label"] == "B3 (WorldPop and GHS-POP)"
+    assert meta["b3"]["worldpop_only_reason"] is None
+
+
+def test_worldpop_alone_without_the_opt_in_is_refused(setup: pl.DataFrame) -> None:
+    """C12 allows WorldPop alone only after the GHS-POP fix failed: never by default."""
+    for path in gridded.COMPARISON_DIR.glob("ghspop_*"):
+        path.unlink()
+    assert not b3.b3_can_run()
+    _assert_refused("no CSV and meta for any province.*b3-worldpop-only.json")
+
+
+@pytest.mark.parametrize("text", ["{}", '{"reason": "  "}', "not json"])
+def test_an_opt_in_with_no_reason_is_refused(setup: pl.DataFrame, text: str) -> None:
+    for path in gridded.COMPARISON_DIR.glob("ghspop_*"):
+        path.unlink()
+    _opt_in(text)
+    assert b3.b3_can_run()
+    _assert_refused('must be JSON with a "reason"')
+
+
+def test_the_opt_in_beside_ghspop_files_is_refused(setup: pl.DataFrame) -> None:
+    _opt_in()
+    _assert_refused("both present")
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".meta.json"])
+def test_ghspop_in_some_provinces_only_is_refused(setup: pl.DataFrame, suffix: str) -> None:
+    """A partial GHS-POP is not quietly dropped to WorldPop alone."""
+    (gridded.COMPARISON_DIR / f"ghspop_2020_EC{suffix}").unlink()
+    _assert_refused("ghspop_2020: no CSV and meta for EC")
+
+
+def test_ghspop_alone_is_not_enough(setup: pl.DataFrame) -> None:
+    for path in gridded.COMPARISON_DIR.glob("worldpop_*"):
+        path.unlink()
+    _assert_refused("worldpop_2022: no CSV and meta")
+
+
+def test_the_label_names_only_the_two_known_choices() -> None:
+    worldpop, ghspop = (b3.PRODUCT_BASELINES[p.key] for p in (gridded.WORLDPOP, gridded.GHS_POP))
+    assert b3.label_for([worldpop]) == "B3 (WorldPop only)"
+    assert b3.label_for([ghspop, worldpop]) == "B3 (WorldPop and GHS-POP)"
+    with pytest.raises(b3.B3Error):
+        b3.label_for([ghspop])
+    with pytest.raises(b3.B3Error):
+        b3.label_for([])
+
+
+def test_comparison_files_lists_what_is_there(setup: pl.DataFrame, tmp_path: Path) -> None:
+    assert len(b3.comparison_files()) == 2 * 3 * 2  # products, provinces, CSV and meta
+    assert b3.comparison_files(tmp_path / "nowhere") == []
+    _opt_in()  # the opt-in is listed too, so writing it reruns `train-b3`
+    assert b3.worldpop_only_marker() in b3.comparison_files()
 
 
 def test_a_csv_short_of_a_ward_is_refused(setup: pl.DataFrame) -> None:
@@ -556,7 +641,9 @@ def test_the_national_run_refuses_added_rows_with_no_record(setup: pl.DataFrame)
 def test_train_b3_writes_the_national_baseline_section(setup: pl.DataFrame) -> None:
     result = CliRunner().invoke(app, ["train", "--model", "b3", "--scheme", SCHEME])
     assert result.exit_code == 0, result.output
-    assert "National baselines, district-grouped 5-fold" in result.output
+    assert "National baselines, district-grouped 5-fold, with B3 (WorldPop and GHS-POP)" in (
+        result.output
+    )
     doc = (config.REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
     section = doc.split(f"<!-- national_baselines:{SCHEME}:start -->")[1].split(
         f"<!-- national_baselines:{SCHEME}:end -->"
@@ -581,8 +668,9 @@ def test_the_committed_results_file_has_every_national_baseline_section() -> Non
     assert set(b3.SCHEME_TITLES) == set(config.NATIONAL_SCHEMES)
 
 
-def test_the_b3_notes_follow_the_wording_rules() -> None:
-    text = " ".join(b3.B3_NOTES).lower()
+@pytest.mark.parametrize("notes", [b3.B3_NOTES, b3.WORLDPOP_ONLY_NOTES])
+def test_the_b3_notes_follow_the_wording_rules(notes: tuple[str, ...]) -> None:
+    text = " ".join(notes).lower()
     for phrase in banned_phrases(WORDING_FILE.read_text(encoding="utf-8")):
         assert phrase.lower() not in text, phrase
     assert "census inputs" in text

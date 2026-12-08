@@ -338,12 +338,29 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
         "features",
         "folds",
         "train-baselines",
+        "train-b3",
         "train-national",
     ]
     ee = next(s for s in default_stages() if s.name == "ee")
     assert ee.run is None
     features = next(s for s in default_stages() if s.name == "features")
     assert features.params == {"province": "ZA"}
+
+
+def test_each_output_is_hashed_by_one_stage_only() -> None:
+    """A stage reruns when its hashed output changed since its run. So a file two stages
+    write (the national baselines, which `train-b3` adds to) is hashed by the last one only,
+    or `all` would rerun the first one every time (task G2)."""
+    from wardpop.pipeline import default_stages
+
+    stages = {s.name: s for s in default_stages()}
+    hashed = [p for s in stages.values() for p in s.outputs]
+    assert len(hashed) == len(set(hashed))
+    baselines, b3 = stages["train-baselines"], stages["train-b3"]
+    assert baselines.outputs == ()
+    assert set(b3.outputs) <= set(baselines.sidecars)
+    assert set(b3.outputs) <= set(stages["train-national"].inputs)
+    assert "comparison_sha256" in b3.params
 
 
 def test_the_ee_check_covers_every_province() -> None:
@@ -379,6 +396,11 @@ def sandbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(config, "INTERIM_DIR", tmp_path / "data" / "interim")
     monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path / "data" / "processed")
     monkeypatch.setattr(config, "EE_DIR", tmp_path / "data" / "interim" / "ee")
+    # Set when the module is imported, so moving EE_DIR does not move it: `train-b3` would
+    # otherwise hash the real comparison sums of the checkout.
+    from wardpop.ee import gridded
+
+    monkeypatch.setattr(gridded, "COMPARISON_DIR", tmp_path / "data" / "interim" / "ee" / "cmp")
     return tmp_path
 
 
