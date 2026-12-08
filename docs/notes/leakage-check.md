@@ -273,8 +273,16 @@ the run: the model may not be more than 2 points of median error below B0b).
 (outside the Western Cape) on district folds, 20.9% to 20.5% on province folds and 15.3% to
 15.0% on random folds. The gap is small (0.3 to 0.5 points). Tables in `docs/results.md`.
 
-**B3 is not in the national tables yet.** The GHS-POP sums stopped at their pilot (T1.5), so
-`wardpop train --model b3` cannot run. The national tables say so under each table.
+**B3 in the national tables.** B3 runs on WorldPop alone (decision C12, marker P17), because the GHS-POP
+province run failed a check (a ward summing to -3,811.9 people). Its rows are the raw WorldPop ward sums, a
+comparison product that nothing is fitted for and that the features stage never reads. Every national table
+labels it "B3 (WorldPop only)".
+
+**Rerun on 8 December 2026.** The three national runs were rerun after the pilot and national files were
+split (G1). The stored meta files point to these MLflow runs: district-grouped 5-fold
+`b5300c5ae11c4a01b79679ca3011e73a`, leave one province out `ca10af85073f4144899bcd1adff7c855`, random
+5-fold `fd59a7c77d584474a50111f478ec86b8`. Their metrics and chosen settings equal those of the 7 December
+runs listed above (review item A5).
 
 ## Changes after results existed
 
@@ -286,6 +294,7 @@ features stage, the Earth Engine feature groups, the folds code and the model co
 
 | Date | What changed | Why, and what decided it |
 |---|---|---|
+| 8 Dec | Commits e51f5cd, a274434 and 138c579. | No feature, search space or fold change. e51f5cd: `wardpop all` runs the national stages (pipeline and a refusal message in the features stage). a274434: national baselines get files and results sections of their own (file paths and which table a run writes to). 138c579: a pilot scheme refuses the national features table (a run-scope guard). The features SHA-256 is the same before and after. |
 | 7 Dec | The features stage can build one table for all 4,468 wards (T2.1c, PR #66). | Needed for the national runs. It stacks each province's own table, so no feature definition changed; the Western Cape rows of the national table equal the pilot table exactly (checked against a copy of the pilot file). No national score existed when it was written. |
 | 26 Nov | Settlement-type rules, new (T3.5, decision M25): seven types from five building columns, rules hash `a6319ac4...9a37`. | Needed for the per-type error tables (method.md section 8). Written after the pilot results existed, which is why it is listed. The values come from F10's fixed marks and prior reasoning (M25). No population, error, pilot score or real feature distribution was looked at, and no per-type table had been made. No model or baseline uses the types yet. The B1 per-settlement-type baseline (`method.md` section 5) will, when built: as fixed labels from building features, with one people-per-building ratio per type fitted on training folds only. |
 | 25 Nov | The national search space, new (T3.2, decision M24): 30 settings, inner folds, selection rule, rounds. | Needed for the national model (M4, M10). Written after the pilot results existed, which is why it is listed. Its values come from M1, M10, M19 and row counts. No pilot score was used, the pilot setting is not a candidate, and nothing national had been scored. |

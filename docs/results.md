@@ -382,6 +382,23 @@ Shuffled-target check passes: on shuffled ward populations the model's median er
 Settings chosen by the inner folds: fold 0 setting 29, fold 1 setting 29, fold 2 setting 27, fold 3 setting 2, fold 4 setting 2. Search space SHA-256 `d12ba45a556370f6`, the fixed space.
 <!-- national:random_5fold:end -->
 
+### What the national tables show (8 December 2026)
+
+On the district-grouped folds, the primary scheme, the model has the lowest error on every
+metric, and each time the closest baseline is a different one:
+
+- Ward level, median absolute percentage error: 18.0% for the model against 30.5% for
+  B2_volume, the best baseline. The gap is 12.5 points.
+- RMSE of log density: 0.355 for the model against 0.512 for B1, the best baseline.
+- Municipal level, median absolute municipal percentage error: 11.5% for the model against
+  22.0% for B1, the best baseline.
+
+B3's municipal column (0.1%) is set aside in this comparison. B3 here is WorldPop alone, and
+WorldPop's totals come from the same Census 2022 municipal figures that the ward figures sum
+to, so that column is not an independent test. These figures compare model estimates with
+Stats SA's ward figures, so they show how closely each method agrees with that product, and
+they do not show which figure is closer to the true count. No R² is reported (decision M7b).
+
 ### Error analysis, district-grouped 5-fold
 
 Run on 8 December 2026 by `uv run wardpop evaluate` (task T3.5, decision M25): the model's ward
