@@ -207,6 +207,15 @@ Population Estimates 2022) on held-out folds; every figure is a
 fold-level error, not an interval for one ward. The model tables already show B0 to B2 on the
 same folds.
 
+### Limits of the comparison figures (decision M17)
+
+For 4,349 wards the Stats SA figures are PES-adjusted Census 2022 figures. For 119 wards they
+are raked from the Census 2011 distribution, and 287 wards had an unresolved collection
+status. Stats SA does not publish which wards are the 119 or the 287, so they cannot be
+identified here and no flag for them is built. Every agreement figure on this page measures
+agreement with that product, and it includes the 119 raked wards. Where a model estimate and
+a comparison figure differ, the two methods disagree; it does not show which is closer.
+
 The national baseline tables are written by `uv run wardpop train --model baselines --scheme
 <scheme>` on the national features table (B0 to B2), and `uv run wardpop train --model b3
 --scheme <scheme>` rewrites them with B3 added (task T2.3n). B3 needs both comparison
@@ -380,7 +389,12 @@ A difference between a model estimate and Stats SA's figure shows that two metho
 - Moran's I is 0.36 (p = 0.001, the smallest possible with 999 permutations): neighbouring
   wards tend to differ from Stats SA's figures in the same direction, so the differences are not
   spread at random across wards. Per-ward errors stay private in
-  `data/processed/errors/`; no map is drawn.
+  `data/processed/errors/`. No map of them is public: a residual map exists only on the
+  private localhost build (decision P11).
+- Caveat for the 33 wards in the pooled small settlement types: these are areas where
+  independent estimates differ most from Stats SA's figures (94.1% at the median). Read any
+  single estimate in a ward of this kind with that in mind. The result describes the
+  estimates and does not say which figure is closer.
 
 ### Ablations, district-grouped 5-fold
 
@@ -438,10 +452,10 @@ Tree SHAP values of the national model, out-of-fold on the district-grouped fold
 |---|---|---|---|---|---|---|
 | Buildings, level (2022) | 1.562 | 1.516 | 1.307 | 1.647 | 1.495 | 1.847 |
 | Shape and context | 0.323 | 0.202 | 0.365 | 0.403 | 0.372 | 0.268 |
-| Buildings, size distribution (V3 polygons) | 0.137 | 0.120 | 0.128 | 0.148 | 0.116 | 0.172 |
+| Buildings, size distribution (v3 polygons) | 0.137 | 0.120 | 0.128 | 0.148 | 0.116 | 0.172 |
 | Land cover | 0.068 | 0.077 | 0.045 | 0.083 | 0.060 | 0.074 |
 | Night lights | 0.043 | 0.041 | 0.031 | 0.043 | 0.035 | 0.064 |
-| Built-up (GHSL) | 0.033 | 0.030 | 0.034 | 0.028 | 0.039 | 0.035 |
+| Built-up (ghsl) | 0.033 | 0.030 | 0.034 | 0.028 | 0.039 | 0.035 |
 | Terrain | 0.033 | 0.035 | 0.036 | 0.025 | 0.025 | 0.046 |
 | Buildings, growth 2016 to 2022 | 0.017 | 0.011 | 0.021 | 0.017 | 0.023 | 0.012 |
 
@@ -451,12 +465,12 @@ Tree SHAP values of the national model, out-of-fold on the district-grouped fold
 | `ward_area_km2` | Shape and context | 0.288 |
 | `presence_area_m2_per_km2` | Buildings, level (2022) | 0.144 |
 | `lc_built_share` | Land cover | 0.064 |
-| `v3_share_150_400` | Buildings, size distribution (V3 polygons) | 0.057 |
-| `v3_share_ge400` | Buildings, size distribution (V3 polygons) | 0.050 |
+| `v3_share_150_400` | Buildings, size distribution (v3 polygons) | 0.057 |
+| `v3_share_ge400` | Buildings, size distribution (v3 polygons) | 0.050 |
 | `building_volume_m3_per_km2` | Buildings, level (2022) | 0.040 |
-| `ghsl_built_surface_m2` | Built-up (GHSL) | 0.037 |
+| `ghsl_built_surface_m2` | Built-up (ghsl) | 0.037 |
 | `lights_mean` | Night lights | 0.034 |
-| `v3_share_20_60` | Buildings, size distribution (V3 polygons) | 0.033 |
+| `v3_share_20_60` | Buildings, size distribution (v3 polygons) | 0.033 |
 <!-- contributions:district_5fold:end -->
 
 <!-- contributions-figures:district_5fold:start -->
