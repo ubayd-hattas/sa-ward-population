@@ -22,6 +22,8 @@ import {
   boundsOf,
   parseEstimates,
   parseOutlines,
+  parseResiduals,
+  residualText,
   statssaText,
   type ColourMode,
   type EstimatesFile,
@@ -38,6 +40,14 @@ type Load =
   | { state: 'loading' }
   | { state: 'failed'; message: string }
   | { state: 'ready'; estimates: EstimatesFile; joined: Joined }
+
+// The residual layer is optional: it exists only when `wardpop evaluate` ran before the export.
+async function fetchOptionalJson(name: string): Promise<unknown> {
+  const response = await fetch(`${DATA_FOLDER}/${name}`, { cache: 'no-store' })
+  if (response.status === 404) return null
+  if (!response.ok) throw new MapDataError(`${name} answered ${response.status}`)
+  return response.json()
+}
 
 async function fetchJson(name: string): Promise<unknown> {
   const response = await fetch(`${DATA_FOLDER}/${name}`, { cache: 'no-store' })
@@ -57,14 +67,22 @@ export function PrivateMap() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([fetchJson('wards_wc_simplified.geojson'), fetchJson('ward_estimates.json')])
-      .then(([outlines, estimates]) => {
+    Promise.all([
+      fetchJson('wards_wc_simplified.geojson'),
+      fetchJson('ward_estimates.json'),
+      fetchOptionalJson('ward_residuals.json'),
+    ])
+      .then(([outlines, estimates, residuals]) => {
         if (cancelled) return
         const parsedEstimates = parseEstimates(estimates)
         setLoad({
           state: 'ready',
           estimates: parsedEstimates,
-          joined: join(parseOutlines(outlines), parsedEstimates),
+          joined: join(
+            parseOutlines(outlines),
+            parsedEstimates,
+            residuals === null ? null : parseResiduals(residuals),
+          ),
         })
       })
       .catch((error: unknown) => {
@@ -210,6 +228,7 @@ export function PrivateMap() {
   }
 
   const { estimates, joined: data } = load
+  const hasResiduals = data.residuals.size > 0
   const wards = estimates.wards.filter((ward) => matchesFilter(ward, query))
   const shown = selected ? data.byCode.get(selected) : undefined
   const hover = hovered ? data.byCode.get(hovered.code) : undefined
@@ -243,6 +262,17 @@ export function PrivateMap() {
             />
             Model estimate per km2
           </label>
+          {hasResiduals && (
+            <label className="inline-flex min-h-[44px] items-center gap-2 text-small">
+              <input
+                type="radio"
+                name="colour-mode"
+                checked={mode === 'residual'}
+                onChange={() => setMode('residual')}
+              />
+              National model, held-out log error
+            </label>
+          )}
         </div>
       </fieldset>
 
@@ -265,7 +295,7 @@ export function PrivateMap() {
             className="pointer-events-none absolute z-10 max-w-xs rounded border border-ink bg-paper p-3 text-caption shadow"
             style={{ left: Math.min(hovered.x + 12, 520), top: hovered.y + 12 }}
           >
-            <WardFigures ward={hover} />
+            <WardFigures ward={hover} logError={data.residuals.get(hover.ward_code)} />
           </div>
         )}
       </div>
@@ -274,7 +304,9 @@ export function PrivateMap() {
         <h2 className="text-small font-semibold">
           {mode === 'difference'
             ? "Model estimate compared with Stats SA's ward-level estimate"
-            : 'Model estimate per km2 (five groups of equal size)'}
+            : mode === 'residual'
+              ? "National model, held-out estimate compared with Stats SA's ward-level estimate"
+              : 'Model estimate per km2 (five groups of equal size)'}
         </h2>
         <ul className="mt-2 space-y-1">
           {scale?.classes.map((item) => (
@@ -311,7 +343,7 @@ export function PrivateMap() {
         {shown ? (
           <>
             <h2 className="font-display text-h3">Selected ward</h2>
-            <WardFigures ward={shown} />
+            <WardFigures ward={shown} logError={data.residuals.get(shown.ward_code)} />
           </>
         ) : (
           <p className="text-small">
@@ -412,7 +444,7 @@ function Banner() {
 }
 
 /** One ward's figures. The estimate and the Stats SA figure are labelled apart (W1, W2). */
-function WardFigures({ ward }: { ward: WardRecord }) {
+function WardFigures({ ward, logError }: { ward: WardRecord; logError?: number }) {
   return (
     <dl className="space-y-1 text-caption">
       <div>
@@ -434,6 +466,12 @@ function WardFigures({ ward }: { ward: WardRecord }) {
         <dt className="inline font-semibold">Estimate minus Stats SA figure: </dt>
         <dd className="inline">{differenceText(ward)}</dd>
       </div>
+      {logError !== undefined && (
+        <div>
+          <dt className="inline font-semibold">National model, held out, minus Stats SA figure: </dt>
+          <dd className="inline">{residualText(logError)}</dd>
+        </div>
+      )}
       <div className="text-muted">Two methods differ here. This does not show which is closer.</div>
     </dl>
   )

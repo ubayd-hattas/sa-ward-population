@@ -353,6 +353,15 @@ def test_run_ablation_writes_results_predictions_search_and_meta(
     assert meta["rows"][1]["features"] == [f for f in MODEL_FEATURES if f not in WARD_TOTALS]
     text = ablation.ablation_markdown(run)
     assert "Without night lights" in text and "Intensive features only" in text
+    # M26: the RMSE of log density and its change sit beside the other metrics, in every row.
+    header = next(line for line in text.splitlines() if line.startswith("| Model"))
+    assert header.count("RMSE log density") == 1
+    tables = [line for line in text.splitlines() if line.startswith("|")]
+    assert {line.count("|") for line in tables} == {header.count("|")}
+    first = scored.row(0, named=True)
+    assert f"| {first['rmse_log_density']:.3f} | {first['change_rmse_log_density']:+.3f} |" in text
+    assert "(v3 polygons)" in ablation.GROUP_LABELS["buildings_sizes"]
+    assert ablation.GROUP_LABELS["ghsl_built_up"] == "Built-up (ghsl)"
 
 
 def test_run_ablation_records_the_boosters_own_feature_names(

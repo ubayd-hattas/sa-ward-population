@@ -135,6 +135,7 @@ NATIONAL_SCHEME_LABELS: Mapping[str, str] = {
 }
 # The schemes the Western Cape pilot ran on. `random_5fold` is also a national scheme.
 PILOT_SCHEMES = ("pilot_wc", "random_5fold")
+NATIONAL_FEATURES = "ZA"  # `province` in features.meta.json for the national table (T2.1c)
 NATIONAL_STEM = "baselines_national"
 NO_B3_NOTE = "B3, the comparison products, is not in this table."
 RESULT_COLUMNS = (
@@ -186,6 +187,15 @@ class RunScope:
         return labels.get(self.scheme, self.scheme)
 
 
+def features_province() -> str | None:
+    """The `province` the stored features table was built for (`ZA` is the national table)."""
+    meta = (config.PROCESSED_DIR / "features.parquet").with_suffix(".meta.json")
+    if not meta.is_file():
+        return None
+    stored = json.loads(meta.read_text(encoding="utf-8")).get("province")
+    return stored if isinstance(stored, str) else None
+
+
 def run_scope(table: pl.DataFrame, scheme: str) -> RunScope:
     """Pilot or national, decided from the wards the run loaded (`load_table`).
 
@@ -193,7 +203,8 @@ def run_scope(table: pl.DataFrame, scheme: str) -> RunScope:
     of a 2020 ward code is its province). One ward from another province makes it national.
     The scheme name cannot decide this alone: `random_5fold` scores the Western Cape on the
     pilot features table and every ward on the national one. A national scheme on the
-    Western Cape table is refused.
+    Western Cape table is refused, and so is a pilot run on a features table whose meta says
+    it is the national one (province ZA).
     """
     from wardpop.validation.folds import PILOT_PROVINCE_CODE
 
@@ -203,6 +214,13 @@ def run_scope(table: pl.DataFrame, scheme: str) -> RunScope:
             raise BaselineError(
                 f"{scheme} is a national scheme, but the features table holds Western Cape "
                 "wards only: build the national table first (`uv run wardpop features`)"
+            )
+        if features_province() == NATIONAL_FEATURES:
+            raise BaselineError(
+                f"{scheme} is a pilot scheme, but the features table is the national one "
+                "(province ZA): a pilot run would rewrite the pilot table from a different "
+                "features file. Pilot runs need the Western Cape table "
+                "(`uv run wardpop features --province WC`)"
             )
         return RunScope(scheme, national=False)
     if scheme not in config.NATIONAL_SCHEMES:

@@ -109,11 +109,11 @@ FEATURE_GROUPS: Mapping[str, tuple[str, ...]] = MappingProxyType(
 GROUP_LABELS: Mapping[str, str] = MappingProxyType(
     {
         "buildings_level": "Buildings, level (2022)",
-        "buildings_sizes": "Buildings, size distribution (V3 polygons)",
+        "buildings_sizes": "Buildings, size distribution (v3 polygons)",
         "buildings_growth": "Buildings, growth 2016 to 2022",
         "night_lights": "Night lights",
         "land_cover": "Land cover",
-        "ghsl_built_up": "Built-up (GHSL)",
+        "ghsl_built_up": "Built-up (ghsl)",
         "terrain": "Terrain",
         "shape_and_context": "Shape and context",
     }
@@ -543,8 +543,9 @@ def _label(name: str) -> str:
 def _table(scored: pl.DataFrame) -> str:
     lines = [
         "| Model | Features | Median abs. % error | Change (points) | Mean abs. log error "
-        "| Change | Median abs. municipal % error | Change (points) |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Change | RMSE log density | Change | Median abs. municipal % error "
+        "| Change (points) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in scored.iter_rows(named=True):
         lines.append(
@@ -552,6 +553,7 @@ def _table(scored: pl.DataFrame) -> str:
             f"| {100 * r['median_abs_pct_error']:.1f}% "
             f"| {100 * r['change_median_abs_pct_error']:+.1f} "
             f"| {r['mean_abs_log_error']:.3f} | {r['change_mean_abs_log_error']:+.3f} "
+            f"| {r['rmse_log_density']:.3f} | {r['change_rmse_log_density']:+.3f} "
             f"| {100 * r['median_abs_municipal_error']:.1f}% "
             f"| {100 * r['change_median_abs_municipal_error']:+.1f} |"
         )

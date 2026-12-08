@@ -11,10 +11,11 @@
 
 No geometry is read or written, with one exception: `--with-private-map` also writes simplified
 outlines to `private/wards_wc_simplified.geojson` for a map on localhost (task T5.4m, decision
-P11). That file is not in the manifest and no public file mentions it. Ward polygons are not
-ours to redistribute (decision L2); a table keyed by ward code is allowed (L3). The wards file
-is read with only four attribute columns. The ward table is behind the preview login (decision
-O2); these files are not for a public page as they stand.
+P11), and, when `data/processed/errors/` holds the T3.5 log errors, a per-ward residual layer to
+`private/ward_residuals.json` (no geometry, M25). Neither file is in the manifest and no public
+file mentions it. Ward polygons are not ours to redistribute (decision L2); a table keyed by ward
+code is allowed (L3). The wards file is read with only four attribute columns. The ward table is
+behind the preview login (decision O2); these files are not for a public page as they stand.
 
 Rounding never narrows an interval: the low end is rounded down and the high end up. The
 estimate is rounded to the nearest person, so it stays inside its interval.
@@ -748,13 +749,26 @@ def write_pilot(
     if written:
         raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
     if not with_private_map:
-        # A map file left by an earlier flagged run must not sit beside a plain release.
+        # Map files left by an earlier flagged run must not sit beside a plain release.
         (out / PRIVATE_DIR / "wards_wc_simplified.geojson").unlink(missing_ok=True)
+        (out / PRIVATE_DIR / "ward_residuals.json").unlink(missing_ok=True)
     if with_private_map:
-        from wardpop.ingest.private_map import PrivateMapError, write_private_map
+        from wardpop.ingest.private_map import (
+            ERRORS_DIRNAME,
+            RESIDUAL_SCHEME,
+            PrivateMapError,
+            write_private_map,
+            write_private_residuals,
+        )
 
         try:
             write_private_map(wards_path, table["ward_code"].to_list(), out)
+            # The residual layer is optional: it needs `wardpop evaluate` to have run.
+            errors_dir = processed / ERRORS_DIRNAME
+            if (errors_dir / f"residuals_{RESIDUAL_SCHEME}.parquet").is_file():
+                write_private_residuals(errors_dir, table["ward_code"].to_list(), out)
+            else:
+                (out / PRIVATE_DIR / "ward_residuals.json").unlink(missing_ok=True)
         except PrivateMapError as err:
             raise ExportError(str(err)) from err
     return out

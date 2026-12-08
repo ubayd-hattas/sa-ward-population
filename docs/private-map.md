@@ -7,6 +7,7 @@ The map draws the 406 Western Cape pilot wards as a coloured map, for Ubayd to l
 ## What it contains
 
 - A choropleth of the 406 wards, coloured by either the model estimate compared with the Stats SA figure, or the model estimate per km2.
+- A third colour mode, "National model, held-out log error", when the release folder holds `private/ward_residuals.json` (decisions M25, P18). It shows each pilot ward's out-of-fold log error from the national model on the district-grouped folds, read from `data/processed/errors/` (written by `uv run wardpop evaluate`). The classes use the same 10% and 25% marks as the difference colours, on the ratio of the estimate to the Stats SA figure. Run `uv run wardpop evaluate` before the export, or the mode is missing. It covers the 406 pilot wards only, because the outlines do.
 - A legend, a tooltip on hover, and a panel for the selected ward. The model estimate is shown with its 90% interval. The Stats SA figure is labelled on its own line. The difference is labelled "Estimate minus Stats SA figure" and the panel says it does not show which figure is closer.
 - A table of all 406 wards in ward code order (not ranked, decision W3) with a filter box. Each row has a button that selects the ward on the map. The table is the keyboard route to everything the map shows.
 - A red banner: "Private view: contains MDB ward geometry, do not publish or share".

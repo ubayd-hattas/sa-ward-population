@@ -82,6 +82,7 @@ export function checkOut(outDir) {
   for (const file of files) {
     const relative = path.relative(outDir, file).replaceAll('\\', '/')
     if (/ward_estimates/i.test(relative)) errors.push(`${relative}: file name says ward_estimates`)
+    if (/ward_residuals/i.test(relative)) errors.push(`${relative}: file name says ward_residuals`)
     if (relative.split('/').some((part) => part.toLowerCase() === 'private')) {
       errors.push(`${relative}: path has a private part`)
     }
@@ -104,6 +105,7 @@ export function checkOut(outDir) {
       const key = text.match(FORBIDDEN_KEY)
       if (key) errors.push(`${relative}: has a ${key[1]} key`)
       if (/ward_estimates/i.test(text)) errors.push(`${relative}: mentions ward_estimates`)
+      if (/ward_residuals/i.test(text)) errors.push(`${relative}: mentions ward_residuals`)
       for (const [pattern, why] of PRIVATE_MAP_TEXT) {
         if (pattern.test(text)) errors.push(`${relative}: ${why}`)
       }

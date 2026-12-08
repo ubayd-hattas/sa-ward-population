@@ -61,11 +61,18 @@ describe('the normal build has no private map (decision P11)', () => {
   it('has no geometry file and no private-map data', () => {
     const names = allFiles.map((f) => f.toLowerCase())
     expect(names.filter((n) => /\.(geojson|pmtiles|fgb|shp|gpkg)$/.test(n))).toEqual([])
-    expect(names.filter((n) => /wards_wc_simplified|ward_estimates/.test(n))).toEqual([])
+    expect(names.filter((n) => /wards_wc_simplified|ward_estimates|ward_residuals/.test(n))).toEqual([])
   })
 
   it('carries no MapLibre code, no flag name and no banner text in any file', () => {
-    const words = [/maplibre/i, /PRIVATE_MAP/, /private-map/i, /wards_wc_simplified/, /MDB ward geometry/]
+    const words = [
+      /maplibre/i,
+      /PRIVATE_MAP/,
+      /private-map/i,
+      /wards_wc_simplified/,
+      /ward_residuals/,
+      /MDB ward geometry/,
+    ]
     const hits: string[] = []
     for (const file of allFiles.filter((f) => TEXT.test(f))) {
       const text = fs.readFileSync(file, 'utf-8')

@@ -13,6 +13,8 @@ export const FLAG_NAME = 'NEXT_PUBLIC_PRIVATE_MAP'
 export const GEOJSON_FILE = 'wards_wc_simplified.geojson'
 export const ESTIMATES_FILE = 'ward_estimates.json'
 export const DATA_FILES = [GEOJSON_FILE, ESTIMATES_FILE]
+// Per-ward log errors from `wardpop evaluate`. Optional: the map works without it.
+export const RESIDUALS_FILE = 'ward_residuals.json'
 export const DEFAULT_RELEASE_DIR = '../data/release/pilot-0.2.0'
 export const STAGING_DIR = 'public-private'
 export const PRIVATE_OUT_DIR = 'out-private'
@@ -152,8 +154,34 @@ export function checkData(collection, estimates) {
   return faults
 }
 
+/** Faults in the parsed residuals file against the ward records. An empty list means it fits. */
+export function checkResiduals(residuals, estimates) {
+  if (!residuals || !Array.isArray(residuals.wards) || residuals.wards.length === 0) {
+    return ['the residuals file has no wards list']
+  }
+  const codes = new Set(estimates.wards.map((ward) => ward.ward_code))
+  for (const ward of residuals.wards) {
+    if (
+      typeof ward?.ward_code !== 'string' ||
+      ward.boundary_year !== 2020 ||
+      typeof ward.log_error !== 'number' ||
+      !Number.isFinite(ward.log_error)
+    ) {
+      return ['a residual record lacks a string ward_code, boundary_year 2020 or a log_error']
+    }
+  }
+  const matched = residuals.wards.filter((ward) => codes.has(ward.ward_code)).length
+  if (matched !== residuals.wards.length || matched !== codes.size) {
+    return [
+      `residuals do not match the ward records: ${residuals.wards.length} residuals, ` +
+        `${codes.size} ward records, ${matched} in common`,
+    ]
+  }
+  return []
+}
+
 /**
- * Copy the two private files from `sourceDir` into `destDir` (web/public-private/).
+ * Copy the private files from `sourceDir` into `destDir` (web/public-private/).
  * Returns the folder they came from.
  */
 export function prepareDataset({ sourceDir, destDir, webDir, env }) {
@@ -173,10 +201,19 @@ export function prepareDataset({ sourceDir, destDir, webDir, env }) {
   const estimates = readJson(path.join(folder, ESTIMATES_FILE), ESTIMATES_FILE)
   const faults = checkData(collection, estimates)
   if (faults.length > 0) throw new PrivateMapError(faults.join('; '))
+  const hasResiduals = fs.existsSync(path.join(folder, RESIDUALS_FILE))
+  if (hasResiduals) {
+    const residuals = readJson(path.join(folder, RESIDUALS_FILE), RESIDUALS_FILE)
+    const residualFaults = checkResiduals(residuals, estimates)
+    if (residualFaults.length > 0) throw new PrivateMapError(residualFaults.join('; '))
+  }
 
   fs.rmSync(destDir, { recursive: true, force: true })
   fs.mkdirSync(destDir, { recursive: true })
   for (const name of DATA_FILES) fs.copyFileSync(path.join(folder, name), path.join(destDir, name))
+  if (hasResiduals) {
+    fs.copyFileSync(path.join(folder, RESIDUALS_FILE), path.join(destDir, RESIDUALS_FILE))
+  }
   return folder
 }
 
@@ -208,5 +245,8 @@ export function publishToPrivateOut({ stagingDir, webDir, env }) {
   fs.rmSync(dest, { recursive: true, force: true })
   fs.mkdirSync(dest, { recursive: true })
   for (const name of DATA_FILES) fs.copyFileSync(path.join(stagingDir, name), path.join(dest, name))
+  if (fs.existsSync(path.join(stagingDir, RESIDUALS_FILE))) {
+    fs.copyFileSync(path.join(stagingDir, RESIDUALS_FILE), path.join(dest, RESIDUALS_FILE))
+  }
   return dest
 }
