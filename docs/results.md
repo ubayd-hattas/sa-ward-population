@@ -216,16 +216,52 @@ pilot tables above (decision P16).
 ### National baselines, district-grouped 5-fold
 
 <!-- national_baselines:district_5fold:start -->
+| Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| B0 | 4468 | 94.9% | 3.022 | -1.871 | 3.4% | 7.8% | 16.9% | 213 | 78.7% |
+| B0b | 4468 | 35.8% | 0.691 | -0.082 | 16.3% | 36.8% | 64.2% | 213 | 25.5% |
+| B1 | 4468 | 31.8% | 0.512 | +0.070 | 17.0% | 40.5% | 72.3% | 213 | 22.0% |
+| B2_volume | 4468 | 30.5% | 0.611 | -0.007 | 18.3% | 42.7% | 69.8% | 213 | 24.3% |
+| B2_volume_built | 4468 | 31.8% | 0.627 | -0.010 | 17.0% | 40.6% | 68.6% | 213 | 26.6% |
+| B3_worldpop_2022 | 4468 | 33.7% | 0.653 | -0.089 | 17.6% | 40.0% | 64.2% | 213 | 0.1% |
+
+B3 (WorldPop only). GHS-POP's ward sums are not available, so B3 here is WorldPop alone. B3 rows are a comparison product summed in each ward. We did not train it and nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It rests on census inputs. Like every row, it is compared with Stats SA's ward-level estimates. Agreement with a product built on census inputs is not evidence of accuracy, and a difference does not show which figure is closer.
+
+B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administrative units spread to 100 m cells with a random forest. For South Africa, WorldPop's census sources sheet lists Census 2011 small-area counts and Census 2022 at 213 municipal units, and marks the country as modelled with the 2022 figures only. Its national total comes from the same Census 2022 municipal figures that the ward figures sum to, so its municipal column is not an independent test. Its ward columns show how it spreads municipal totals across wards.
 <!-- national_baselines:district_5fold:end -->
 
 ### National baselines, leave one province out
 
 <!-- national_baselines:province_lopo:start -->
+| Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| B0 | 4468 | 94.9% | 3.055 | -1.914 | 3.0% | 7.4% | 16.3% | 213 | 78.3% |
+| B0b | 4468 | 34.9% | 0.684 | -0.088 | 17.1% | 37.7% | 65.4% | 213 | 24.0% |
+| B1 | 4468 | 32.1% | 0.511 | +0.071 | 16.7% | 40.5% | 72.0% | 213 | 23.0% |
+| B2_volume | 4468 | 29.4% | 0.605 | -0.008 | 18.8% | 44.0% | 69.9% | 213 | 24.0% |
+| B2_volume_built | 4468 | 31.2% | 0.621 | -0.012 | 16.5% | 41.0% | 69.1% | 213 | 26.3% |
+| B3_worldpop_2022 | 4468 | 33.7% | 0.653 | -0.089 | 17.6% | 40.0% | 64.2% | 213 | 0.1% |
+
+B3 (WorldPop only). GHS-POP's ward sums are not available, so B3 here is WorldPop alone. B3 rows are a comparison product summed in each ward. We did not train it and nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It rests on census inputs. Like every row, it is compared with Stats SA's ward-level estimates. Agreement with a product built on census inputs is not evidence of accuracy, and a difference does not show which figure is closer.
+
+B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administrative units spread to 100 m cells with a random forest. For South Africa, WorldPop's census sources sheet lists Census 2011 small-area counts and Census 2022 at 213 municipal units, and marks the country as modelled with the 2022 figures only. Its national total comes from the same Census 2022 municipal figures that the ward figures sum to, so its municipal column is not an independent test. Its ward columns show how it spreads municipal totals across wards.
 <!-- national_baselines:province_lopo:end -->
 
 ### National baselines, random 5-fold (reference only)
 
 <!-- national_baselines:random_5fold:start -->
+| Baseline | Wards | Median abs. % error | RMSE log density | Mean signed log error | Within 10% | Within 25% | Within 50% | Municipalities | Median abs. municipal % error |
+|---|---|---|---|---|---|---|---|---|---|
+| B0 | 4468 | 94.7% | 2.998 | -1.879 | 3.1% | 8.0% | 16.7% | 213 | 78.0% |
+| B0b | 4468 | 34.1% | 0.674 | -0.089 | 17.4% | 38.4% | 66.4% | 213 | 22.5% |
+| B1 | 4468 | 31.5% | 0.504 | +0.071 | 17.4% | 41.2% | 73.5% | 213 | 21.9% |
+| B2_volume | 4468 | 29.2% | 0.591 | +0.000 | 19.2% | 44.0% | 70.7% | 213 | 22.6% |
+| B2_volume_built | 4468 | 30.5% | 0.604 | +0.000 | 17.4% | 42.1% | 69.8% | 213 | 24.9% |
+| B3_worldpop_2022 | 4468 | 33.7% | 0.653 | -0.089 | 17.6% | 40.0% | 64.2% | 213 | 0.1% |
+
+B3 (WorldPop only). GHS-POP's ward sums are not available, so B3 here is WorldPop alone. B3 rows are a comparison product summed in each ward. We did not train it and nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It rests on census inputs. Like every row, it is compared with Stats SA's ward-level estimates. Agreement with a product built on census inputs is not evidence of accuracy, and a difference does not show which figure is closer.
+
+B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administrative units spread to 100 m cells with a random forest. For South Africa, WorldPop's census sources sheet lists Census 2011 small-area counts and Census 2022 at 213 municipal units, and marks the country as modelled with the 2022 figures only. Its national total comes from the same Census 2022 municipal figures that the ward figures sum to, so its municipal column is not an independent test. Its ward columns show how it spreads municipal totals across wards.
 <!-- national_baselines:random_5fold:end -->
 
 ### National model beside the baselines, district-grouped 5-fold
@@ -241,6 +277,7 @@ National model, district-grouped 5-fold (primary). Out-of-fold for all 4468 ward
 | B1 | 4468 | 31.8% | 0.512 | +0.070 | 17.0% | 40.5% | 72.3% | 213 | 22.0% |
 | B2_volume | 4468 | 30.5% | 0.611 | -0.007 | 18.3% | 42.7% | 69.8% | 213 | 24.3% |
 | B2_volume_built | 4468 | 31.8% | 0.627 | -0.010 | 17.0% | 40.6% | 68.6% | 213 | 26.6% |
+| B3_worldpop_2022 | 4468 | 33.7% | 0.653 | -0.089 | 17.6% | 40.0% | 64.2% | 213 | 0.1% |
 
 Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
 
@@ -252,8 +289,11 @@ Without the Western Cape (4062 wards, decision M15): the same out-of-fold predic
 | B1 | 4062 | 31.3% | 0.505 | +0.096 | 17.7% | 41.2% | 73.1% | 188 | 23.8% |
 | B2_volume | 4062 | 28.8% | 0.591 | +0.003 | 19.3% | 44.9% | 71.7% | 188 | 23.2% |
 | B2_volume_built | 4062 | 30.1% | 0.609 | -0.001 | 17.8% | 42.4% | 70.5% | 188 | 25.6% |
+| B3_worldpop_2022 | 4062 | 31.0% | 0.626 | -0.082 | 18.6% | 42.0% | 67.2% | 188 | 0.1% |
 
-B3, the comparison products, is not in these tables.
+B3 (WorldPop only). GHS-POP's ward sums are not available, so B3 here is WorldPop alone. B3 rows are a comparison product summed in each ward. We did not train it and nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It rests on census inputs. Like every row, it is compared with Stats SA's ward-level estimates. Agreement with a product built on census inputs is not evidence of accuracy, and a difference does not show which figure is closer.
+
+B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administrative units spread to 100 m cells with a random forest. For South Africa, WorldPop's census sources sheet lists Census 2011 small-area counts and Census 2022 at 213 municipal units, and marks the country as modelled with the 2022 figures only. Its national total comes from the same Census 2022 municipal figures that the ward figures sum to, so its municipal column is not an independent test. Its ward columns show how it spreads municipal totals across wards.
 
 Shuffled-target check passes: on shuffled ward populations the model's median error is 35.9% against 34.2% for B0b on the same folds (mark: the model may not be more than 2 points lower).
 
@@ -273,6 +313,7 @@ National model, leave one province out. Out-of-fold for all 4468 wards. Each fol
 | B1 | 4468 | 32.1% | 0.511 | +0.071 | 16.7% | 40.5% | 72.0% | 213 | 23.0% |
 | B2_volume | 4468 | 29.4% | 0.605 | -0.008 | 18.8% | 44.0% | 69.9% | 213 | 24.0% |
 | B2_volume_built | 4468 | 31.2% | 0.621 | -0.012 | 16.5% | 41.0% | 69.1% | 213 | 26.3% |
+| B3_worldpop_2022 | 4468 | 33.7% | 0.653 | -0.089 | 17.6% | 40.0% | 64.2% | 213 | 0.1% |
 
 Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
 
@@ -284,8 +325,11 @@ Without the Western Cape (4062 wards, decision M15): the same out-of-fold predic
 | B1 | 4062 | 31.6% | 0.505 | +0.096 | 17.1% | 41.3% | 72.8% | 188 | 24.6% |
 | B2_volume | 4062 | 28.0% | 0.589 | -0.002 | 19.6% | 45.8% | 71.8% | 188 | 22.8% |
 | B2_volume_built | 4062 | 30.0% | 0.607 | -0.009 | 17.4% | 42.5% | 70.9% | 188 | 24.8% |
+| B3_worldpop_2022 | 4062 | 31.0% | 0.626 | -0.082 | 18.6% | 42.0% | 67.2% | 188 | 0.1% |
 
-B3, the comparison products, is not in these tables.
+B3 (WorldPop only). GHS-POP's ward sums are not available, so B3 here is WorldPop alone. B3 rows are a comparison product summed in each ward. We did not train it and nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It rests on census inputs. Like every row, it is compared with Stats SA's ward-level estimates. Agreement with a product built on census inputs is not evidence of accuracy, and a difference does not show which figure is closer.
+
+B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administrative units spread to 100 m cells with a random forest. For South Africa, WorldPop's census sources sheet lists Census 2011 small-area counts and Census 2022 at 213 municipal units, and marks the country as modelled with the 2022 figures only. Its national total comes from the same Census 2022 municipal figures that the ward figures sum to, so its municipal column is not an independent test. Its ward columns show how it spreads municipal totals across wards.
 
 Shuffled-target check passes: on shuffled ward populations the model's median error is 35.4% against 34.1% for B0b on the same folds (mark: the model may not be more than 2 points lower).
 
@@ -305,6 +349,7 @@ National model, random 5-fold (reference only). Out-of-fold for all 4468 wards. 
 | B1 | 4468 | 31.5% | 0.504 | +0.071 | 17.4% | 41.2% | 73.5% | 213 | 21.9% |
 | B2_volume | 4468 | 29.2% | 0.591 | +0.000 | 19.2% | 44.0% | 70.7% | 213 | 22.6% |
 | B2_volume_built | 4468 | 30.5% | 0.604 | +0.000 | 17.4% | 42.1% | 69.8% | 213 | 24.9% |
+| B3_worldpop_2022 | 4468 | 33.7% | 0.653 | -0.089 | 17.6% | 40.0% | 64.2% | 213 | 0.1% |
 
 Without the Western Cape (4062 wards, decision M15): the same out-of-fold predictions, scored on the wards outside the pilot province.
 
@@ -316,8 +361,11 @@ Without the Western Cape (4062 wards, decision M15): the same out-of-fold predic
 | B1 | 4062 | 30.8% | 0.498 | +0.094 | 17.7% | 41.9% | 74.3% | 188 | 22.9% |
 | B2_volume | 4062 | 27.8% | 0.574 | +0.006 | 20.2% | 45.9% | 72.6% | 188 | 21.1% |
 | B2_volume_built | 4062 | 29.1% | 0.589 | +0.004 | 18.3% | 43.8% | 71.6% | 188 | 23.3% |
+| B3_worldpop_2022 | 4062 | 31.0% | 0.626 | -0.082 | 18.6% | 42.0% | 67.2% | 188 | 0.1% |
 
-B3, the comparison products, is not in these tables.
+B3 (WorldPop only). GHS-POP's ward sums are not available, so B3 here is WorldPop alone. B3 rows are a comparison product summed in each ward. We did not train it and nothing is fitted for it, so a ward has the same B3 figure under every fold scheme. It rests on census inputs. Like every row, it is compared with Stats SA's ward-level estimates. Agreement with a product built on census inputs is not evidence of accuracy, and a difference does not show which figure is closer.
+
+B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administrative units spread to 100 m cells with a random forest. For South Africa, WorldPop's census sources sheet lists Census 2011 small-area counts and Census 2022 at 213 municipal units, and marks the country as modelled with the 2022 figures only. Its national total comes from the same Census 2022 municipal figures that the ward figures sum to, so its municipal column is not an independent test. Its ward columns show how it spreads municipal totals across wards.
 
 Shuffled-target check passes: on shuffled ward populations the model's median error is 35.5% against 34.0% for B0b on the same folds (mark: the model may not be more than 2 points lower).
 
