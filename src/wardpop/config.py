@@ -226,3 +226,34 @@ NATIONAL_TIE_BREAK = "fewer_leaves_then_lower_setting_number"
 # were added to the hash (review of PR #55); no setting changed. A test pins it as well, so a
 # change to any of them cannot pass unnoticed.
 NATIONAL_SEARCH_SHA256 = "d12ba45a556370f676408ba9e434848d67dcd52b5321df19356f527ccf19c086"
+
+# National prediction intervals (task T4.1, decisions M11, M12, M27, M28). Fixed on 8 December
+# 2026 in the code-only PR, before any national interval existed, and never tuned after (P3).
+# The national point estimates and their errors were already known; no value below was chosen
+# from them, and none depends on any ward's population.
+#
+# - Schemes: the two grouped ones. In `random_5fold` every district is spread over every fold,
+#   so no calibration ward could avoid the districts of the wards it covers (M12, checklist C1).
+# - Levels 50, 80 and 90%, each with its own pair of quantile models at alpha / 2 and
+#   1 - alpha / 2 of log density (method.md section 7).
+# - Settings: the pilot settings of M13, values in `PILOT_LGBM_PARAMS` (M19), fixed before any
+#   score and dependent on no target, with the objective set to LightGBM's quantile loss. 300
+#   rounds, no search, no early stopping. T3.2's per-fold winners are not reused: fold k's
+#   winner was chosen on inner predictions of the other folds, which are the wards that
+#   calibrate k (decision M28). The cost: these trees are no deeper than any winner (depth 3
+#   against 3 to 5) and train on a smaller step budget (15 against 20 to 40), so the bands may
+#   be wider and adapt less to each ward; M28 records it.
+NATIONAL_INTERVAL_SCHEMES: tuple[str, ...] = ("district_5fold", "province_lopo")
+NATIONAL_INTERVAL_LEVELS: tuple[float, ...] = (0.5, 0.8, 0.9)
+NATIONAL_INTERVAL_QUANTILES: Mapping[float, tuple[float, float]] = MappingProxyType(
+    {0.5: (0.25, 0.75), 0.8: (0.1, 0.9), 0.9: (0.05, 0.95)}
+)
+NATIONAL_INTERVAL_ROUNDS = PILOT_LGBM_ROUNDS
+NATIONAL_INTERVAL_PARAMS: Mapping[str, object] = MappingProxyType(
+    {**PILOT_LGBM_PARAMS, "objective": "quantile"}
+)
+# SHA-256 of `models.quantile.method_document()`: the schemes, levels, quantile pairs,
+# settings, rounds, score, rank rule (with the source of `conformal_rank` and the value of its
+# `_RANK_SLACK`), grouping, interval rule, reproduction tolerance, coverage target and the
+# M25 publication rule. The run refuses any other, and a test pins it.
+NATIONAL_INTERVAL_SHA256 = "a67f559a2bc35c9a34bdf97375a76c5ca904eb9ab25c503a420786ba1928500e"

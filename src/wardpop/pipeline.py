@@ -385,11 +385,15 @@ def default_stages() -> list[Stage]:
     reruns `train-b3`, and B3 no longer makes the baselines rerun. With no GHS-POP sums and
     no WorldPop-only opt-in (C12) it does nothing, unless B3 rows from an earlier run remain,
     which it refuses. With sums that are partial or stale it stops `all`.
+
+    `train-intervals` wraps the national model's estimates in intervals (task T4.1, decision
+    M28). It reads the national prediction and search files, so it reruns when they change.
     """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
     from wardpop.features.build import FEATURES_FILE, NATIONAL, sources
     from wardpop.models.baselines import POPULATION_FILE, predictions_path
+    from wardpop.models.quantile import output_paths as interval_paths
     from wardpop.models.tuning import OUTPUT_STEM
     from wardpop.validation.folds import folds_path
     from wardpop.wards import ward_table_path
@@ -478,6 +482,15 @@ def default_stages() -> list[Stage]:
     baselines_parquets = tuple(baselines_files(s)[0] for s in schemes)
     baselines_metas = tuple(baselines_files(s)[1] for s in schemes)
 
+    # National intervals (T4.1, decision M28) on the two grouped schemes only. They read the
+    # national model's predictions and search table, so they run after it.
+    interval_schemes = config.NATIONAL_INTERVAL_SCHEMES
+    interval_files = {s: interval_paths(s) for s in interval_schemes}
+
+    def intervals_runner() -> None:
+        for scheme in interval_schemes:
+            cli.train(model="national-intervals", scheme=scheme, write_results=True, track=True)
+
     return [
         Stage(
             "ingest",
@@ -550,6 +563,19 @@ def default_stages() -> list[Stage]:
                 "schemes": schemes,
                 "search_sha256": config.NATIONAL_SEARCH_SHA256,
                 "fixed": dict(config.NATIONAL_FIXED_PARAMS),
+            },
+        ),
+        Stage(
+            "train-intervals",
+            "National prediction intervals around the national model (decision M28).",
+            _call(intervals_runner),
+            inputs=(*model_inputs, *(f for s in interval_schemes for f in national_files(s)[:2])),
+            outputs=tuple(f for s in interval_schemes for f in interval_files[s][:3]),
+            sidecars=tuple(interval_files[s][3] for s in interval_schemes),
+            code=shared,
+            params={
+                "schemes": interval_schemes,
+                "method_sha256": config.NATIONAL_INTERVAL_SHA256,
             },
         ),
     ]

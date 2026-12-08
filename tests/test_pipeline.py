@@ -340,6 +340,7 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
         "train-baselines",
         "train-b3",
         "train-national",
+        "train-intervals",
     ]
     ee = next(s for s in default_stages() if s.name == "ee")
     assert ee.run is None
@@ -361,6 +362,23 @@ def test_each_output_is_hashed_by_one_stage_only() -> None:
     assert set(b3.outputs) <= set(baselines.sidecars)
     assert set(b3.outputs) <= set(stages["train-national"].inputs)
     assert "comparison_sha256" in b3.params
+
+
+def test_the_interval_stage_reads_the_national_model_and_names_the_fixed_method() -> None:
+    """National intervals (T4.1) wrap the national model's estimates, so they run after it and
+    rerun when its predictions or search table change, or when the method hash does (M28)."""
+    from wardpop.pipeline import default_stages
+
+    stages = {s.name: s for s in default_stages()}
+    intervals, national = stages["train-intervals"], stages["train-national"]
+    predictions = config.PROCESSED_DIR / "predictions"
+    for scheme in config.NATIONAL_INTERVAL_SCHEMES:
+        for name in (f"gbm_national_{scheme}.parquet", f"gbm_national_{scheme}_search.parquet"):
+            assert predictions / name in national.outputs
+            assert predictions / name in intervals.inputs
+        assert predictions / f"intervals_national_{scheme}.parquet" in intervals.outputs
+    assert not any("random_5fold" in p.name for p in intervals.outputs)
+    assert intervals.params["method_sha256"] == config.NATIONAL_INTERVAL_SHA256
 
 
 def test_the_ee_check_covers_every_province() -> None:

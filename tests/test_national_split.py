@@ -1,8 +1,9 @@
 """Pilot and national runs write to different places (task G1, R2 open questions 2 and 5).
 
 A synthetic country stands in for the real data: 52 districts in three provinces, six of them
-in the Western Cape (province code "1"), four wards each, so the real `folds` stage accepts
-it. The features table covers every ward, as the national table does.
+in the Western Cape (province code "1"), five wards each, so the real `folds` stage accepts
+it. The features table covers every ward, as the national table does. Every group the national
+intervals publish holds at least 30 wards, so their stage runs to the end (decision M25).
 
 The pilot files and the pilot half of `docs/results.md` (everything above `## National`) are
 seeded first. Every national run, by hand and through `wardpop all`, must leave them byte for
@@ -23,13 +24,14 @@ from wardpop import config
 from wardpop.cli import app
 from wardpop.ee import gridded
 from wardpop.ee.feature_groups import MODEL_FEATURES
-from wardpop.models import b3, baselines, tuning
+from wardpop.models import b3, baselines, quantile, tuning
 from wardpop.models.baselines import TARGET
 
 REPO = Path(__file__).resolve().parents[1]
 # Province code, province, number of districts. 52 district groups, as `check_folds` expects.
 PROVINCES = (("1", "WC", 6), ("2", "EC", 23), ("7", "GT", 23))
-WARDS_PER_DISTRICT = 4
+# Five, so the Western Cape holds 30 wards: a province under 30 stops the interval stage (M25).
+WARDS_PER_DISTRICT = 5
 TINY = (
     tuning.Setting(0, 2, 4, 10, 0.1, 20, 0.9, 0.8, 1.0),
     tuning.Setting(1, 3, 8, 10, 0.1, 30, 0.7, 1.0, 0.0),
@@ -80,6 +82,10 @@ def synthetic_country(seed: int = 0) -> tuple[pl.DataFrame, pl.DataFrame, pl.Dat
     data["building_count"] = count
     data["building_volume_m3"] = count * rng.uniform(50.0, 400.0, n)
     data["building_volume_built_m3"] = count * rng.uniform(40.0, 300.0, n)
+    # At least 10 buildings per km2 with small footprints makes every ward a rural village
+    # under the M25 rules. From 1 per km2, about 9% would be farmland, a pool under 30 wards
+    # that stops the interval stage.
+    data["building_count_per_km2"] = 10.0 + 0.9 * np.asarray(data["building_count_per_km2"])
     features = pl.DataFrame(
         {"ward_id": ids, "boundary_year": [2020] * n, **data},
         schema_overrides={"boundary_year": pl.Int16},
@@ -132,7 +138,7 @@ class Country:
         state: dict[str, bytes | str] = {"results.md": self.pilot_half()}
         for path in sorted(self.predictions.iterdir()):
             stem = path.name.split(".")[0]
-            if not stem.startswith(("baselines_national_", "gbm_national_")):
+            if not stem.startswith(("baselines_national_", "gbm_national_", "intervals_national_")):
                 state[path.name] = path.read_bytes()
         for path in sorted(self.release.rglob("*")):
             state[path.relative_to(self.root).as_posix()] = path.read_bytes()
@@ -156,6 +162,10 @@ def country(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Country:
     # it, with their own hash, as the T3.2 tests do.
     monkeypatch.setattr(tuning, "search_settings", lambda: TINY)
     monkeypatch.setattr(config, "NATIONAL_SEARCH_SHA256", tuning.search_sha256(TINY))
+    # The interval stage fits its quantile models about 150 times per scheme; fewer rounds
+    # stand in for the fixed 300, with their own method hash.
+    monkeypatch.setattr(config, "NATIONAL_INTERVAL_ROUNDS", 20)
+    monkeypatch.setattr(config, "NATIONAL_INTERVAL_SHA256", quantile.method_sha256())
     return Country(tmp_path)
 
 
@@ -191,13 +201,14 @@ def test_national_runs_by_hand_leave_every_pilot_file_and_section_alone(country:
 
 
 def test_all_runs_the_national_train_stages_then_skips_them(country: Country) -> None:
-    """`wardpop all` from the folds stage on: folds, national baselines, national model.
+    """`wardpop all` from the folds stage on: folds, national baselines, national model and
+    national intervals.
 
     It starts at `folds` because `ingest` needs the Stats SA files and `features` the Earth
     Engine exports; the features stage runs on national inputs in `test_pipeline.py`.
     """
     first = invoke("all", "--from", "folds")
-    for stage in ("folds", "train-baselines", "train-b3", "train-national"):
+    for stage in ("folds", "train-baselines", "train-b3", "train-national", "train-intervals"):
         line = next(x for x in first.splitlines() if x.startswith(stage))
         assert "RUN" in line, first
     # No comparison sums on disk: the B3 stage does nothing and says so.
@@ -207,11 +218,19 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         assert (country.predictions / f"gbm_national_{scheme}.parquet").is_file()
         assert "| B0b |" in country.section(f"national_baselines:{scheme}")
         assert "| LightGBM |" in country.section(f"national:{scheme}")
+    for scheme in config.NATIONAL_INTERVAL_SCHEMES:
+        assert (country.predictions / f"intervals_national_{scheme}.parquet").is_file()
+        section = country.section(f"national_intervals:{scheme}")
+        assert f"| All wards | {country.wards.height} |" in section
+        # Every group holds at least 30 wards, so every breakdown is published (M25, M27).
+        assert "| WC |" in section  # the province table, named as in the ward table
+        assert "| Rural village |" in section
+    assert not (country.predictions / "intervals_national_random_5fold.parquet").exists()
     assert country.pilot_state() == country.pilot_before
 
     again = invoke("all", "--from", "folds")
     assert "RUN" not in again, again
-    assert again.count("skip") == 4
+    assert again.count("skip") == 5
 
 
 def stage_line(output: str, stage: str) -> str:

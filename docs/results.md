@@ -576,3 +576,37 @@ The tables above hold the same numbers as the figures. Figures from `uv run ward
   distribution, second figure). Below those the order changes from fold to fold. Relative to its
   size, the spread is widest for night lights (0.031 to 0.064) and growth (0.011 to 0.023);
   shape and context ranges from 0.20 to 0.40.
+
+### National intervals, district-grouped 5-fold
+
+Not run yet. Filled by `uv run wardpop train --model national-intervals --scheme
+district_5fold` (task T4.1, decision M28). Six quantile LightGBM models per training set (the
+5, 10, 25, 75, 90 and 95% quantiles of log density) give each ward a band at 50, 80 and 90%.
+Each outer fold then gets one adjustment per level by conformalized quantile regression
+(decision M11): every ward outside the fold is predicted by quantile models trained on the
+folds other than the covered fold and its own, scored by how far its log density lies outside
+its band, and the adjustment is the score at the split-conformal rank. No model behind a fold's
+adjustment was trained on that fold or on the scored ward's district. The estimate inside each
+interval is the out-of-fold national estimate above, which the same code reproduces before it
+builds any interval. The quantile levels, the LightGBM settings (the pilot settings of decision
+M13, values in decision M19, with the quantile objective, 300 rounds, no search), the score,
+the rank rule, the grouping and the rule for which breakdowns are shown were fixed on 8
+December 2026, before the first run on real figures (decision M28). The coverage target at 90%
+is 88 to 92% (decision M11), and the result is published as measured (decision M27). If any
+group in a breakdown would hold fewer than 30 wards, nothing from the run is added here and the
+command stops (decision M25).
+
+<!-- national_intervals:district_5fold:start -->
+<!-- national_intervals:district_5fold:end -->
+
+### National intervals, leave one province out
+
+Not run yet. Filled by `uv run wardpop train --model national-intervals --scheme
+province_lopo`. The same method with provinces as folds: a province's adjustments come from the
+wards of the other eight provinces, each predicted by models trained on the seven provinces
+left. This shows how the intervals hold in a province the models never saw. The random 5-fold
+scheme gets no intervals, because its folds split districts, so calibration wards would share a
+district with the wards they calibrate (decision M28).
+
+<!-- national_intervals:province_lopo:start -->
+<!-- national_intervals:province_lopo:end -->
