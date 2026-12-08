@@ -1018,9 +1018,7 @@ def test_a_plain_export_deletes_a_residual_file_left_by_a_flagged_run(
     assert sorted(_all_files(out)) == sorted(pilot.FILES)
 
 
-def test_the_default_export_carries_no_residuals(
-    tmp_path: Path, inputs: tuple[Path, Path]
-) -> None:
+def test_the_default_export_carries_no_residuals(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     _real_geometry(inputs[1])
     _residuals(inputs[0], WARD_IDS)
     out = _write(tmp_path, inputs)

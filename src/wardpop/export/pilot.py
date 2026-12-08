@@ -13,9 +13,9 @@ No geometry is read or written, with one exception: `--with-private-map` also wr
 outlines to `private/wards_wc_simplified.geojson` for a map on localhost (task T5.4m, decision
 P11), and, when `data/processed/errors/` holds the T3.5 log errors, a per-ward residual layer to
 `private/ward_residuals.json` (no geometry, M25). Neither file is in the manifest and no public
-file mentions it. Ward polygons are not ours to redistribute (decision L2); a table keyed by ward code is allowed (L3). The wards file
-is read with only four attribute columns. The ward table is behind the preview login (decision
-O2); these files are not for a public page as they stand.
+file mentions it. Ward polygons are not ours to redistribute (decision L2); a table keyed by ward
+code is allowed (L3). The wards file is read with only four attribute columns. The ward table is
+behind the preview login (decision O2); these files are not for a public page as they stand.
 
 Rounding never narrows an interval: the low end is rounded down and the high end up. The
 estimate is rounded to the nearest person, so it stays inside its interval.

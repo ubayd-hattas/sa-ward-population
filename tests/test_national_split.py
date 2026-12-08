@@ -313,7 +313,7 @@ def test_a_pilot_scheme_on_the_national_table_is_refused(country: Country) -> No
     invoke("folds")
     table = baselines.load_table("pilot_wc")
     assert table.height == 6 * WARDS_PER_DISTRICT
-    with pytest.raises(baselines.BaselineError, match="national one.*province ZA"):
+    with pytest.raises(baselines.BaselineError, match=r"national one.*province ZA"):
         baselines.run_scope(table, "pilot_wc")
 
     # Run by hand it stops too, and writes no pilot file and no section.
