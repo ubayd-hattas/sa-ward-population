@@ -157,3 +157,74 @@ def write_private_map(
     target = private_dir / FILE_NAME
     target.write_text(json.dumps(collection, separators=(",", ":")) + "\n", encoding="utf-8")
     return target
+
+
+RESIDUALS_NOTICE = (
+    "PRIVATE: per-ward model errors for the localhost map. Do not publish, share or deploy."
+)
+RESIDUALS_FILE = "ward_residuals.json"
+ERRORS_DIRNAME = "errors"  # `data/processed/errors/`, written by `wardpop evaluate` (T3.5)
+RESIDUAL_SCHEME = "district_5fold"
+RESIDUAL_DEFINITION = (
+    "ln(model estimate) minus ln(Stats SA figure), national model, out-of-fold on the "
+    "district-grouped folds (decision M25). Above 0 means the estimate is above Stats SA's "
+    "figure. It does not show which figure is closer."
+)
+
+
+def read_residuals(errors_dir: Path, ward_ids: Collection[str], scheme: str) -> pl.DataFrame:
+    """Per-ward log errors for `ward_ids` from `errors_dir/residuals_<scheme>.parquet`.
+
+    Raises if the file is missing or any ward has no log error. No geometry is read.
+    """
+    path = errors_dir / f"residuals_{scheme}.parquet"
+    if not path.is_file():
+        raise PrivateMapError(f"missing {path.name}: run `uv run wardpop evaluate` first")
+    wanted = sorted(set(ward_ids))
+    frame = (
+        pl.read_parquet(path, columns=["ward_id", "boundary_year", "log_error"])
+        .filter(pl.col("ward_id").is_in(wanted) & (pl.col("boundary_year") == BOUNDARY_YEAR))
+        .sort("ward_id")
+    )
+    missing = sorted(set(wanted) - set(frame["ward_id"].to_list()))
+    if missing or frame["ward_id"].n_unique() != frame.height:
+        raise PrivateMapError(
+            f"{len(missing)} pilot wards have no log error in {path.name}"
+            + (f", for example {missing[0]}" if missing else "")
+        )
+    if not all(math.isfinite(v) for v in frame["log_error"].to_list()):
+        raise PrivateMapError(f"{path.name} holds a log error that is not a finite number")
+    return frame
+
+
+def write_private_residuals(
+    errors_dir: Path,
+    ward_ids: Collection[str],
+    out_dir: Path,
+    scheme: str = RESIDUAL_SCHEME,
+) -> Path:
+    """Write `<out_dir>/private/ward_residuals.json`: a log error per pilot ward, no geometry.
+
+    It sits beside the map outlines, outside the manifest, and is written only with the map
+    (decisions P11, M25). The map joins it to the outlines on `ward_code`.
+    """
+    frame = read_residuals(errors_dir, ward_ids, scheme)
+    document = {
+        "title": "Out-of-fold log errors of the national model, pilot wards (private)",
+        "private_notice": RESIDUALS_NOTICE,
+        "scheme": scheme,
+        "definition": RESIDUAL_DEFINITION,
+        "wards": [
+            {
+                "ward_code": str(ward_id),
+                "boundary_year": int(year),
+                "log_error": round(float(error), 6),
+            }
+            for ward_id, year, error in frame.iter_rows()
+        ],
+    }
+    private_dir = out_dir / "private"
+    private_dir.mkdir(parents=True, exist_ok=True)
+    target = private_dir / RESIDUALS_FILE
+    target.write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
+    return target

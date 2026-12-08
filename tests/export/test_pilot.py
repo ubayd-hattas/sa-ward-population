@@ -942,3 +942,88 @@ def test_importing_the_cli_and_the_export_loads_no_geometry_library() -> None:
     )
     run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     assert run.returncode == 0, f"loaded: {run.stdout} {run.stderr[-300:]}"
+
+
+# The private residual layer (decisions P11, M25) ------------------------------------------
+
+RESIDUAL_FILE = "private/ward_residuals.json"
+
+
+def _residuals(processed: Path, ids: list[str]) -> None:
+    folder = processed / "errors"
+    folder.mkdir()
+    pl.DataFrame(
+        {
+            "ward_id": ids,
+            "boundary_year": pl.Series([2020] * len(ids), dtype=pl.Int16),
+            "log_error": [0.01 * (i - 5) for i in range(len(ids))],
+        }
+    ).write_parquet(folder / "residuals_district_5fold.parquet")
+
+
+def _flagged(tmp_path: Path, inputs: tuple[Path, Path]) -> Path:
+    return pilot.write_pilot(
+        out_dir=tmp_path / "out",
+        processed_dir=inputs[0],
+        interim_dir=inputs[1],
+        today=datetime.date(2026, 12, 8),
+        with_private_map=True,
+    )
+
+
+def test_the_flag_writes_the_residual_layer_under_private_outside_the_manifest(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    _residuals(inputs[0], [*WARD_IDS, "20000001"])  # a ward outside the pilot is left out
+    out = _flagged(tmp_path, inputs)
+    assert sorted(_all_files(out)) == sorted([*pilot.FILES, MAP_FILE, RESIDUAL_FILE])
+    document = _load(out, RESIDUAL_FILE)
+    assert [w["ward_code"] for w in document["wards"]] == WARD_IDS
+    assert document["wards"][0]["log_error"] == pytest.approx(-0.05)
+    assert {k for w in document["wards"] for k in w} == {"ward_code", "boundary_year", "log_error"}
+    assert "coordinates" not in json.dumps(document)
+    for name in pilot.PUBLIC_FILES:
+        text = (out / name).read_text(encoding="utf-8").lower()
+        assert "ward_residuals" not in text
+    assert pilot.check_release(out) == []
+
+
+def test_the_flag_without_a_residual_file_writes_the_map_alone(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    out = _flagged(tmp_path, inputs)
+    assert sorted(_all_files(out)) == sorted([*pilot.FILES, MAP_FILE])
+
+
+def test_a_residual_file_missing_a_pilot_ward_stops_the_export(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    _residuals(inputs[0], WARD_IDS[:-1])
+    with pytest.raises(pilot.ExportError, match="no log error"):
+        _flagged(tmp_path, inputs)
+
+
+def test_a_plain_export_deletes_a_residual_file_left_by_a_flagged_run(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    _residuals(inputs[0], WARD_IDS)
+    out = _flagged(tmp_path, inputs)
+    assert (out / RESIDUAL_FILE).is_file()
+    _write(tmp_path, inputs)
+    assert not (out / RESIDUAL_FILE).exists()
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+
+
+def test_the_default_export_carries_no_residuals(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _real_geometry(inputs[1])
+    _residuals(inputs[0], WARD_IDS)
+    out = _write(tmp_path, inputs)
+    assert sorted(_all_files(out)) == sorted(pilot.FILES)
+    for name in pilot.FILES:
+        assert "residual" not in (out / name).read_text(encoding="utf-8").lower()
