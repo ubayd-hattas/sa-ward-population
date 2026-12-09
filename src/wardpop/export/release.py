@@ -230,7 +230,9 @@ COLUMNS: tuple[Column, ...] = (
         "fraction",
         "(estimate - reference_population) / reference_population, from the two rounded "
         "figures, as a fraction to 4 decimals: 0.12 means 12%. Shows where two independent "
-        "estimates differ, not which is closer. Empty when reference_population is 0.",
+        "estimates differ, not which is closer. Empty when reference_population is 0. "
+        "Derived from Stats SA's figure, so it stays under Stats SA's terms of use, as "
+        "reference_population does (LICENSE-DATA.md, decisions L1 and L7).",
         nullable=True,
     ),
     Column(
