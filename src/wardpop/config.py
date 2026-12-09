@@ -270,7 +270,9 @@ NATIONAL_INTERVAL_SHA256 = "a67f559a2bc35c9a34bdf97375a76c5ca904eb9ab25c503a4207
 # - Score, rank rule, municipality rules and interval rule: M23's, unchanged, per outer fold.
 # - Constrained variant (M16) on `district_5fold` only: proportional scaling, whole people by
 #   largest remainder of the total rounded half up.
-# - Publication: overall counts only (W11); under 30 municipalities nothing is published (M25).
+# - Publication: overall counts only (W11); under 30 municipalities, or with every total below
+#   its interval or every total above it, nothing is published (M25).
+# - The code that turns predictions into widths, intervals and counts is in the hash too.
 # SHA-256 of `models.municipal_national.method_document()`. The run refuses any other, and a
 # test pins it.
-NATIONAL_MUNICIPAL_SHA256 = "7221f332d973fba03532a872836bfcc096ad207131f32e1f5df365a96e5bd226"
+NATIONAL_MUNICIPAL_SHA256 = "1b55c9c321827214a4ff02f69563b87adaee2bb6fd0ae524bb05ffb621ea1c3b"

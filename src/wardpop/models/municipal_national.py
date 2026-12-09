@@ -33,7 +33,8 @@ whole municipalities measures how ward errors combine, whatever they do.
 
 Publication (W11, M25): only overall counts, the Stats SA totals inside, below and above their
 interval and the median width. No per-fold or per-municipality outcome, estimate, interval or
-difference goes into `docs/results.md`. With fewer than 30 municipalities nothing goes there.
+difference goes into `docs/results.md`. With fewer than 30 municipalities, or with every total
+below its interval or every total above it, nothing goes there (M25).
 """
 
 import datetime
@@ -54,6 +55,7 @@ from wardpop.export.pilot import ExportError, round_interval
 from wardpop.models import constrain, municipal
 from wardpop.models.baselines import TARGET, _sha256
 from wardpop.models.conformal import LEVEL, Fitter, conformal_rank, gbm_fitter
+from wardpop.validation.metrics import log_errors
 
 OUTPUT_STEM = "municipal_national"
 CONSTRAINED_STEM = "constrained_national"
@@ -81,8 +83,9 @@ INTERVAL_RULE = (
 )
 PUBLICATION_RULE = (
     "W11: overall counts only (inside, below, above, median width); no per-fold or "
-    "per-municipality row; M25: under 30 municipalities the private files are written, "
-    "nothing goes into results.md and the command stops for Ubayd"
+    "per-municipality row; M25: under 30 municipalities, or every total below its interval, "
+    "or every total above it, the private files are written, nothing goes into results.md and "
+    "the command stops for Ubayd; every total inside stays publishable"
 )
 
 # Set only by tests: lets `run_national_municipal` take a stand-in inner model.
@@ -126,6 +129,18 @@ def method_document() -> dict[str, object]:
             _source_sha256(constrain.whole_total),
             _source_sha256(constrain.largest_remainder),
         ],
+        # The code that turns predictions into widths, intervals and counts: any edit to it
+        # changes the hash.
+        "code_sha256": {
+            "inner_predictions": _source_sha256(inner_predictions),
+            "municipal_totals": _source_sha256(municipal.municipal_totals),
+            "calibration_widths": _source_sha256(municipal.calibration_widths),
+            "conformal_quantile": _source_sha256(conformal.conformal_quantile),
+            "log_scores": _source_sha256(conformal.log_scores),
+            "log_errors": _source_sha256(log_errors),
+            "summary_table": _source_sha256(summary_table),
+            "constrain": _source_sha256(constrain.constrain),
+        },
         "total_tolerance": TOTAL_TOLERANCE,
         "publication_rule": PUBLICATION_RULE,
         "min_public_municipalities": MIN_PUBLIC_MUNICIPALITIES,
@@ -198,14 +213,6 @@ def calibrate(table: pl.DataFrame, scheme: str, fit: Fitter = gbm_fitter) -> pl.
     return pl.concat(
         [inner_predictions(rows, scheme, fold, fit) for fold in _folds(rows, scheme)]
     ).sort("calibrates_fold", "ward_id")
-
-
-def municipal_width(scores: list[float], level: float = LEVEL) -> float:
-    """The k-th smallest of the scores, k = ceil((n + 1) x level), as `calibration_widths` uses."""
-    values = sorted(scores)
-    if any(not (math.isfinite(v) and v >= 0) for v in values):
-        raise MunicipalNationalError("scores must be finite and at least 0")
-    return values[conformal_rank(len(values), level) - 1]
 
 
 # Intervals and summary ---------------------------------------------------------------------
@@ -336,11 +343,39 @@ def summary_table(intervals: pl.DataFrame, widths: pl.DataFrame) -> pl.DataFrame
 
 
 def publication_stops(summary: pl.DataFrame) -> list[str]:
-    """Why nothing may go into results.md (M25). Empty if the overall counts may."""
-    overall = int(summary.filter(pl.col("fold").is_null())["municipalities"][0])
-    if overall < MIN_PUBLIC_MUNICIPALITIES:
-        return [f"{overall} municipalities, fewer than {MIN_PUBLIC_MUNICIPALITIES}"]
-    return []
+    """Why nothing may go into results.md (M25). Empty if the overall counts may.
+
+    Under 30 municipalities one municipality moves the count by more than 3.3 points. If every
+    total falls below its interval, or every one above, the counts give each municipality's
+    direction. Every total inside stays publishable, as in the pilot (W11).
+    """
+    overall = summary.filter(pl.col("fold").is_null()).row(0, named=True)
+    n = int(overall["municipalities"])
+    stops = []
+    if n < MIN_PUBLIC_MUNICIPALITIES:
+        stops.append(f"{n} municipalities, fewer than {MIN_PUBLIC_MUNICIPALITIES}")
+    for side in ("below", "above"):
+        if int(overall[side]) == n:
+            stops.append(f"every one of the {n} municipal totals falls {side} its interval")
+    return stops
+
+
+def fold_diagnostics(intervals: pl.DataFrame) -> list[dict[str, object]]:
+    """Per outer fold, the width beside the median absolute municipal log error of the
+    published estimates. Private (meta file only): it shows whether a fold's width, set by the
+    pilot-setting inner models, is wider or narrower than the T3.2 estimates' own error there.
+    """
+    errors = intervals.with_columns(
+        (pl.col("statssa_total").log() - pl.col("predicted").log()).abs().alias("error")
+    )
+    return [
+        {
+            "fold": int(fold),
+            "width_log": float(part["width_log"][0]),
+            "median_abs_log_error": float(statistics.median(part["error"].to_list())),
+        }
+        for (fold,), part in errors.sort("fold").group_by(["fold"], maintain_order=True)
+    ]
 
 
 # Running on the stored files ---------------------------------------------------------------
@@ -454,6 +489,13 @@ def run_national_municipal(scheme: str, fit: Fitter | None = None) -> MunicipalR
     table = tuning.load_national_table(scheme).drop_nulls(scheme)
     if set(stored["ward_id"].to_list()) != set(table["ward_id"].to_list()):
         raise MunicipalNationalError("the stored estimates cover other wards than the features")
+    folds = stored.select("ward_id", "fold").join(
+        table.select("ward_id", pl.col(scheme).cast(pl.Int8).alias("table_fold")),
+        on="ward_id",
+        validate="1:1",
+    )
+    if (folds["fold"] != folds["table_fold"]).any():
+        raise MunicipalNationalError("a stored estimate's fold is not its fold in the folds file")
     census = _read_census()
     wards = _read_wards()
     population = table.select("ward_id", TARGET)
@@ -488,9 +530,7 @@ def run_national_municipal(scheme: str, fit: Fitter | None = None) -> MunicipalR
         calibration.with_columns(*keys).select(*schemas.NATIONAL_MUNICIPAL_CALIBRATION.columns)
     )
     scores_out: pl.DataFrame = schemas.NATIONAL_MUNICIPAL_SCORES.validate(
-        scores.with_columns(pl.lit(scheme).alias("scheme")).select(
-            *schemas.NATIONAL_MUNICIPAL_SCORES.columns
-        )
+        scores.with_columns(*keys).select(*schemas.NATIONAL_MUNICIPAL_SCORES.columns)
     )
     constrained_out: pl.DataFrame | None = None
     constrained_munis = None
@@ -529,6 +569,7 @@ def run_national_municipal(scheme: str, fit: Fitter | None = None) -> MunicipalR
         "constrained_municipalities": constrained_munis,
         "publication_stops": stops,
         "summary": summary.to_dicts(),
+        "fold_diagnostics": fold_diagnostics(intervals),
     }
     paths[0].parent.mkdir(parents=True, exist_ok=True)
     intervals.write_parquet(paths[0])
@@ -550,8 +591,9 @@ def summary_markdown(run: MunicipalRun) -> str:
     if stops:
         raise MunicipalNationalError(
             f"no municipal summary can go into docs/results.md: {'; '.join(stops)}. The private "
-            "files are written, and nothing was added to results.md. A small count could single "
-            "out a municipality, so this stops here for Ubayd (decision M25)."
+            "files are written, and nothing was added to results.md. A small count, or an outcome "
+            "all on one side, could single out a municipality, so this stops here for Ubayd "
+            "(decision M25)."
         )
     scheme = str(run.meta["scheme"])
     pct = f"{100 * LEVEL:.0f}%"

@@ -658,6 +658,7 @@ NATIONAL_MUNICIPAL_CALIBRATION = pa.DataFrameSchema(
 # One score per municipality and covered fold: |ln(actual_M) - ln(pred_M)|.
 NATIONAL_MUNICIPAL_SCORES = pa.DataFrameSchema(
     {
+        "boundary_year": _boundary_year(2020),
         "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
         "calibrates_fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
         "muni_code": pa.Column(pl.String, pa.Check.str_matches(_MUNI_CODE)),

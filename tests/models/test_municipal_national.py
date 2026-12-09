@@ -92,20 +92,21 @@ def _oracle(train: pl.DataFrame) -> conformal.Predictor:
 
 
 def test_rank_rule_by_hand() -> None:
+    """`conformal_quantile`, which `calibration_widths` calls for every fold's width."""
     # n = 9: k = ceil(10 x 0.9) = 9, the largest.
     nine = [0.9, 0.1, 0.5, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6]
-    assert mn.municipal_width(nine) == 0.9
+    assert conformal.conformal_quantile(nine, mn.LEVEL) == 0.9
     # n = 19: k = ceil(20 x 0.9) = 18, the second largest.
     nineteen = [i / 100 for i in range(19)]
-    assert mn.municipal_width(nineteen) == 0.17
+    assert conformal.conformal_quantile(nineteen, mn.LEVEL) == 0.17
     # n = 30: k = ceil(31 x 0.9) = ceil(27.9) = 28.
     thirty = [float(i) for i in range(30)]
-    assert mn.municipal_width(thirty) == 27.0
+    assert conformal.conformal_quantile(thirty, mn.LEVEL) == 27.0
     # n = 4: k = 5 > 4, no finite 90% width.
     with pytest.raises(conformal.ConformalError):
-        mn.municipal_width([0.1, 0.2, 0.3, 0.4])
-    with pytest.raises(mn.MunicipalNationalError):
-        mn.municipal_width([0.1, math.inf] * 10)
+        conformal.conformal_quantile([0.1, 0.2, 0.3, 0.4], mn.LEVEL)
+    with pytest.raises(conformal.ConformalError):
+        conformal.conformal_quantile([0.1, math.inf] * 10, mn.LEVEL)
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
@@ -214,21 +215,96 @@ def test_a_folds_own_population_never_moves_its_width(table: pl.DataFrame) -> No
     assert width(changed) == width(table)
 
 
-def test_the_outer_estimates_never_move_a_width(table: pl.DataFrame) -> None:
-    calibration = mn.calibrate(table, "district_5fold", _oracle)
-    widths, _ = municipal.calibration_widths(
-        calibration, _ward_table(table), table.select("ward_id", TARGET)
+def test_the_outer_estimates_never_move_a_width(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, table: pl.DataFrame
+) -> None:
+    """The whole run twice: the second time the stored out-of-fold estimates are ten times
+    larger. The widths must not move; only the intervals around the estimates do."""
+    _install(monkeypatch, tmp_path, table)
+    scheme = "district_5fold"
+
+    def widths() -> list[tuple[int, float]]:
+        run = mn.run_national_municipal(scheme)
+        rows = run.summary.filter(pl.col("fold").is_not_null()).sort("fold")
+        return list(zip(rows["fold"].to_list(), rows["width_log"].to_list(), strict=True))
+
+    first = widths()
+    path = errors.predictions_path(scheme)
+    stored = pl.read_parquet(path)
+    stored.with_columns(pl.col("predicted") * 10).write_parquet(path)
+    # The ward intervals are made around the stored estimates, so their meta follows them.
+    meta_path = quantile.output_paths(scheme)[3]
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["national_predictions_sha256"] = baselines._sha256(path)
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    second = widths()
+    assert second == first
+    intervals = pl.read_parquet(mn.output_paths(scheme)[0])
+    sums = (
+        stored.join(_ward_table(table), on="ward_id")
+        .group_by("muni_code")
+        .agg(pl.col("predicted").sum())
     )
-    base = table.select(
-        "ward_id",
-        pl.col("district_5fold").alias("fold"),
-        (PEOPLE_PER_BUILDING * pl.col("building_count")).alias("predicted"),
+    expected = dict(sums.iter_rows())
+    for muni, predicted in zip(intervals["muni_code"], intervals["predicted"], strict=True):
+        assert predicted == pytest.approx(10 * expected[muni], rel=1e-12)
+
+
+def _summary_case(totals: list[float]) -> pl.DataFrame:
+    """Six municipalities in fold 0, each with the interval 100 to 200 around 150."""
+    n = len(totals)
+    return pl.DataFrame(
+        {
+            "muni_code": [f"M{i}" for i in range(n)],
+            "fold": pl.Series([0] * n, dtype=pl.Int8),
+            "predicted": [150.0] * n,
+            "interval_low": [100] * n,
+            "interval_high": [200] * n,
+            "statssa_total": totals,
+        }
     )
-    args = (_ward_table(table), table.select("ward_id", TARGET), widths, "district_5fold")
-    one = mn.national_intervals(base, *args)
-    two = mn.national_intervals(base.with_columns(pl.col("predicted") * 2), *args)
-    assert one["width_log"].to_list() == two["width_log"].to_list()
-    assert two["predicted"].to_list() == pytest.approx([2 * p for p in one["predicted"]])
+
+
+SUMMARY_WIDTHS = pl.DataFrame(
+    {"fold": [0], "calibration_municipalities": [40], "width_log": [0.4]},
+    schema={"fold": pl.Int8, "calibration_municipalities": pl.Int64, "width_log": pl.Float64},
+)
+
+
+def test_coverage_counts_by_hand() -> None:
+    # Two below, one above, and three inside: on the low end, on the high end and between.
+    # An end counts as inside, so a strict comparison turned into <= or >= fails here, and so
+    # does a swap of below and above (2 against 1).
+    intervals = _summary_case([99.0, 50.0, 201.0, 100.0, 200.0, 150.0])
+    summary = mn.summary_table(intervals, SUMMARY_WIDTHS)
+    for row in summary.iter_rows(named=True):  # the fold row and the overall row agree
+        assert (row["municipalities"], row["below"], row["above"], row["inside"]) == (6, 2, 1, 3)
+        assert row["coverage"] == pytest.approx(0.5)
+        assert row["median_width_pct"] == pytest.approx(100 / 150)
+    assert summary.filter(pl.col("fold") == 0)["width_log"][0] == 0.4
+    assert summary.filter(pl.col("fold").is_null())["width_log"][0] is None
+
+
+def test_an_outcome_all_on_one_side_stops_publication() -> None:
+    many = 30
+    below = mn.summary_table(_summary_case([99.0] * many), SUMMARY_WIDTHS)
+    assert mn.publication_stops(below) == [
+        f"every one of the {many} municipal totals falls below its interval"
+    ]
+    above = mn.summary_table(_summary_case([201.0] * many), SUMMARY_WIDTHS)
+    assert mn.publication_stops(above) == [
+        f"every one of the {many} municipal totals falls above its interval"
+    ]
+    # Every total inside stays publishable, as in the pilot (W11); so does a mix.
+    inside = mn.summary_table(_summary_case([150.0] * many), SUMMARY_WIDTHS)
+    assert mn.publication_stops(inside) == []
+    mixed = mn.summary_table(_summary_case([99.0] * (many - 1) + [201.0]), SUMMARY_WIDTHS)
+    assert mn.publication_stops(mixed) == []
+    small = mn.summary_table(_summary_case([99.0] * 5), SUMMARY_WIDTHS)
+    assert mn.publication_stops(small) == [
+        "5 municipalities, fewer than 30",
+        "every one of the 5 municipal totals falls below its interval",
+    ]
 
 
 def test_a_municipality_split_across_folds_is_refused(table: pl.DataFrame) -> None:
@@ -372,6 +448,37 @@ def test_the_rank_rule_and_rounding_code_are_part_of_the_hash(
 
     monkeypatch.setattr(constrain, "whole_total", nearest)
     assert mn.method_sha256() != before
+    monkeypatch.undo()
+
+    # The code between predictions and counts is in the hash too (review of PR #85).
+    def other(*args: object) -> None:
+        return None
+
+    for module, name in (
+        (mn, "inner_predictions"),
+        (mn, "summary_table"),
+        (municipal, "municipal_totals"),
+        (municipal, "calibration_widths"),
+        (conformal, "conformal_quantile"),
+        (conformal, "log_scores"),
+        (mn, "log_errors"),
+        (constrain, "constrain"),
+    ):
+        monkeypatch.setattr(module, name, other)
+        assert mn.method_sha256() != before, name
+        monkeypatch.undo()
+    assert mn.method_sha256() == before
+
+
+def test_the_markdown_refuses_an_outcome_all_on_one_side() -> None:
+    summary = mn.summary_table(_summary_case([201.0] * 40), SUMMARY_WIDTHS)
+    run = mn.MunicipalRun(
+        summary,
+        {"scheme": "district_5fold", "publication_stops": mn.publication_stops(summary)},
+        Path("unused.parquet"),
+    )
+    with pytest.raises(mn.MunicipalNationalError, match="decision M25"):
+        mn.summary_markdown(run)
 
 
 def test_a_stand_in_inner_model_needs_the_test_flag() -> None:
