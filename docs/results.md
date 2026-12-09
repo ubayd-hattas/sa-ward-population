@@ -579,7 +579,7 @@ The tables above hold the same numbers as the figures. Figures from `uv run ward
 
 ### National intervals, district-grouped 5-fold
 
-Not run yet. Filled by `uv run wardpop train --model national-intervals --scheme
+Run on 9 December 2026 (`wardpop all`) by `uv run wardpop train --model national-intervals --scheme
 district_5fold` (task T4.1, decision M28). Six quantile LightGBM models per training set (the
 5, 10, 25, 75, 90 and 95% quantiles of log density) give each ward a band at 50, 80 and 90%.
 Each outer fold then gets one adjustment per level by conformalized quantile regression
@@ -597,11 +597,54 @@ group in a breakdown would hold fewer than 30 wards, nothing from the run is add
 command stops (decision M25).
 
 <!-- national_intervals:district_5fold:start -->
+National intervals, district-grouped 5-fold (primary). Out-of-fold 50%, 80% and 90% intervals for all 4468 wards, around the national model estimates above, by conformalized quantile regression (decision M28). Coverage counts a ward when Stats SA's figure lies inside its interval, ends included. It was measured in held-out districts: no model behind a ward's interval or its fold's adjustment trained on the ward's fold.
+
+| Scope | Wards | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|
+| All wards | 4468 | 51.9% (1146, 1003) | 81.0% (467, 383) | 90.9% (232, 175) | 51.6% / 81.0% / 90.9% | 37% / 73% / 100% |
+| Outside the Western Cape | 4062 | 51.7% (1091, 870) | 81.2% (452, 312) | 90.9% (225, 144) | 51.4% / 81.2% / 90.9% | 36% / 72% / 98% |
+
+| Fold | Wards | Calibration wards | Adjustment, log (50% / 80% / 90%) | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 913 | 3555 | +0.031 / +0.073 / +0.115 | 46.7% (333, 154) | 77.4% (162, 44) | 88.6% (87, 17) | 46.3% / 77.4% / 88.6% | 34% / 73% / 99% |
+| 1 | 856 | 3612 | +0.041 / +0.078 / +0.106 | 57.1% (146, 221) | 86.7% (40, 74) | 94.9% (11, 33) | 56.4% / 86.7% / 94.9% | 38% / 73% / 98% |
+| 2 | 943 | 3525 | +0.041 / +0.089 / +0.124 | 53.3% (264, 176) | 82.1% (105, 64) | 92.3% (47, 26) | 53.3% / 82.0% / 92.3% | 39% / 74% / 104% |
+| 3 | 904 | 3564 | +0.037 / +0.084 / +0.104 | 51.9% (280, 155) | 81.6% (113, 53) | 90.2% (60, 29) | 51.4% / 81.6% / 90.2% | 37% / 75% / 99% |
+| 4 | 852 | 3616 | +0.034 / +0.061 / +0.093 | 50.7% (123, 297) | 77.1% (47, 148) | 88.6% (27, 70) | 50.6% / 77.1% / 88.6% | 39% / 72% / 100% |
+
+| Province | Wards | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|
+| WC | 406 | 53.7% (55, 133) | 78.8% (15, 71) | 90.6% (7, 31) | 53.4% / 78.8% / 90.6% | 47% / 91% / 124% |
+| EC | 710 | 48.2% (221, 147) | 79.4% (100, 46) | 89.9% (48, 24) | 47.6% / 79.4% / 89.9% | 35% / 69% / 95% |
+| NC | 232 | 41.8% (95, 40) | 75.0% (47, 11) | 84.9% (31, 4) | 41.8% / 75.0% / 84.9% | 56% / 116% / 169% |
+| FS | 319 | 56.7% (97, 41) | 85.0% (35, 13) | 95.6% (12, 2) | 56.4% / 85.0% / 95.6% | 41% / 81% / 109% |
+| KZN | 901 | 55.0% (200, 205) | 83.2% (72, 79) | 92.1% (31, 40) | 54.5% / 83.2% / 92.1% | 34% / 67% / 89% |
+| NW | 403 | 47.1% (143, 70) | 77.9% (67, 22) | 90.1% (32, 8) | 47.1% / 77.9% / 90.1% | 36% / 80% / 107% |
+| GT | 529 | 49.0% (77, 193) | 77.7% (36, 82) | 87.3% (22, 45) | 49.0% / 77.7% / 87.3% | 40% / 80% / 109% |
+| MP | 400 | 48.5% (109, 97) | 80.2% (43, 36) | 89.8% (24, 17) | 48.5% / 80.0% / 89.8% | 35% / 69% / 94% |
+| LIM | 568 | 60.2% (149, 77) | 86.8% (52, 23) | 94.9% (25, 4) | 59.7% / 86.8% / 94.9% | 34% / 68% / 92% |
+
+| Settlement type | Wards | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|
+| Dense small-structure | 1090 | 50.7% (245, 292) | 81.4% (76, 127) | 92.2% (18, 67) | 50.3% / 81.4% / 92.2% | 34% / 67% / 92% |
+| Suburban | 360 | 50.0% (94, 86) | 78.1% (47, 32) | 87.5% (30, 15) | 49.4% / 78.1% / 87.5% | 50% / 100% / 134% |
+| Small town | 460 | 53.0% (115, 101) | 80.0% (56, 36) | 88.3% (37, 17) | 53.0% / 79.8% / 88.3% | 42% / 76% / 101% |
+| Rural village | 2036 | 53.5% (530, 417) | 82.3% (208, 153) | 92.0% (96, 67) | 53.1% / 82.3% / 92.0% | 35% / 69% / 93% |
+| Farmland | 489 | 50.5% (144, 98) | 80.4% (70, 26) | 90.2% (45, 3) | 50.5% / 80.4% / 90.2% | 56% / 114% / 189% |
+| Types with fewer than 30 wards each, pooled | 33 | 18.2% (18, 9) | 42.4% (10, 9) | 63.6% (6, 6) | 18.2% / 42.4% / 63.6% | 117% / 313% / 978% |
+
+Coverage of the 90% interval over all 4468 wards is 90.9%, inside the 88 to 92% target (decision M11). It is published as measured (decision M27). The 50% and 80% intervals and every breakdown have no mark.
+
+Each level has its own quantile models and its own adjustment, so a ward's narrower interval need not lie inside its wider one. Adjustments are in log density; above 0 widens the quantile band, below 0 narrows it.
+
+Wards whose band a negative adjustment emptied, set to its midpoint (50% / 80% / 90%): 0 / 0 / 0. Wards with an end moved out to the estimate (50% / 80% / 90%): 277 / 9 / 2. Coverage before widening counts a ward inside the adjusted band alone, before either step, with an emptied band covering no ward. Both steps only widen an interval, so the published coverage is never below it.
+
+The interval covers model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself. A difference between a model estimate and Stats SA's figure shows that two methods disagree. It does not show which is closer.
 <!-- national_intervals:district_5fold:end -->
 
 ### National intervals, leave one province out
 
-Not run yet. Filled by `uv run wardpop train --model national-intervals --scheme
+Run on 9 December 2026 (`wardpop all`) by `uv run wardpop train --model national-intervals --scheme
 province_lopo`. The same method with provinces as folds: a province's adjustments come from the
 wards of the other eight provinces, each predicted by models trained on the seven provinces
 left. This shows how the intervals hold in a province the models never saw. The random 5-fold
@@ -609,6 +652,55 @@ scheme gets no intervals, because its folds split districts, so calibration ward
 district with the wards they calibrate (decision M28).
 
 <!-- national_intervals:province_lopo:start -->
+National intervals, leave one province out. Out-of-fold 50%, 80% and 90% intervals for all 4468 wards, around the national model estimates above, by conformalized quantile regression (decision M28). Coverage counts a ward when Stats SA's figure lies inside its interval, ends included. It was measured in held-out provinces: no model behind a ward's interval or its fold's adjustment trained on the ward's fold.
+
+| Scope | Wards | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|
+| All wards | 4468 | 52.6% (1109, 1011) | 82.5% (422, 361) | 91.6% (203, 174) | 52.3% / 82.5% / 91.6% | 42% / 82% / 110% |
+| Outside the Western Cape | 4062 | 52.7% (1073, 850) | 82.8% (407, 292) | 91.7% (201, 138) | 52.4% / 82.8% / 91.7% | 41% / 81% / 108% |
+
+| Fold | Wards | Calibration wards | Adjustment, log (50% / 80% / 90%) | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 406 | 4062 | +0.052 / +0.102 / +0.158 | 51.5% (36, 161) | 79.3% (15, 69) | 90.6% (2, 36) | 51.5% / 79.3% / 90.6% | 53% / 102% / 145% |
+| 1 | 710 | 3758 | +0.062 / +0.117 / +0.149 | 47.0% (250, 126) | 79.6% (108, 37) | 92.0% (41, 16) | 47.0% / 79.6% / 92.0% | 39% / 74% / 99% |
+| 2 | 232 | 4236 | +0.045 / +0.094 / +0.116 | 44.0% (101, 29) | 65.9% (70, 9) | 76.7% (50, 4) | 44.0% / 65.9% / 76.7% | 54% / 107% / 163% |
+| 3 | 319 | 4149 | +0.048 / +0.093 / +0.133 | 58.3% (103, 30) | 85.9% (40, 5) | 95.9% (10, 3) | 58.3% / 85.9% / 95.9% | 43% / 83% / 110% |
+| 4 | 901 | 3567 | +0.073 / +0.157 / +0.203 | 55.7% (240, 159) | 87.1% (67, 49) | 94.9% (20, 26) | 55.3% / 87.1% / 94.9% | 40% / 80% / 109% |
+| 5 | 403 | 4065 | +0.055 / +0.103 / +0.127 | 53.3% (124, 64) | 84.6% (38, 24) | 92.6% (25, 5) | 52.6% / 84.6% / 92.6% | 42% / 80% / 110% |
+| 6 | 529 | 3939 | +0.044 / +0.099 / +0.145 | 38.6% (41, 284) | 71.8% (26, 123) | 85.1% (15, 64) | 38.4% / 71.8% / 85.1% | 46% / 93% / 128% |
+| 7 | 400 | 4068 | +0.051 / +0.107 / +0.126 | 53.5% (88, 98) | 82.0% (36, 36) | 89.0% (25, 19) | 53.2% / 82.0% / 89.0% | 38% / 77% / 100% |
+| 8 | 568 | 3900 | +0.058 / +0.109 / +0.140 | 67.3% (126, 60) | 94.5% (22, 9) | 97.2% (15, 1) | 66.9% / 94.5% / 97.2% | 42% / 82% / 108% |
+
+| Province | Wards | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|
+| WC | 406 | 51.5% (36, 161) | 79.3% (15, 69) | 90.6% (2, 36) | 51.5% / 79.3% / 90.6% | 53% / 102% / 145% |
+| EC | 710 | 47.0% (250, 126) | 79.6% (108, 37) | 92.0% (41, 16) | 47.0% / 79.6% / 92.0% | 39% / 74% / 99% |
+| NC | 232 | 44.0% (101, 29) | 65.9% (70, 9) | 76.7% (50, 4) | 44.0% / 65.9% / 76.7% | 54% / 107% / 163% |
+| FS | 319 | 58.3% (103, 30) | 85.9% (40, 5) | 95.9% (10, 3) | 58.3% / 85.9% / 95.9% | 43% / 83% / 110% |
+| KZN | 901 | 55.7% (240, 159) | 87.1% (67, 49) | 94.9% (20, 26) | 55.3% / 87.1% / 94.9% | 40% / 80% / 109% |
+| NW | 403 | 53.3% (124, 64) | 84.6% (38, 24) | 92.6% (25, 5) | 52.6% / 84.6% / 92.6% | 42% / 80% / 110% |
+| GT | 529 | 38.6% (41, 284) | 71.8% (26, 123) | 85.1% (15, 64) | 38.4% / 71.8% / 85.1% | 46% / 93% / 128% |
+| MP | 400 | 53.5% (88, 98) | 82.0% (36, 36) | 89.0% (25, 19) | 53.2% / 82.0% / 89.0% | 38% / 77% / 100% |
+| LIM | 568 | 67.3% (126, 60) | 94.5% (22, 9) | 97.2% (15, 1) | 66.9% / 94.5% / 97.2% | 42% / 82% / 108% |
+
+| Settlement type | Wards | 50% interval: coverage (below, above) | 80% interval: coverage (below, above) | 90% interval: coverage (below, above) | Coverage before widening (50% / 80% / 90%) | Median width, % of the estimate (50% / 80% / 90%) |
+|---|---|---|---|---|---|---|
+| Dense small-structure | 1090 | 46.1% (224, 363) | 81.6% (53, 148) | 91.7% (15, 76) | 45.8% / 81.6% / 91.7% | 39% / 77% / 103% |
+| Suburban | 360 | 52.5% (67, 104) | 80.8% (39, 30) | 91.4% (22, 9) | 52.2% / 80.8% / 91.4% | 56% / 111% / 162% |
+| Small town | 460 | 58.9% (96, 93) | 86.7% (30, 31) | 91.3% (22, 18) | 58.0% / 86.7% / 91.3% | 46% / 84% / 114% |
+| Rural village | 2036 | 55.2% (565, 347) | 84.1% (202, 122) | 93.3% (81, 55) | 55.1% / 84.1% / 93.3% | 39% / 78% / 103% |
+| Farmland | 489 | 52.8% (137, 94) | 79.6% (79, 21) | 89.0% (47, 7) | 52.8% / 79.6% / 89.0% | 61% / 123% / 207% |
+| Types with fewer than 30 wards each, pooled | 33 | 9.1% (20, 10) | 15.2% (19, 9) | 24.2% (16, 9) | 9.1% / 15.2% / 24.2% | 73% / 229% / 550% |
+
+Coverage of the 90% interval over all 4468 wards is 91.6%, inside the 88 to 92% target (decision M11). It is published as measured (decision M27). The 50% and 80% intervals and every breakdown have no mark.
+
+Each level has its own quantile models and its own adjustment, so a ward's narrower interval need not lie inside its wider one. Adjustments are in log density; above 0 widens the quantile band, below 0 narrows it.
+
+Wards whose band a negative adjustment emptied, set to its midpoint (50% / 80% / 90%): 0 / 0 / 0. Wards with an end moved out to the estimate (50% / 80% / 90%): 223 / 18 / 2. Coverage before widening counts a ward inside the adjusted band alone, before either step, with an emptied band covering no ward. Both steps only widen an interval, so the published coverage is never below it.
+
+Each fold here is one province, so the fold rows repeat the province rows.
+
+The interval covers model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself. A difference between a model estimate and Stats SA's figure shows that two methods disagree. It does not show which is closer.
 <!-- national_intervals:province_lopo:end -->
 
 ### National municipal intervals (90%), summary only, district-grouped 5-fold
