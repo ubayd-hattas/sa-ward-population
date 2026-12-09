@@ -1,0 +1,1081 @@
+"""The national release files, version 0.9.0 (task T4.4, step G7).
+
+`wardpop export --release` writes the public files to `data/release/v0.9.0/`:
+
+- `ward_estimates.csv` and `ward_estimates.parquet`: one row per 2020 ward, the columns of the
+  contract in `docs/architecture.md` less the ones decision M8 drops and less
+  `estimate_constrained` (see below).
+- `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file.
+- `schema.json`: every column with its type, unit and meaning, the source of
+  `reference_population`, a JSON Schema for the per-ward files and the manifest, and what is
+  withheld and why.
+- `manifest.json`: version, date, git commit, SHA-256 of every input and output, the model and
+  interval runs, and a metrics summary with the overall interval coverage (T4.1, M28).
+- `LICENSE-DATA.md`: a copy of the repository file.
+
+What stays out of the public folder, written to `data/release-private/v0.9.0/` instead, a
+sibling folder that is never published or deployed:
+
+- `municipality_estimates.csv`: municipal estimates and intervals. M29 and W11 publish overall
+  counts only, never a municipal estimate, interval or difference.
+- `ward_estimates_constrained.csv`: `estimate_constrained` (M16). It has no interval of its
+  own, and every published estimate is shown with its interval (W2). Withheld until Ubayd
+  decides.
+- `wards_simplified.geojson`, only with `--with-private-geometry`: ward outlines. MDB geometry
+  is not public until MDB's reply is filed and its terms recorded (L2, W12).
+
+The pilot export (`pilot.py`, `--pilot`) is a separate path and is not changed (P16). This
+module reuses its rounding rule and its JSON Schema checker as they are.
+
+Every input is checked against the others before anything is written: the interval and
+municipal runs must wrap the stored national estimates, every run must come from the same
+folds, features and population files, and the fixed methods (M24, M28, M29) must be the ones
+recorded. The files are built and checked in memory, written, then read back from disk and
+checked again against the `schema.json` just written.
+"""
+
+import datetime
+import hashlib
+import json
+import math
+import subprocess
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pandera.polars as pa
+import polars as pl
+
+from wardpop import config, schemas
+from wardpop.export.pilot import ExportError, round_interval, schema_errors
+
+RELEASE_VERSION = "0.9.0"  # the data release; the package version (config.VERSION) is separate
+SCHEME = "district_5fold"  # the published estimates (M3) and the primary intervals (M28)
+LEVEL = 0.9  # the published interval level (M11)
+ESTIMATE_YEAR = 2022
+BOUNDARY_YEAR = 2020
+KIND = "model_estimate"
+TITLE = "Independent model estimates of 2022 population for South African wards"
+DISCLAIMER = "Independent model estimate, not an official statistic. Not affiliated with Stats SA."
+REFERENCE_SOURCE = (
+    "Statistics South Africa, Ward Level Small Area Population Estimates 2022 (2020 wards), "
+    "rounded to whole people. Shown for comparison, not a model output. Stays under Stats SA's "
+    "terms of use (LICENSE-DATA.md, decisions L1 and L7)."
+)
+PRIVATE_NOTICE = (
+    "PRIVATE: not for publication, sharing or deployment. Withheld under the decisions named "
+    "in this file."
+)
+
+TABLE = "ward_estimates"
+CSV_FILE = f"{TABLE}.csv"
+PARQUET_FILE = f"{TABLE}.parquet"
+LICENSE_FILE = "LICENSE-DATA.md"
+WARD_JSON_DIR = "api-static/v1/wards"
+WARD_JSON_PATTERN = f"{WARD_JSON_DIR}/{{ward_id}}.json"
+PUBLIC_FILES = (CSV_FILE, PARQUET_FILE, "schema.json", "manifest.json", LICENSE_FILE)
+
+MUNICIPAL_PRIVATE_FILE = "municipality_estimates.csv"
+CONSTRAINED_PRIVATE_FILE = "ward_estimates_constrained.csv"
+GEOMETRY_PRIVATE_FILE = "wards_simplified.geojson"
+DATA_HASH_KEYS = (
+    "folds_file_sha256",
+    "folds_content_sha256",
+    "features_sha256",
+    "population_sha256",
+)
+
+
+def release_name() -> str:
+    return f"v{RELEASE_VERSION}"
+
+
+def release_dir() -> Path:
+    return config.DATA_DIR / "release" / release_name()
+
+
+def private_dir() -> Path:
+    """A sibling of `data/release/`, so no copy of the release folder can carry it along."""
+    return config.DATA_DIR / "release-private" / release_name()
+
+
+# The columns (the contract less M8's columns and less estimate_constrained) ---------------
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    type: str  # JSON Schema type: string, integer or number
+    unit: str
+    description: str
+    nullable: bool = False
+    extra: tuple[tuple[str, Any], ...] = ()
+
+    def entry(self) -> dict[str, Any]:
+        """The column as `schema.json` lists it."""
+        return {
+            "name": self.name,
+            "type": self.type,
+            "nullable": self.nullable,
+            "unit": self.unit,
+            "description": self.description,
+            "constraints": dict(self.extra),
+        }
+
+
+_POLARS_TYPES: dict[str, type[pl.DataType]] = {
+    "string": pl.String,
+    "integer": pl.Int64,
+    "number": pl.Float64,
+}
+
+COLUMNS: tuple[Column, ...] = (
+    Column(
+        "ward_id",
+        "string",
+        "code",
+        "2020 ward code, 8 digits, a string. Digits 1 to 5 name the municipality.",
+        extra=(("pattern", schemas.WARD_ID_PATTERN),),
+    ),
+    Column(
+        "boundary_year",
+        "integer",
+        "year",
+        "Ward boundary vintage. Codes are never joined across vintages.",
+        extra=(("const", BOUNDARY_YEAR),),
+    ),
+    Column(
+        "ward_number",
+        "string",
+        "code",
+        "Ward number inside its municipality, as a string.",
+        extra=(("pattern", r"^[1-9]\d{0,2}$"),),
+    ),
+    Column(
+        "municipality_code",
+        "string",
+        "code",
+        "Municipality code, for example CPT.",
+        extra=(("pattern", r"^[A-Z]+\d*$"),),
+    ),
+    Column("municipality_name", "string", "name", "Municipality name.", extra=(("minLength", 1),)),
+    Column(
+        "district_code",
+        "string",
+        "code",
+        "District or metropolitan municipality code.",
+        extra=(("pattern", r"^[A-Z]+\d*$"),),
+    ),
+    Column(
+        "province_code",
+        "string",
+        "code",
+        "Province code, for example WC.",
+        extra=(("enum", list(schemas.PROVINCES)),),
+    ),
+    Column(
+        "estimate_year",
+        "integer",
+        "year",
+        "Year the estimate describes.",
+        extra=(("const", ESTIMATE_YEAR),),
+    ),
+    Column(
+        "estimate",
+        "integer",
+        "people",
+        "Model estimate of the 2022 population, whole people. Out-of-fold, from the "
+        "buildings-only model on district-grouped folds. Read it with its interval.",
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "interval_low",
+        "integer",
+        "people",
+        "Low end of the 90% prediction interval for estimate, rounded down. Covers model "
+        "uncertainty only.",
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "interval_high",
+        "integer",
+        "people",
+        "High end of the 90% prediction interval for estimate, rounded up.",
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "reference_population",
+        "integer",
+        "people",
+        "Stats SA's ward-level 2022 estimate, rounded half up to whole people. Not a model "
+        "output. Source: see reference_population_source.",
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "difference_pct",
+        "number",
+        "fraction",
+        "(estimate - reference_population) / reference_population, from the two rounded "
+        "figures, as a fraction to 4 decimals: 0.12 means 12%. Shows where two independent "
+        "estimates differ, not which is closer. Empty when reference_population is 0.",
+        nullable=True,
+    ),
+    Column(
+        "settlement_type",
+        "string",
+        "category",
+        "Coarse label from building shapes and density (method.md section 8, decision M25).",
+        extra=(("enum", list(schemas.SETTLEMENT_TYPE_NAMES)),),
+    ),
+    Column(
+        "model_version",
+        "string",
+        "version",
+        "Release version of the model and files.",
+        extra=(("const", RELEASE_VERSION),),
+    ),
+    Column(
+        "kind",
+        "string",
+        "label",
+        "Always model_estimate: keeps these figures apart from official ones.",
+        extra=(("const", KIND),),
+    ),
+)
+COLUMN_NAMES = tuple(c.name for c in COLUMNS)
+
+WARD_FRAME = pa.DataFrameSchema(
+    {c.name: pa.Column(_POLARS_TYPES[c.type], nullable=c.nullable) for c in COLUMNS},
+    checks=[
+        pa.Check(
+            lambda data: data.lazyframe.select(
+                (pl.col("interval_low") <= pl.col("estimate"))
+                & (pl.col("estimate") <= pl.col("interval_high"))
+            ),
+            error="low <= estimate <= high",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id"],
+    name="release_ward_estimates",
+)
+
+# Withheld from the public folder, with the decision behind each. Words only: no file of these
+# is in data/release/.
+WITHHELD: tuple[dict[str, str], ...] = (
+    {
+        "item": "estimate_constrained",
+        "decisions": "W2, M16",
+        "reason": "Every published estimate is shown with its interval. The estimate scaled to "
+        "Census 2022 municipal totals has no interval of its own, so it is withheld until a "
+        "decision is recorded.",
+    },
+    {
+        "item": "municipality_estimates",
+        "decisions": "M29, W11",
+        "reason": "No municipal estimate, interval or difference is published. Only overall "
+        "counts appear, in metrics.municipal_summary when M29 allows them.",
+    },
+    {
+        "item": "ward geometry (outlines, tiles)",
+        "decisions": "L2, W12",
+        "reason": "MDB ward geometry is not published until MDB's reply is filed and its terms "
+        "are recorded.",
+    },
+    {
+        "item": "estimate_informed, informed_low, informed_high, population_2011, "
+        "negative_growth_flag",
+        "decisions": "M8",
+        "reason": "The crosswalk failed its test, so no census-informed figure exists.",
+    },
+)
+
+
+# Building the ward table ------------------------------------------------------------------
+
+
+def half_up(value: float) -> int:
+    """Whole people, rounded half up, as `round_interval` rounds an estimate."""
+    if not math.isfinite(value) or value < 0:
+        raise ExportError(f"a population figure is not a finite count: {value}")
+    return math.floor(value + 0.5)
+
+
+def ward_table(
+    estimates: pl.DataFrame,
+    intervals: pl.DataFrame,
+    population: pl.DataFrame,
+    wards: pl.DataFrame,
+    municipalities: pl.DataFrame,
+    types: pl.DataFrame,
+) -> pl.DataFrame:
+    """One row per estimated ward, in the order of `COLUMNS`.
+
+    `intervals` holds the 90% rows of the national intervals. Every input is on 2020 boundaries
+    and wards are joined on code and boundary year together (hard rule 5).
+    """
+    for name, frame in (
+        ("estimates", estimates),
+        ("intervals", intervals),
+        ("population", population),
+        ("wards", wards),
+        ("types", types),
+    ):
+        years = frame["boundary_year"].unique().to_list()
+        if years != [BOUNDARY_YEAR]:
+            raise ExportError(f"{name} boundary_year is {years}, expected [{BOUNDARY_YEAR}]")
+    keys = ["ward_id", "boundary_year"]
+    if intervals.height != estimates.height or set(intervals["ward_id"].to_list()) != set(
+        estimates["ward_id"].to_list()
+    ):
+        raise ExportError("the 90% intervals cover other wards than the stored estimates")
+    joined = (
+        estimates.select(*keys, "predicted")
+        .join(
+            intervals.select(
+                *keys,
+                pl.col("predicted").alias("interval_estimate"),
+                "interval_low",
+                "interval_high",
+            ),
+            on=keys,
+            how="left",
+            validate="1:1",
+        )
+        .join(population.select(*keys, "population"), on=keys, how="left", validate="1:1")
+        .join(
+            wards.select(*keys, "ward_no", "muni_code", "district_code", "province"),
+            on=keys,
+            how="left",
+            validate="1:1",
+        )
+        .join(
+            municipalities.select("muni_code", "muni_name"),
+            on="muni_code",
+            how="left",
+            validate="m:1",
+        )
+        .join(types.select(*keys, "settlement_type"), on=keys, how="left", validate="1:1")
+        .sort("ward_id")
+    )
+    for column in (
+        "interval_low",
+        "population",
+        "ward_no",
+        "muni_code",
+        "district_code",
+        "province",
+        "muni_name",
+        "settlement_type",
+    ):
+        missing = joined[column].null_count()
+        if missing:
+            raise ExportError(f"{missing} wards have no {column}")
+    if joined["predicted"].to_list() != joined["interval_estimate"].to_list():
+        raise ExportError("the intervals surround other estimates than the stored ones")
+    rows = []
+    for r in joined.iter_rows(named=True):
+        low, estimate, high = round_interval(r["interval_low"], r["predicted"], r["interval_high"])
+        reference = half_up(r["population"])
+        rows.append(
+            {
+                "ward_id": r["ward_id"],
+                "boundary_year": int(r["boundary_year"]),
+                "ward_number": str(r["ward_no"]),
+                "municipality_code": r["muni_code"],
+                "municipality_name": r["muni_name"],
+                "district_code": r["district_code"],
+                "province_code": r["province"],
+                "estimate_year": ESTIMATE_YEAR,
+                "estimate": estimate,
+                "interval_low": low,
+                "interval_high": high,
+                "reference_population": reference,
+                "difference_pct": (
+                    round((estimate - reference) / reference, 4) if reference else None
+                ),
+                "settlement_type": r["settlement_type"],
+                "model_version": RELEASE_VERSION,
+                "kind": KIND,
+            }
+        )
+    frame = pl.DataFrame(
+        rows, schema={c.name: _POLARS_TYPES[c.type] for c in COLUMNS}, orient="row"
+    )
+    validated: pl.DataFrame = WARD_FRAME.validate(frame)
+    return validated
+
+
+def municipal_table(intervals: pl.DataFrame, municipalities: pl.DataFrame) -> pl.DataFrame:
+    """The private municipal file: estimates and intervals as T4.3 rounded them (M29)."""
+    return (
+        intervals.join(
+            municipalities.select("muni_code", "muni_name"),
+            on="muni_code",
+            how="left",
+            validate="1:1",
+        )
+        .select(
+            pl.col("muni_code").alias("municipality_code"),
+            pl.col("muni_name").alias("municipality_name"),
+            "district_code",
+            "boundary_year",
+            "wards",
+            "estimate",
+            "interval_low",
+            "interval_high",
+            (pl.col("statssa_total") + 0.5).floor().cast(pl.Int64).alias("reference_total"),
+            pl.lit(KIND).alias("kind"),
+            pl.lit(RELEASE_VERSION).alias("model_version"),
+        )
+        .sort("municipality_code")
+    )
+
+
+def constrained_table(constrained: pl.DataFrame, table: pl.DataFrame) -> pl.DataFrame:
+    """The private constrained file: each ward's estimate beside its constrained figure."""
+    joined = table.select("ward_id", "boundary_year", "estimate").join(
+        constrained.select("ward_id", "muni_code", "estimate_constrained"),
+        on="ward_id",
+        how="left",
+        validate="1:1",
+    )
+    if joined["estimate_constrained"].null_count():
+        raise ExportError("a ward has no constrained figure")
+    return joined.select(
+        "ward_id",
+        pl.col("boundary_year"),
+        pl.col("muni_code").alias("municipality_code"),
+        "estimate",
+        "estimate_constrained",
+        pl.lit(KIND).alias("kind"),
+        pl.lit(RELEASE_VERSION).alias("model_version"),
+    )
+
+
+# Stored runs ------------------------------------------------------------------------------
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256(path: Path) -> str:
+    return _sha256_bytes(path.read_bytes())
+
+
+def _read_meta(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ExportError(f"missing {path.name}: run the stage that writes it first")
+    meta: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return meta
+
+
+@dataclass(frozen=True)
+class Inputs:
+    """Paths of everything the release reads."""
+
+    predictions: Path
+    intervals: Path
+    municipal: Path
+    constrained: Path
+    types: Path
+    population: Path
+    wards: Path
+    municipalities: Path
+
+    @classmethod
+    def under(cls, processed: Path, interim: Path) -> "Inputs":
+        from wardpop.evaluate.typology import OUTPUT_FILE as TYPES_FILE
+        from wardpop.models.baselines import POPULATION_FILE
+        from wardpop.models.municipal_national import CONSTRAINED_STEM, MUNICIPAL_FILE
+        from wardpop.models.municipal_national import OUTPUT_STEM as MUNICIPAL_STEM
+        from wardpop.models.quantile import OUTPUT_STEM as INTERVAL_STEM
+        from wardpop.models.tuning import OUTPUT_STEM as MODEL_STEM
+
+        out = processed / "predictions"
+        return cls(
+            predictions=out / f"{MODEL_STEM}_{SCHEME}.parquet",
+            intervals=out / f"{INTERVAL_STEM}_{SCHEME}.parquet",
+            municipal=out / f"{MUNICIPAL_STEM}_{SCHEME}.parquet",
+            constrained=out / f"{CONSTRAINED_STEM}_{SCHEME}.parquet",
+            types=processed / TYPES_FILE,
+            population=interim / POPULATION_FILE,
+            wards=interim / "wards_2020.parquet",
+            municipalities=interim / MUNICIPAL_FILE,
+        )
+
+    def data_files(self) -> list[Path]:
+        return [
+            self.predictions,
+            self.intervals,
+            self.municipal,
+            self.constrained,
+            self.types,
+            self.population,
+            self.wards,
+            self.municipalities,
+        ]
+
+    def meta_files(self) -> list[Path]:
+        return [
+            p.with_suffix(".meta.json")
+            for p in (self.predictions, self.intervals, self.municipal, self.types)
+        ]
+
+
+@dataclass(frozen=True)
+class Runs:
+    model: dict[str, Any]
+    intervals: dict[str, Any]
+    municipal: dict[str, Any]
+    types: dict[str, Any]
+
+
+def check_runs(inputs: Inputs) -> Runs:
+    """Refuse inputs that do not belong together or did not come from the fixed methods."""
+    from wardpop.evaluate import errors, typology
+
+    for path in (*inputs.data_files(), *inputs.meta_files()):
+        if not path.is_file():
+            raise ExportError(f"missing {path.name}: run the stage that writes it first")
+    model = _read_meta(inputs.predictions.with_suffix(".meta.json"))
+    interval = _read_meta(inputs.intervals.with_suffix(".meta.json"))
+    municipal = _read_meta(inputs.municipal.with_suffix(".meta.json"))
+    types = _read_meta(inputs.types.with_suffix(".meta.json"))
+
+    for name, meta in (("model", model), ("interval", interval), ("municipal", municipal)):
+        if meta.get("scheme") != SCHEME:
+            raise ExportError(f"the {name} run is for {meta.get('scheme')}, not {SCHEME}")
+    if model.get("fixed_search") is not True or (
+        model.get("search_sha256") != config.NATIONAL_SEARCH_SHA256
+    ):
+        raise ExportError("the national estimates did not come from the fixed search (M24)")
+    if model.get("tuning_code_sha256") != errors.tuning_code_sha256():
+        raise ExportError("the national estimates came from other model code: rerun them")
+    if interval.get("fixed_fitter") is not True or (
+        interval.get("method_sha256") != config.NATIONAL_INTERVAL_SHA256
+    ):
+        raise ExportError("the intervals did not come from the method fixed in M28")
+    if municipal.get("fixed_fitter") is not True or (
+        municipal.get("method_sha256") != config.NATIONAL_MUNICIPAL_SHA256
+    ):
+        raise ExportError("the municipal run did not come from the method fixed in M29")
+    for key in DATA_HASH_KEYS:
+        values = {meta.get(key) for meta in (model, interval, municipal)}
+        if len(values) != 1 or None in values:
+            raise ExportError(f"the stored runs were made from different data ({key})")
+    if _sha256(inputs.population) != model["population_sha256"]:
+        raise ExportError(f"{inputs.population.name} is not the file the runs were made from")
+    predictions_sha = _sha256(inputs.predictions)
+    for name, meta in (("intervals", interval), ("municipal run", municipal)):
+        if meta.get("national_predictions_sha256") != predictions_sha:
+            raise ExportError(f"the {name} were made around other estimates than are stored")
+    if municipal.get("census_sha256") != _sha256(inputs.municipalities):
+        raise ExportError(f"{inputs.municipalities.name} is not the file the municipal run read")
+    if (
+        types.get("rules_sha256") != typology.RULES_SHA256
+        or types.get("typology_code_sha256") != typology.code_sha256()
+        or types.get("features_sha256") != model["features_sha256"]
+    ):
+        raise ExportError("the settlement types come from other features, rules or code")
+    return Runs(model, interval, municipal, types)
+
+
+def _overall_metrics(runs: Runs) -> dict[str, Any]:
+    """Overall rows only: no fold, province, settlement-type or municipality row (M25, W11)."""
+    model_row = next(
+        (r for r in runs.model.get("results", []) if r["baseline"] == "LightGBM"), None
+    )
+    if model_row is None:
+        raise ExportError("the national model run has no LightGBM row")
+    coverage = [
+        {
+            key: r[key]
+            for key in (
+                "level",
+                "wards",
+                "covered",
+                "below",
+                "above",
+                "coverage",
+                "coverage_before_widening",
+                "median_width_pct",
+            )
+        }
+        for r in runs.intervals.get("coverage", [])
+        if r["grouping"] == "all"
+    ]
+    if LEVEL not in {r["level"] for r in coverage}:
+        raise ExportError("the interval run has no overall 90% coverage row")
+    metrics: dict[str, Any] = {
+        "scheme": SCHEME,
+        "model": {k: v for k, v in model_row.items() if k != "baseline"},
+        "interval_coverage": sorted(coverage, key=lambda r: r["level"]),
+    }
+    if not runs.municipal.get("publication_stops"):
+        overall = next((r for r in runs.municipal.get("summary", []) if r["fold"] is None), None)
+        if overall is None:
+            raise ExportError("the municipal run has no overall row")
+        metrics["municipal_summary"] = {
+            key: overall[key]
+            for key in (
+                "municipalities",
+                "inside",
+                "below",
+                "above",
+                "coverage",
+                "median_width_pct",
+            )
+        }
+    return metrics
+
+
+def _runs_block(runs: Runs) -> dict[str, Any]:
+    return {
+        "model": {
+            "task": "T3.2",
+            "scheme": SCHEME,
+            "mlflow_run_id": runs.model.get("mlflow_run_id"),
+            "search_sha256": runs.model["search_sha256"],
+        },
+        "intervals": {
+            "task": "T4.1",
+            "scheme": SCHEME,
+            "level": LEVEL,
+            "mlflow_run_id": runs.intervals.get("mlflow_run_id"),
+            "method_sha256": runs.intervals["method_sha256"],
+        },
+        "municipal": {
+            "task": "T4.3",
+            "scheme": SCHEME,
+            "mlflow_run_id": runs.municipal.get("mlflow_run_id"),
+            "method_sha256": runs.municipal["method_sha256"],
+        },
+    }
+
+
+def git_commit(repo: Path) -> str:
+    """The commit the release is made from. Refuses to guess."""
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError) as err:
+        raise ExportError(f"cannot read the git commit: {err}") from err
+    return done.stdout.strip()
+
+
+# The schema -------------------------------------------------------------------------------
+
+
+def _str(description: str, **extra: Any) -> dict[str, Any]:
+    return {"type": "string", "description": description, **extra}
+
+
+def _object(properties: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+        **extra,
+    }
+
+
+def row_schema() -> dict[str, Any]:
+    return _table_schema([c.entry() for c in COLUMNS])
+
+
+def ward_json_schema() -> dict[str, Any]:
+    return _object(
+        {
+            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
+            "disclaimer": _str("Not an official statistic.", const=DISCLAIMER),
+            "reference_population_source": _str(
+                "Source and product name of reference_population.", const=REFERENCE_SOURCE
+            ),
+            "ward": row_schema(),
+        }
+    )
+
+
+_HASH = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+_NULLABLE_ID = {"type": ["string", "null"], "description": "MLflow run ID, empty if untracked."}
+
+
+def manifest_schema() -> dict[str, Any]:
+    hashes = {"type": "object", "additionalProperties": _HASH, "minProperties": 1}
+    run = {
+        "type": "object",
+        "required": ["task", "scheme", "mlflow_run_id"],
+        "properties": {"mlflow_run_id": _NULLABLE_ID},
+    }
+    return _object(
+        {
+            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
+            "release_version": _str("Release version.", const=RELEASE_VERSION),
+            "written": _str("Date written, YYYY-MM-DD.", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+            "git_commit": _str("Commit the release was made from.", pattern="^[0-9a-f]{40}$"),
+            "disclaimer": _str("Not an official statistic.", const=DISCLAIMER),
+            "files": {**hashes, "description": "SHA-256 of each other public file."},
+            "ward_json": _object(
+                {
+                    "pattern": _str("Path of one ward's file.", const=WARD_JSON_PATTERN),
+                    "files": {"type": "integer", "minimum": 1, "description": "Ward files."},
+                    "sha256": {
+                        **_HASH,
+                        "description": "SHA-256 over 'path sha256' lines, one per ward file, "
+                        "sorted by path.",
+                    },
+                }
+            ),
+            "inputs": {**hashes, "description": "SHA-256 of each stored input read."},
+            "runs": {
+                "type": "object",
+                "required": ["model", "intervals", "municipal"],
+                "properties": {"model": run, "intervals": run, "municipal": run},
+                "description": "The stored runs behind the figures.",
+            },
+            "metrics": {
+                "type": "object",
+                "required": ["scheme", "model", "interval_coverage"],
+                "description": "Overall figures only, from the stored runs. Fractions, not "
+                "percent. Coverage is measured on held-out districts, not guaranteed.",
+            },
+            "withheld": {
+                "type": "array",
+                "items": _object(
+                    {
+                        "item": _str("What is left out.", minLength=1),
+                        "decisions": _str("Decision IDs in docs/decisions.md.", minLength=1),
+                        "reason": _str("Why.", minLength=1),
+                    }
+                ),
+                "description": "Not in this folder, and why.",
+            },
+        }
+    )
+
+
+def build_schema() -> dict[str, Any]:
+    return {
+        "title": f"{TITLE}: file schemas",
+        "release_version": RELEASE_VERSION,
+        "description": (
+            "Columns of ward_estimates.csv and ward_estimates.parquet, in order, with their "
+            "types, units and meaning, then a JSON Schema for each JSON file. All figures "
+            "describe 2022 on 2020 ward boundaries. Codes are strings. The CSV writes an empty "
+            "field for a null. Cross-field rules (interval_low <= estimate <= interval_high, "
+            "unique ward_id) are checked by pandera before writing."
+        ),
+        "disclaimer": DISCLAIMER,
+        "reference_population_source": REFERENCE_SOURCE,
+        "tables": {
+            TABLE: {
+                "files": [CSV_FILE, PARQUET_FILE],
+                "rows": "One per 2020 ward with a model estimate.",
+                "primary_key": ["ward_id", "boundary_year"],
+                "columns": [c.entry() for c in COLUMNS],
+            }
+        },
+        "files": {
+            WARD_JSON_PATTERN: ward_json_schema(),
+            "manifest.json": manifest_schema(),
+        },
+        "withheld": list(WITHHELD),
+    }
+
+
+# Checking a table against schema.json ------------------------------------------------------
+
+
+def _table_schema(columns: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """A JSON Schema for one row, from the column list in `schema.json`."""
+    return _object(
+        {
+            c["name"]: {
+                "type": [c["type"], "null"] if c["nullable"] else c["type"],
+                **c["constraints"],
+            }
+            for c in columns
+        }
+    )
+
+
+def read_table(path: Path, columns: Sequence[Mapping[str, Any]]) -> pl.DataFrame:
+    """A release table read back with the types `schema.json` gives, so no code loses a digit."""
+    types = {c["name"]: _POLARS_TYPES[c["type"]] for c in columns}
+    if path.suffix == ".csv":
+        return pl.read_csv(path, schema=types)
+    return pl.read_parquet(path)
+
+
+def table_errors(frame: pl.DataFrame, columns: Sequence[Mapping[str, Any]], name: str) -> list[str]:
+    """Why `frame` does not fit the column list, one line per fault (at most 20 rows)."""
+    expected = [c["name"] for c in columns]
+    if frame.columns != expected:
+        return [f"{name}: columns are {frame.columns}, expected {expected}"]
+    errors: list[str] = []
+    for c in columns:
+        want = _POLARS_TYPES[c["type"]]
+        if frame[c["name"]].dtype != want:
+            errors.append(f"{name}.{c['name']}: type {frame[c['name']].dtype}, expected {want}")
+    if errors:
+        return errors
+    if frame.height == 0:
+        return [f"{name}: no rows"]
+    row = _table_schema(columns)
+    for i, record in enumerate(frame.iter_rows(named=True)):
+        errors.extend(f"{name} row {i} {e}" for e in schema_errors(record, row))
+        if len(errors) >= 20:
+            break
+    return errors
+
+
+def check_release(directory: Path) -> list[str]:
+    """Validate every public file in `directory` against its own `schema.json`."""
+    schema = json.loads((directory / "schema.json").read_text(encoding="utf-8"))
+    errors: list[str] = []
+    frames: dict[str, pl.DataFrame] = {}
+    for table in schema["tables"].values():
+        for name in table["files"]:
+            path = directory / name
+            if not path.is_file():
+                errors.append(f"{name}: missing")
+                continue
+            frame = read_table(path, table["columns"])
+            frames[name] = frame
+            errors.extend(table_errors(frame, table["columns"], name))
+        present = [frames[n] for n in table["files"] if n in frames]
+        if len(present) > 1 and not all(f.equals(present[0], null_equal=True) for f in present):
+            errors.append(f"{', '.join(table['files'])} do not hold the same values")
+    ward_schema = schema["files"][WARD_JSON_PATTERN]
+    ward_dir = directory / WARD_JSON_DIR
+    found = sorted(p.stem for p in ward_dir.glob("*.json")) if ward_dir.is_dir() else []
+    table_frame = frames.get(PARQUET_FILE)
+    if table_frame is not None and found != sorted(table_frame["ward_id"].to_list()):
+        errors.append(f"{WARD_JSON_DIR}: the ward files are not exactly the table's wards")
+    rows = (
+        {r["ward_id"]: r for r in table_frame.iter_rows(named=True)}
+        if table_frame is not None
+        else {}
+    )
+    for ward_id in found:
+        document = json.loads((ward_dir / f"{ward_id}.json").read_text(encoding="utf-8"))
+        errors.extend(f"{ward_id}.json {e}" for e in schema_errors(document, ward_schema))
+        if rows and document.get("ward") != rows.get(ward_id):
+            errors.append(f"{ward_id}.json: the record differs from the table row")
+        if len(errors) >= 40:
+            break
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    errors.extend(
+        f"manifest.json {e}" for e in schema_errors(manifest, schema["files"]["manifest.json"])
+    )
+    return errors
+
+
+# Writing ----------------------------------------------------------------------------------
+
+
+def _dump(document: Mapping[str, Any]) -> str:
+    try:
+        return json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    except ValueError as err:
+        raise ExportError(f"a value cannot be written as JSON: {err}") from err
+
+
+def _ward_documents(table: pl.DataFrame) -> dict[str, str]:
+    return {
+        WARD_JSON_PATTERN.format(ward_id=r["ward_id"]): _dump(
+            {
+                "title": f"{TITLE}: ward {r['ward_id']}",
+                "disclaimer": DISCLAIMER,
+                "reference_population_source": REFERENCE_SOURCE,
+                "ward": r,
+            }
+        )
+        for r in table.iter_rows(named=True)
+    }
+
+
+def _ward_digest(documents: Mapping[str, str]) -> str:
+    lines = "".join(
+        f"{path} {_sha256_bytes(text.encode('utf-8'))}\n"
+        for path, text in sorted(documents.items())
+    )
+    return _sha256_bytes(lines.encode("utf-8"))
+
+
+def _remove_strays(root: Path, keep: set[str]) -> None:
+    """Delete files a past run left in `root` that this run does not write."""
+    if not root.is_dir():
+        return
+    for path in sorted(root.rglob("*"), reverse=True):
+        relative = path.relative_to(root).as_posix()
+        if path.is_file() and relative not in keep:
+            path.unlink()
+        elif path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+
+
+def write_release(
+    out_dir: Path | None = None,
+    private_out: Path | None = None,
+    processed_dir: Path | None = None,
+    interim_dir: Path | None = None,
+    today: datetime.date | None = None,
+    commit: str | None = None,
+    license_path: Path | None = None,
+    with_private_geometry: bool = False,
+) -> tuple[Path, Path]:
+    """Build the files, check them, write them, check them again. Returns (public, private)."""
+    out = release_dir() if out_dir is None else out_dir
+    hidden = private_dir() if private_out is None else private_out
+    if out.resolve() in (hidden.resolve(), *hidden.resolve().parents) or hidden.resolve() in (
+        out.resolve(),
+        *out.resolve().parents,
+    ):
+        raise ExportError("the private folder must not sit inside the public one, or around it")
+    inputs = Inputs.under(
+        config.PROCESSED_DIR if processed_dir is None else processed_dir,
+        config.INTERIM_DIR if interim_dir is None else interim_dir,
+    )
+    runs = check_runs(inputs)
+    licence = config.REPO_ROOT / LICENSE_FILE if license_path is None else license_path
+    if not licence.is_file():
+        raise ExportError(f"missing {LICENSE_FILE}")
+    sha = commit if commit is not None else git_commit(config.REPO_ROOT)
+
+    estimates: pl.DataFrame = schemas.MODEL_PREDICTIONS.validate(
+        pl.read_parquet(inputs.predictions)
+    )
+    if set(estimates["scheme"].to_list()) != {SCHEME}:
+        raise ExportError(f"the predictions file holds another scheme than {SCHEME}")
+    all_levels: pl.DataFrame = schemas.NATIONAL_INTERVALS.validate(
+        pl.read_parquet(inputs.intervals)
+    )
+    intervals = all_levels.filter(pl.col("level") == LEVEL)
+    if set(intervals["scheme"].to_list()) != {SCHEME}:
+        raise ExportError(f"the intervals file holds another scheme than {SCHEME}")
+    municipal: pl.DataFrame = schemas.NATIONAL_MUNICIPAL_INTERVALS.validate(
+        pl.read_parquet(inputs.municipal)
+    )
+    constrained: pl.DataFrame = schemas.NATIONAL_CONSTRAINED.validate(
+        pl.read_parquet(inputs.constrained)
+    )
+    by_ward = estimates.select("ward_id", "predicted").sort("ward_id")
+    scaled = constrained.select("ward_id", "predicted").sort("ward_id")
+    if not by_ward.equals(scaled):
+        raise ExportError("the constrained variant was made from other estimates than are stored")
+    types: pl.DataFrame = schemas.SETTLEMENT_TYPES.validate(pl.read_parquet(inputs.types))
+    # Geometry never leaves the file: only attribute columns are read.
+    wards = pl.read_parquet(
+        inputs.wards,
+        columns=["ward_id", "boundary_year", "ward_no", "muni_code", "district_code", "province"],
+    )
+    municipalities = pl.read_parquet(inputs.municipalities, columns=["muni_code", "muni_name"])
+    table = ward_table(
+        estimates,
+        intervals,
+        pl.read_parquet(inputs.population, columns=["ward_id", "boundary_year", "population"]),
+        wards,
+        municipalities,
+        types,
+    )
+
+    # Public files, in memory.
+    csv_bytes = table.write_csv().encode("utf-8")
+    parquet_path = out / PARQUET_FILE
+    ward_documents = _ward_documents(table)
+    schema_text = _dump(build_schema())
+    licence_bytes = licence.read_bytes()
+    manifest = {
+        "title": f"{TITLE}: manifest",
+        "release_version": RELEASE_VERSION,
+        "written": (today or datetime.date.today()).isoformat(),
+        "git_commit": sha,
+        "disclaimer": DISCLAIMER,
+        "files": {},  # filled after the parquet file is written
+        "ward_json": {
+            "pattern": WARD_JSON_PATTERN,
+            "files": len(ward_documents),
+            "sha256": _ward_digest(ward_documents),
+        },
+        "inputs": {
+            p.name: _sha256(p) for p in sorted([*inputs.data_files(), *inputs.meta_files()])
+        },
+        "runs": _runs_block(runs),
+        "metrics": _overall_metrics(runs),
+        "withheld": list(WITHHELD),
+    }
+    schema = build_schema()
+    errors = table_errors(table, schema["tables"][TABLE]["columns"], TABLE)
+    errors += [
+        f"{path} {e}"
+        for path, text in list(ward_documents.items())[:50]
+        for e in schema_errors(json.loads(text), schema["files"][WARD_JSON_PATTERN])
+    ]
+    if errors:
+        raise ExportError("the files break their schema:\n" + "\n".join(errors[:10]))
+
+    # Private files, in memory.
+    private_files = {
+        MUNICIPAL_PRIVATE_FILE: municipal_table(municipal, municipalities).write_csv().encode(),
+        CONSTRAINED_PRIVATE_FILE: constrained_table(constrained, table).write_csv().encode(),
+    }
+
+    # Write the public folder, then drop anything an earlier run left that is not written now.
+    out.mkdir(parents=True, exist_ok=True)
+    (out / CSV_FILE).write_bytes(csv_bytes)
+    table.write_parquet(parquet_path)
+    (out / "schema.json").write_bytes(schema_text.encode("utf-8"))
+    (out / LICENSE_FILE).write_bytes(licence_bytes)
+    (out / WARD_JSON_DIR).mkdir(parents=True, exist_ok=True)
+    for path, text in ward_documents.items():
+        (out / path).write_bytes(text.encode("utf-8"))
+    manifest["files"] = {
+        name: _sha256(out / name)
+        for name in sorted((CSV_FILE, PARQUET_FILE, "schema.json", LICENSE_FILE))
+    }
+    manifest_errors = schema_errors(manifest, schema["files"]["manifest.json"])
+    if manifest_errors:
+        raise ExportError("the manifest breaks its schema:\n" + "\n".join(manifest_errors[:10]))
+    (out / "manifest.json").write_bytes(_dump(manifest).encode("utf-8"))
+    _remove_strays(out, {*PUBLIC_FILES, *ward_documents})
+    written = check_release(out)
+    if written:
+        raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
+
+    # Write the private folder, with its own manifest.
+    hidden.mkdir(parents=True, exist_ok=True)
+    for name, data in private_files.items():
+        (hidden / name).write_bytes(data)
+    keep = {*private_files, "manifest.json"}
+    if with_private_geometry:
+        from wardpop.ingest.private_map import PrivateMapError, write_national_outlines
+
+        try:
+            write_national_outlines(
+                inputs.wards, table["ward_id"].to_list(), hidden / GEOMETRY_PRIVATE_FILE
+            )
+        except PrivateMapError as err:
+            raise ExportError(str(err)) from err
+        keep.add(GEOMETRY_PRIVATE_FILE)
+    private_manifest = {
+        "title": f"{TITLE}: private files",
+        "release_version": RELEASE_VERSION,
+        "private_notice": PRIVATE_NOTICE,
+        "git_commit": sha,
+        "files": {name: _sha256(hidden / name) for name in sorted(keep - {"manifest.json"})},
+        "withheld_under": {
+            MUNICIPAL_PRIVATE_FILE: "M29, W11",
+            CONSTRAINED_PRIVATE_FILE: "W2, M16",
+            GEOMETRY_PRIVATE_FILE: "L2, W12",
+        },
+    }
+    (hidden / "manifest.json").write_bytes(_dump(private_manifest).encode("utf-8"))
+    _remove_strays(hidden, keep)
+    return out, hidden

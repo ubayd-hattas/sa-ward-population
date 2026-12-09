@@ -228,3 +228,38 @@ def write_private_residuals(
     target = private_dir / RESIDUALS_FILE
     target.write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
     return target
+
+
+# National outlines for the private release folder (task T4.4, decisions L2, W12) -----------
+
+SOUTH_AFRICA_BOUNDS = (16.0, -35.5, 33.5, -22.0)  # lon/lat box around the country
+
+
+def write_national_outlines(
+    wards_path: Path, ward_ids: Collection[str], target: Path, tolerance_m: float = TOLERANCE_M
+) -> Path:
+    """Write simplified outlines of every ward in `ward_ids` to `target`.
+
+    Only `wardpop export --release --with-private-geometry` calls this, and `target` must be in
+    a `release-private` folder, which is never published (L2, W12). The checks are those of the
+    pilot file, with a box around South Africa in place of the Western Cape one.
+    """
+    if "release-private" not in target.parts:
+        raise PrivateMapError("national outlines go to data/release-private/ only (decision L2)")
+    wards = read_ward_geometry(wards_path, ward_ids)
+    collection = simplified_collection(wards, tolerance_m)
+    errors: list[str] = []
+    if sorted(f["properties"]["ward_id"] for f in collection["features"]) != sorted(set(ward_ids)):
+        errors.append("the features are not exactly the released wards")
+    west, south, east, north = SOUTH_AFRICA_BOUNDS
+    for feature in collection["features"]:
+        ward_id = feature["properties"]["ward_id"]
+        for lon, lat in _coordinates(feature["geometry"]["coordinates"]):
+            if not (west <= lon <= east and south <= lat <= north):
+                errors.append(f"{ward_id}: a point lies outside the South Africa box")
+                break
+    if errors:
+        raise PrivateMapError("the outline file is not sound:\n" + "\n".join(errors[:10]))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes((json.dumps(collection, separators=(",", ":")) + "\n").encode("utf-8"))
+    return target
