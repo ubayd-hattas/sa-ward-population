@@ -10,7 +10,9 @@
   `reference_population`, a JSON Schema for the per-ward files and the manifest, and what is
   withheld and why.
 - `manifest.json`: version, date, git commit, SHA-256 of every input and output, the model and
-  interval runs, and a metrics summary with the overall interval coverage (T4.1, M28).
+  interval runs, and a metrics summary of overall figures. The overall interval coverage (T4.1)
+  and the overall municipal counts (T4.3) go in only when their run recorded no publication stop
+  (M28, M29); a run that records none at all counts as stopped.
 - `LICENSE-DATA.md`: a copy of the repository file.
 
 What stays out of the public folder, written to `data/release-private/v0.9.0/` instead, a
@@ -631,26 +633,41 @@ def check_runs(inputs: Inputs) -> Runs:
     return Runs(model, interval, municipal, types)
 
 
+def publication_stopped(meta: Mapping[str, Any]) -> bool:
+    """True unless the run recorded an empty list of publication stops (M28, M29).
+
+    Fails closed: a missing key, a null or anything but a list counts as a stop, so a run whose
+    meta file cannot say it passed its small-group rule publishes nothing.
+    """
+    stops = meta.get("publication_stops")
+    return not isinstance(stops, list) or len(stops) > 0
+
+
 def _overall_metrics(runs: Runs) -> dict[str, Any]:
-    """Overall rows only: no fold, province, settlement-type or municipality row (M25, W11)."""
+    """Overall rows only: no fold, province, settlement-type or municipality row (M25, W11).
+
+    After a publication stop the run's figures stay out, overall ones included, as
+    `coverage_markdown` keeps them out of results.md: the stop is Ubayd's to lift.
+    """
     model_row = next(
         (r for r in runs.model.get("results", []) if r["baseline"] == "LightGBM"), None
     )
     if model_row is None:
         raise ExportError("the national model run has no LightGBM row")
-    coverage = [
-        {key: r[key] for key in COVERAGE_KEYS}
-        for r in runs.intervals.get("coverage", [])
-        if r["grouping"] == "all"
-    ]
-    if LEVEL not in {r["level"] for r in coverage}:
-        raise ExportError("the interval run has no overall 90% coverage row")
     metrics: dict[str, Any] = {
         "scheme": SCHEME,
         "model": {key: model_row[key] for key in MODEL_METRIC_KEYS},
-        "interval_coverage": sorted(coverage, key=lambda r: r["level"]),
     }
-    if not runs.municipal.get("publication_stops"):
+    if not publication_stopped(runs.intervals):
+        coverage = [
+            {key: r[key] for key in COVERAGE_KEYS}
+            for r in runs.intervals.get("coverage", [])
+            if r["grouping"] == "all"
+        ]
+        if LEVEL not in {r["level"] for r in coverage}:
+            raise ExportError("the interval run has no overall 90% coverage row")
+        metrics["interval_coverage"] = sorted(coverage, key=lambda r: r["level"])
+    if not publication_stopped(runs.municipal):
         overall = next((r for r in runs.municipal.get("summary", []) if r["fold"] is None), None)
         if overall is None:
             raise ExportError("the municipal run has no overall row")
@@ -788,6 +805,8 @@ def metrics_schema() -> dict[str, Any]:
                     "All wards, one row per level: the share of Stats SA figures inside "
                     "their interval, measured on held-out districts, not guaranteed.",
                 ),
+                "description": "Only when the interval run recorded no publication stop "
+                "(decision M28).",
             },
             "municipal_summary": _numbers(
                 MUNICIPAL_SUMMARY_KEYS,
@@ -797,7 +816,7 @@ def metrics_schema() -> dict[str, Any]:
         },
         description="Overall figures only, from the stored runs.",
     )
-    schema["required"] = ["scheme", "model", "interval_coverage"]
+    schema["required"] = ["scheme", "model"]
     return schema
 
 

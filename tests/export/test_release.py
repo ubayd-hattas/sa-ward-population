@@ -597,6 +597,56 @@ def test_municipal_counts_stay_out_when_m29_stops_them(
     assert "municipal_summary" not in _load(out, "manifest.json")["metrics"]
 
 
+def _drop_meta_key(path: Path, key: str) -> None:
+    document = _meta(path)
+    del document[key]
+    _write_json(path.with_suffix(".meta.json"), document)
+
+
+def _assert_no_coverage(out: Path) -> None:
+    metrics = _load(out, "manifest.json")["metrics"]
+    assert "interval_coverage" not in metrics
+    text = (out / "manifest.json").read_text(encoding="utf-8")
+    # 19/24 is the fixture's coverage before widening; 20/24 equals the municipal 5/6.
+    assert str(19 / 24) not in text and "coverage_before_widening" not in text
+    assert release.check_release(out) == []
+
+
+def test_interval_coverage_stays_out_when_m28_stops_it(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    path = inputs[0] / "predictions" / "intervals_national_district_5fold.parquet"
+    _set_meta(path, publication_stops=["a group holds fewer than 30 wards"])
+    out, _ = _write(tmp_path, inputs)
+    _assert_no_coverage(out)
+    assert "a group holds" not in (out / "manifest.json").read_text(encoding="utf-8")
+    assert "municipal_summary" in _load(out, "manifest.json")["metrics"]
+
+
+@pytest.mark.parametrize("missing", [None, "absent"])
+def test_a_run_without_a_publication_stop_list_counts_as_stopped(
+    tmp_path: Path, inputs: tuple[Path, Path], missing: str | None
+) -> None:
+    predictions = inputs[0] / "predictions"
+    for name in ("intervals_national_district_5fold", "municipal_national_district_5fold"):
+        path = predictions / f"{name}.parquet"
+        if missing is None:
+            _set_meta(path, publication_stops=None)
+        else:
+            _drop_meta_key(path, "publication_stops")
+    out, _ = _write(tmp_path, inputs)
+    _assert_no_coverage(out)
+    assert "municipal_summary" not in _load(out, "manifest.json")["metrics"]
+    assert str(5 / 6) not in (out / "manifest.json").read_text(encoding="utf-8")
+
+
+def test_publication_stopped_fails_closed() -> None:
+    assert release.publication_stopped({"publication_stops": []}) is False
+    for meta in ({}, {"publication_stops": None}, {"publication_stops": "none"}):
+        assert release.publication_stopped(meta) is True, meta
+    assert release.publication_stopped({"publication_stops": ["x"]}) is True
+
+
 def test_the_private_files(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     _, hidden = _write(tmp_path, inputs)
     municipal = pl.read_csv(hidden / "municipality_estimates.csv", infer_schema=False)
