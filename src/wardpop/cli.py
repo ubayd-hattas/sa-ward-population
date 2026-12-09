@@ -1061,6 +1061,9 @@ def export(
         typer.echo("export: choose one of `--pilot` or `--release`", err=True)
         raise typer.Exit(code=2)
     if release:
+        if with_private_map:
+            typer.echo("export: --with-private-map goes with --pilot", err=True)
+            raise typer.Exit(code=2)
         _export_release(with_private_geometry)
         return
     if with_private_geometry:

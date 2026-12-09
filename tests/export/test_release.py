@@ -447,6 +447,29 @@ def test_ward_rows(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     assert row["difference_pct"] == round((row["estimate"] - 1235) / 1235, 4)
 
 
+def test_a_reference_of_zero_gives_an_empty_difference_in_every_file(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    path = inputs[1] / "ward_population_2022.parquet"
+    frame = pl.read_parquet(path)
+    population = frame["population"].to_list()
+    population[5] = 0.3  # rounds to 0 people
+    frame.with_columns(pl.Series("population", population)).write_parquet(path)
+    for name in (
+        "gbm_national_district_5fold",
+        "intervals_national_district_5fold",
+        "municipal_national_district_5fold",
+    ):
+        _set_meta(inputs[0] / "predictions" / f"{name}.parquet", population_sha256=_sha(path))
+    out, _ = _write(tmp_path, inputs)
+    row = _table(out).row(5, named=True)
+    assert row["reference_population"] == 0 and row["difference_pct"] is None
+    assert _load(out, f"api-static/v1/wards/{WARD_IDS[5]}.json")["ward"]["difference_pct"] is None
+    csv_line = (out / release.CSV_FILE).read_text(encoding="utf-8").splitlines()[6]
+    assert f",{row['estimate']},{row['interval_low']},{row['interval_high']},0,," in csv_line
+    assert release.check_release(out) == []
+
+
 def test_the_90_percent_interval_is_used_and_rounding_never_narrows_it(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
@@ -614,6 +637,50 @@ def test_a_rerun_removes_files_an_earlier_run_left(
     assert not (out / "api-static/v1/wards/99999999.json").exists()
     assert not (hidden / "wards_simplified.geojson").exists()
     assert release.check_release(out) == []
+
+
+def test_check_release_refuses_a_file_the_release_does_not_define(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    (out / "wards_simplified.geojson").write_text("{}", encoding="utf-8")
+    (out / "municipality_estimates.csv").write_text("x", encoding="utf-8")
+    faults = release.check_release(out)
+    assert any("wards_simplified.geojson: a geometry file" in f for f in faults)
+    assert any("municipality_estimates.csv: not a release file" in f for f in faults)
+
+
+def test_a_wrongly_named_release_folder_is_refused_before_anything_is_written(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    pilot_file = tmp_path / "data" / "release" / "pilot-0.2.0" / "results.json"
+    pilot_file.parent.mkdir(parents=True)
+    pilot_file.write_text("{}", encoding="utf-8")
+    with pytest.raises(ExportError, match=r"must be named v0.9.0"):
+        release.write_release(
+            out_dir=tmp_path / "data" / "release",
+            private_out=tmp_path / "data" / "release-private" / "v0.9.0",
+            processed_dir=inputs[0],
+            interim_dir=inputs[1],
+            commit=COMMIT,
+            license_path=ROOT / "LICENSE-DATA.md",
+        )
+    assert pilot_file.is_file()
+
+
+def test_the_manifest_schema_refuses_a_named_row(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    out, _ = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")["files"]["manifest.json"]
+    manifest = _load(out, "manifest.json")
+    assert pilot.schema_errors(manifest, schema) == []
+    for change in (
+        {"municipal_summary": {**manifest["metrics"]["municipal_summary"], "name": "Cape Town"}},
+        {"interval_coverage": [{**manifest["metrics"]["interval_coverage"][0], "group": "WC"}]},
+        {"by_province": []},
+        {"model": {**manifest["metrics"]["model"], "wards": "all"}},
+    ):
+        broken = {**manifest, "metrics": {**manifest["metrics"], **change}}
+        assert pilot.schema_errors(broken, schema), change
 
 
 def test_output_is_reproducible(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
@@ -789,7 +856,12 @@ def test_export_command_reports_a_missing_input(
 
 
 @pytest.mark.parametrize(
-    "args", [["export", "--pilot", "--release"], ["export", "--pilot", "--with-private-geometry"]]
+    "args",
+    [
+        ["export", "--pilot", "--release"],
+        ["export", "--pilot", "--with-private-geometry"],
+        ["export", "--release", "--with-private-map"],
+    ],
 )
 def test_export_refuses_mixed_flags(args: list[str]) -> None:
     assert runner.invoke(app, args).exit_code == 2

@@ -408,9 +408,46 @@ def ward_table(
     return validated
 
 
+_CODE = r"^[A-Z]+\d*$"
+_PRIVATE_KIND = {
+    "kind": pa.Column(pl.String, pa.Check.isin([KIND])),
+    "model_version": pa.Column(pl.String, pa.Check.isin([RELEASE_VERSION])),
+}
+MUNICIPAL_PRIVATE_FRAME = pa.DataFrameSchema(
+    {
+        "municipality_code": pa.Column(pl.String, pa.Check.str_matches(_CODE), unique=True),
+        "municipality_name": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
+        "district_code": pa.Column(pl.String, pa.Check.str_matches(_CODE)),
+        "boundary_year": pa.Column(pl.Int16, pa.Check.isin([BOUNDARY_YEAR])),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(2)),
+        "estimate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "interval_low": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "interval_high": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "reference_total": pa.Column(pl.Int64, pa.Check.ge(0)),
+        **_PRIVATE_KIND,
+    },
+    strict=True,
+    ordered=True,
+    name="release_private_municipalities",
+)
+CONSTRAINED_PRIVATE_FRAME = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(schemas.WARD_ID_PATTERN), unique=True),
+        "boundary_year": pa.Column(pl.Int64, pa.Check.isin([BOUNDARY_YEAR])),
+        "municipality_code": pa.Column(pl.String, pa.Check.str_matches(_CODE)),
+        "estimate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "estimate_constrained": pa.Column(pl.Int64, pa.Check.ge(0)),
+        **_PRIVATE_KIND,
+    },
+    strict=True,
+    ordered=True,
+    name="release_private_constrained",
+)
+
+
 def municipal_table(intervals: pl.DataFrame, municipalities: pl.DataFrame) -> pl.DataFrame:
     """The private municipal file: estimates and intervals as T4.3 rounded them (M29)."""
-    return (
+    frame = (
         intervals.join(
             municipalities.select("muni_code", "muni_name"),
             on="muni_code",
@@ -432,6 +469,8 @@ def municipal_table(intervals: pl.DataFrame, municipalities: pl.DataFrame) -> pl
         )
         .sort("municipality_code")
     )
+    validated: pl.DataFrame = MUNICIPAL_PRIVATE_FRAME.validate(frame)
+    return validated
 
 
 def constrained_table(constrained: pl.DataFrame, table: pl.DataFrame) -> pl.DataFrame:
@@ -444,15 +483,18 @@ def constrained_table(constrained: pl.DataFrame, table: pl.DataFrame) -> pl.Data
     )
     if joined["estimate_constrained"].null_count():
         raise ExportError("a ward has no constrained figure")
-    return joined.select(
-        "ward_id",
-        pl.col("boundary_year"),
-        pl.col("muni_code").alias("municipality_code"),
-        "estimate",
-        "estimate_constrained",
-        pl.lit(KIND).alias("kind"),
-        pl.lit(RELEASE_VERSION).alias("model_version"),
+    validated: pl.DataFrame = CONSTRAINED_PRIVATE_FRAME.validate(
+        joined.select(
+            "ward_id",
+            "boundary_year",
+            pl.col("muni_code").alias("municipality_code"),
+            "estimate",
+            "estimate_constrained",
+            pl.lit(KIND).alias("kind"),
+            pl.lit(RELEASE_VERSION).alias("model_version"),
+        )
     )
+    return validated
 
 
 # Stored runs ------------------------------------------------------------------------------
@@ -592,19 +634,7 @@ def _overall_metrics(runs: Runs) -> dict[str, Any]:
     if model_row is None:
         raise ExportError("the national model run has no LightGBM row")
     coverage = [
-        {
-            key: r[key]
-            for key in (
-                "level",
-                "wards",
-                "covered",
-                "below",
-                "above",
-                "coverage",
-                "coverage_before_widening",
-                "median_width_pct",
-            )
-        }
+        {key: r[key] for key in COVERAGE_KEYS}
         for r in runs.intervals.get("coverage", [])
         if r["grouping"] == "all"
     ]
@@ -612,24 +642,14 @@ def _overall_metrics(runs: Runs) -> dict[str, Any]:
         raise ExportError("the interval run has no overall 90% coverage row")
     metrics: dict[str, Any] = {
         "scheme": SCHEME,
-        "model": {k: v for k, v in model_row.items() if k != "baseline"},
+        "model": {key: model_row[key] for key in MODEL_METRIC_KEYS},
         "interval_coverage": sorted(coverage, key=lambda r: r["level"]),
     }
     if not runs.municipal.get("publication_stops"):
         overall = next((r for r in runs.municipal.get("summary", []) if r["fold"] is None), None)
         if overall is None:
             raise ExportError("the municipal run has no overall row")
-        metrics["municipal_summary"] = {
-            key: overall[key]
-            for key in (
-                "municipalities",
-                "inside",
-                "below",
-                "above",
-                "coverage",
-                "median_width_pct",
-            )
-        }
+        metrics["municipal_summary"] = {key: overall[key] for key in MUNICIPAL_SUMMARY_KEYS}
     return metrics
 
 
@@ -706,6 +726,76 @@ _HASH = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 _NULLABLE_ID = {"type": ["string", "null"], "description": "MLflow run ID, empty if untracked."}
 
 
+MODEL_METRIC_KEYS = (
+    "wards",
+    "median_abs_pct_error",
+    "rmse_log_density",
+    "mean_signed_log_error",
+    "within_10pct",
+    "within_25pct",
+    "within_50pct",
+    "municipalities",
+    "median_abs_municipal_error",
+)
+COVERAGE_KEYS = (
+    "level",
+    "wards",
+    "covered",
+    "below",
+    "above",
+    "coverage",
+    "coverage_before_widening",
+    "median_width_pct",
+)
+MUNICIPAL_SUMMARY_KEYS = (
+    "municipalities",
+    "inside",
+    "below",
+    "above",
+    "coverage",
+    "median_width_pct",
+)
+
+
+def _numbers(keys: Sequence[str], description: str) -> dict[str, Any]:
+    """An object of exactly `keys`, every value a number: no name or code can sit in it."""
+    return _object(
+        {key: {"type": "number"} for key in keys},
+        description=description,
+    )
+
+
+def metrics_schema() -> dict[str, Any]:
+    """Overall figures only, every value a number (M25, W11)."""
+    schema = _object(
+        {
+            "scheme": _str("Folds the figures come from.", const=SCHEME),
+            "model": _numbers(
+                MODEL_METRIC_KEYS,
+                "All wards, out-of-fold, compared with Stats SA's ward-level estimates. "
+                "Fractions, not percent.",
+            ),
+            "interval_coverage": {
+                "type": "array",
+                "minItems": 1,
+                "items": _numbers(
+                    COVERAGE_KEYS,
+                    "All wards, one row per level: the share of Stats SA figures inside "
+                    "their interval, measured on held-out districts, not guaranteed.",
+                ),
+            },
+            "municipal_summary": _numbers(
+                MUNICIPAL_SUMMARY_KEYS,
+                "Overall counts for the whole country, only when decision M29 allows them. "
+                "No municipality is listed.",
+            ),
+        },
+        description="Overall figures only, from the stored runs.",
+    )
+    schema["required"] = ["scheme", "model", "interval_coverage"]
+    return schema
+
+
 def manifest_schema() -> dict[str, Any]:
     hashes = {"type": "object", "additionalProperties": _HASH, "minProperties": 1}
     run = {
@@ -739,12 +829,7 @@ def manifest_schema() -> dict[str, Any]:
                 "properties": {"model": run, "intervals": run, "municipal": run},
                 "description": "The stored runs behind the figures.",
             },
-            "metrics": {
-                "type": "object",
-                "required": ["scheme", "model", "interval_coverage"],
-                "description": "Overall figures only, from the stored runs. Fractions, not "
-                "percent. Coverage is measured on held-out districts, not guaranteed.",
-            },
+            "metrics": metrics_schema(),
             "withheld": {
                 "type": "array",
                 "items": _object(
@@ -835,10 +920,28 @@ def table_errors(frame: pl.DataFrame, columns: Sequence[Mapping[str, Any]], name
     return errors
 
 
+GEOMETRY_SUFFIXES = (".geojson", ".pmtiles", ".fgb", ".shp", ".gpkg", ".kml", ".topojson")
+
+
+def stray_files(directory: Path) -> list[str]:
+    """Files in the public folder that the release does not define, geometry named first."""
+    faults = []
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        name = path.relative_to(directory).as_posix()
+        if name.lower().endswith(GEOMETRY_SUFFIXES):
+            faults.append(f"{name}: a geometry file in the public folder (decisions L2, W12)")
+        elif name not in PUBLIC_FILES and not (
+            name.startswith(f"{WARD_JSON_DIR}/") and name.count("/") == WARD_JSON_DIR.count("/") + 1
+        ):
+            faults.append(f"{name}: not a release file")
+    return faults
+
+
 def check_release(directory: Path) -> list[str]:
-    """Validate every public file in `directory` against its own `schema.json`."""
+    """Validate every public file in `directory` against its own `schema.json`, and refuse any
+    file the release does not define."""
     schema = json.loads((directory / "schema.json").read_text(encoding="utf-8"))
-    errors: list[str] = []
+    errors: list[str] = stray_files(directory)
     frames: dict[str, pl.DataFrame] = {}
     for table in schema["tables"].values():
         for name in table["files"]:
@@ -910,7 +1013,13 @@ def _ward_digest(documents: Mapping[str, str]) -> str:
 
 
 def _remove_strays(root: Path, keep: set[str]) -> None:
-    """Delete files a past run left in `root` that this run does not write."""
+    """Delete files a past run left in `root` that this run does not write.
+
+    Only in a folder named for this release, so a wrong `out_dir` (say `data/release`) can never
+    sweep away the pilot release beside it.
+    """
+    if root.name != release_name():
+        raise ExportError(f"the release folder must be named {release_name()}, not {root.name}")
     if not root.is_dir():
         return
     for path in sorted(root.rglob("*"), reverse=True):
@@ -939,6 +1048,9 @@ def write_release(
         *out.resolve().parents,
     ):
         raise ExportError("the private folder must not sit inside the public one, or around it")
+    for folder in (out, hidden):
+        if folder.name != release_name():
+            raise ExportError(f"the release folders must be named {release_name()}: {folder}")
     inputs = Inputs.under(
         config.PROCESSED_DIR if processed_dir is None else processed_dir,
         config.INTERIM_DIR if interim_dir is None else interim_dir,
