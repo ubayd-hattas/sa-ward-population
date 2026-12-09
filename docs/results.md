@@ -715,8 +715,9 @@ predictions are summed, and the factor is the log error at the split-conformal r
 the pilot rule of decision M23 on the national folds. The rule was fixed on 9 December 2026,
 before the first run. It has no coverage target. Only overall counts for the whole country are
 shown: no fold, province or municipality outcome, and no municipal estimate, interval or
-difference, is published (decision W11). Under 30 municipalities nothing is added here and the
-command stops (decision M25).
+difference, is published (decision W11). Under 30 municipalities, or if every total falls
+below its interval or every one above, nothing is added here and the command stops (decision
+M25).
 
 The same run writes `estimate_constrained`: each ward's model estimate scaled so the wards of a
 municipality add up to its Census 2022 total (decision M16). It is a derived column for readers
