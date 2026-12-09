@@ -755,6 +755,12 @@ def test_check_release_refuses_a_listed_file_altered_after_writing(
     assert f"{name}: the bytes on disk do not match the manifest hash" in faults
 
 
+def test_check_release_refuses_a_missing_licence(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    out, _ = _write(tmp_path, inputs)
+    (out / "LICENSE-DATA.md").unlink()
+    assert release.check_release(out) == ["LICENSE-DATA.md: listed in the manifest but missing"]
+
+
 def test_check_release_refuses_a_manifest_that_lists_other_files(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:

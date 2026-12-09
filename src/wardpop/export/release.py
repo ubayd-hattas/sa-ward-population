@@ -982,7 +982,9 @@ def _hash_errors(directory: Path, manifest: Mapping[str, Any], found: Sequence[s
     else:
         for name, digest in sorted(files.items()):
             path = directory / name
-            if path.is_file() and _sha256(path) != digest:
+            if not path.is_file():
+                errors.append(f"{name}: listed in the manifest but missing")
+            elif _sha256(path) != digest:
                 errors.append(f"{name}: the bytes on disk do not match the manifest hash")
     ward_json = manifest.get("ward_json")
     if not isinstance(ward_json, dict):
