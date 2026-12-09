@@ -275,4 +275,4 @@ NATIONAL_INTERVAL_SHA256 = "a67f559a2bc35c9a34bdf97375a76c5ca904eb9ab25c503a4207
 # - The code that turns predictions into widths, intervals and counts is in the hash too.
 # SHA-256 of `models.municipal_national.method_document()`. The run refuses any other, and a
 # test pins it.
-NATIONAL_MUNICIPAL_SHA256 = "1b55c9c321827214a4ff02f69563b87adaee2bb6fd0ae524bb05ffb621ea1c3b"
+NATIONAL_MUNICIPAL_SHA256 = "e531ddf399917224ad3ab48453190ad8d70a5feab08217591710760959d88089"

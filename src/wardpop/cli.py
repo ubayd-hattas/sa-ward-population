@@ -840,8 +840,9 @@ def train(
 
             try:
                 municipal_run = municipal_national.run_national_municipal(scheme)
-                # Refused under 30 municipalities (M25): the private files are written by
-                # then, and results.md is left alone.
+                # Refused under 30 municipalities, or with every total below its interval or
+                # every total above it (M25, M29): the private files are written by then, and
+                # results.md is left alone.
                 table = municipal_national.summary_markdown(municipal_run)
             except municipal_national.MunicipalNationalError as err:
                 raise BaselineError(str(err)) from err

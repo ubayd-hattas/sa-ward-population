@@ -295,7 +295,8 @@ def test_an_outcome_all_on_one_side_stops_publication() -> None:
     assert mn.publication_stops(above) == [
         f"every one of the {many} municipal totals falls above its interval"
     ]
-    # Every total inside stays publishable, as in the pilot (W11); so does a mix.
+    # Every total inside stays publishable (the intervals are not published, so "inside" gives
+    # no direction); so does a mix.
     inside = mn.summary_table(_summary_case([150.0] * many), SUMMARY_WIDTHS)
     assert mn.publication_stops(inside) == []
     mixed = mn.summary_table(_summary_case([99.0] * (many - 1) + [201.0]), SUMMARY_WIDTHS)
@@ -456,6 +457,9 @@ def test_the_rank_rule_and_rounding_code_are_part_of_the_hash(
 
     for module, name in (
         (mn, "inner_predictions"),
+        (mn, "calibrate"),
+        (mn, "national_intervals"),
+        (mn, "publication_stops"),
         (mn, "summary_table"),
         (municipal, "municipal_totals"),
         (municipal, "calibration_widths"),
@@ -644,6 +648,74 @@ def test_the_run_refuses_ward_intervals_around_other_estimates(
     meta_path.unlink()
     with pytest.raises(mn.MunicipalNationalError, match="national-intervals"):
         mn.run_national_municipal("district_5fold")
+
+
+def test_the_run_refuses_a_stored_fold_that_is_not_the_folds_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, table: pl.DataFrame
+) -> None:
+    _install(monkeypatch, tmp_path, table)
+    scheme = "district_5fold"
+    path = errors.predictions_path(scheme)
+    stored = pl.read_parquet(path)
+    moved = stored["ward_id"][0]
+    old_fold = int(stored["fold"][0])
+    stored.with_columns(
+        pl.when(pl.col("ward_id") == moved)
+        .then(pl.lit((old_fold + 1) % 5, dtype=pl.Int8))
+        .otherwise(pl.col("fold"))
+        .alias("fold")
+    ).write_parquet(path)
+    # The ward intervals follow the edited file, so the run reaches the fold check.
+    meta_path = quantile.output_paths(scheme)[3]
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["national_predictions_sha256"] = baselines._sha256(path)
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(mn.MunicipalNationalError, match="not its fold in the folds file"):
+        mn.run_national_municipal(scheme)
+
+
+def test_fold_diagnostics_match_a_hand_computation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, table: pl.DataFrame
+) -> None:
+    """One fold's diagnostic from the written files: the median |ln(total) - ln(estimate)| of
+    its municipalities, and its width from the calibration scores by the rank rule."""
+    _install(monkeypatch, tmp_path, table)
+    scheme, fold = "district_5fold", 2
+    mn.run_national_municipal(scheme)
+    meta = json.loads(mn.output_paths(scheme)[3].read_text(encoding="utf-8"))
+    (diagnostic,) = [d for d in meta["fold_diagnostics"] if d["fold"] == fold]
+
+    stored = pl.read_parquet(errors.predictions_path(scheme))
+    munis = (
+        stored.filter(pl.col("fold") == fold)
+        .join(table.select("ward_id", "muni_code", TARGET), on="ward_id")
+        .group_by("muni_code")
+        .agg(pl.col("predicted").sum(), pl.col(TARGET).sum().alias("actual"))
+    )
+    hand_errors = sorted(
+        abs(math.log(a) - math.log(p))
+        for a, p in zip(munis["actual"], munis["predicted"], strict=True)
+    )
+    n = len(hand_errors)
+    assert n == 6  # districts 2 and 7, three municipalities each
+    hand_median = (hand_errors[n // 2 - 1] + hand_errors[n // 2]) / 2
+    assert diagnostic["median_abs_log_error"] == pytest.approx(hand_median, rel=1e-12)
+
+    calibration = pl.read_parquet(mn.output_paths(scheme)[1]).filter(
+        pl.col("calibrates_fold") == fold
+    )
+    outside = (
+        calibration.join(table.select("ward_id", "muni_code", TARGET), on="ward_id")
+        .group_by("muni_code")
+        .agg(pl.col("predicted").sum(), pl.col(TARGET).sum().alias("actual"))
+    )
+    scores = sorted(
+        abs(math.log(a) - math.log(p))
+        for a, p in zip(outside["actual"], outside["predicted"], strict=True)
+    )
+    assert len(scores) == 30
+    k = math.ceil((len(scores) + 1) * 0.9)
+    assert diagnostic["width_log"] == pytest.approx(scores[k - 1], rel=1e-12)
 
 
 def test_the_run_refuses_census_totals_that_are_not_the_ward_sums(
