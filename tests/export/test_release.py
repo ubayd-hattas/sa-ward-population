@@ -700,6 +700,53 @@ def test_check_release_refuses_a_file_the_release_does_not_define(
     assert any("municipality_estimates.csv: not a release file" in f for f in faults)
 
 
+@pytest.mark.parametrize("name", ["10000000.json.bak", "notes.txt", "1000000.json", "x.json"])
+def test_check_release_refuses_a_stray_file_in_the_ward_folder(
+    tmp_path: Path, inputs: tuple[Path, Path], name: str
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    (out / "api-static/v1/wards" / name).write_text("{}", encoding="utf-8")
+    faults = release.check_release(out)
+    assert f"api-static/v1/wards/{name}: not a release file" in faults
+
+
+def test_check_release_refuses_a_ward_file_altered_after_writing(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    path = out / f"api-static/v1/wards/{WARD_IDS[0]}.json"
+    # Same values, other bytes: only the hash can catch it.
+    path.write_bytes(json.dumps(json.loads(path.read_bytes())).encode("utf-8"))
+    faults = release.check_release(out)
+    assert faults == [
+        "api-static/v1/wards: the ward files on disk do not match the manifest digest"
+    ]
+
+
+@pytest.mark.parametrize("name", ["LICENSE-DATA.md", "schema.json", "ward_estimates.csv"])
+def test_check_release_refuses_a_listed_file_altered_after_writing(
+    tmp_path: Path, inputs: tuple[Path, Path], name: str
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    with (out / name).open("ab") as handle:
+        handle.write(b"\n")
+    faults = release.check_release(out)
+    assert f"{name}: the bytes on disk do not match the manifest hash" in faults
+
+
+def test_check_release_refuses_a_manifest_that_lists_other_files(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    manifest = _load(out, "manifest.json")
+    del manifest["files"]["LICENSE-DATA.md"]
+    manifest["ward_json"]["files"] = N + 1
+    _write_json(out / "manifest.json", manifest)
+    faults = release.check_release(out)
+    assert any(f.startswith("manifest.json: files lists") for f in faults)
+    assert any("ward_json.files is 25" in f for f in faults)
+
+
 def test_a_wrongly_named_release_folder_is_refused_before_anything_is_written(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:

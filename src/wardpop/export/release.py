@@ -40,6 +40,7 @@ import datetime
 import hashlib
 import json
 import math
+import re
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -944,6 +945,7 @@ def table_errors(frame: pl.DataFrame, columns: Sequence[Mapping[str, Any]], name
     return errors
 
 
+WARD_FILE_NAME = re.compile(rf"{re.escape(WARD_JSON_DIR)}/\d{{8}}\.json")
 GEOMETRY_SUFFIXES = (".geojson", ".pmtiles", ".fgb", ".shp", ".gpkg", ".kml", ".topojson")
 
 
@@ -954,11 +956,40 @@ def stray_files(directory: Path) -> list[str]:
         name = path.relative_to(directory).as_posix()
         if name.lower().endswith(GEOMETRY_SUFFIXES):
             faults.append(f"{name}: a geometry file in the public folder (decisions L2, W12)")
-        elif name not in PUBLIC_FILES and not (
-            name.startswith(f"{WARD_JSON_DIR}/") and name.count("/") == WARD_JSON_DIR.count("/") + 1
-        ):
+        elif name not in PUBLIC_FILES and not WARD_FILE_NAME.fullmatch(name):
             faults.append(f"{name}: not a release file")
     return faults
+
+
+def _hash_errors(directory: Path, manifest: Mapping[str, Any], found: Sequence[str]) -> list[str]:
+    """Re-hash the bytes on disk against the manifest: each listed file and the ward digest."""
+    errors: list[str] = []
+    files = manifest.get("files")
+    expected = set(PUBLIC_FILES) - {"manifest.json"}
+    if not isinstance(files, dict) or set(files) != expected:
+        listed = sorted(files) if isinstance(files, dict) else files
+        errors.append(f"manifest.json: files lists {listed}, expected {sorted(expected)}")
+    else:
+        for name, digest in sorted(files.items()):
+            path = directory / name
+            if path.is_file() and _sha256(path) != digest:
+                errors.append(f"{name}: the bytes on disk do not match the manifest hash")
+    ward_json = manifest.get("ward_json")
+    if not isinstance(ward_json, dict):
+        return [*errors, "manifest.json: no ward_json block"]
+    if ward_json.get("files") != len(found):
+        errors.append(
+            f"manifest.json: ward_json.files is {ward_json.get('files')}, "
+            f"{len(found)} ward files are on disk"
+        )
+    on_disk = {
+        WARD_JSON_PATTERN.format(ward_id=w): (directory / WARD_JSON_DIR / f"{w}.json").read_bytes()
+        for w in found
+    }
+    lines = "".join(f"{path} {_sha256_bytes(data)}\n" for path, data in sorted(on_disk.items()))
+    if ward_json.get("sha256") != _sha256_bytes(lines.encode("utf-8")):
+        errors.append(f"{WARD_JSON_DIR}: the ward files on disk do not match the manifest digest")
+    return errors
 
 
 def check_release(directory: Path) -> list[str]:
@@ -997,10 +1028,16 @@ def check_release(directory: Path) -> list[str]:
             errors.append(f"{ward_id}.json: the record differs from the table row")
         if len(errors) >= 40:
             break
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = directory / "manifest.json"
+    if not manifest_path.is_file():
+        return [*errors, "manifest.json: missing"]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     errors.extend(
         f"manifest.json {e}" for e in schema_errors(manifest, schema["files"]["manifest.json"])
     )
+    if not isinstance(manifest, dict):
+        return [*errors, "manifest.json: not an object"]
+    errors.extend(_hash_errors(directory, manifest, found))
     return errors
 
 
