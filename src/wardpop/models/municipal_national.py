@@ -133,12 +133,15 @@ def method_document() -> dict[str, object]:
         # changes the hash.
         "code_sha256": {
             "inner_predictions": _source_sha256(inner_predictions),
+            "calibrate": _source_sha256(calibrate),
+            "national_intervals": _source_sha256(national_intervals),
             "municipal_totals": _source_sha256(municipal.municipal_totals),
             "calibration_widths": _source_sha256(municipal.calibration_widths),
             "conformal_quantile": _source_sha256(conformal.conformal_quantile),
             "log_scores": _source_sha256(conformal.log_scores),
             "log_errors": _source_sha256(log_errors),
             "summary_table": _source_sha256(summary_table),
+            "publication_stops": _source_sha256(publication_stops),
             "constrain": _source_sha256(constrain.constrain),
         },
         "total_tolerance": TOTAL_TOLERANCE,
@@ -347,7 +350,8 @@ def publication_stops(summary: pl.DataFrame) -> list[str]:
 
     Under 30 municipalities one municipality moves the count by more than 3.3 points. If every
     total falls below its interval, or every one above, the counts give each municipality's
-    direction. Every total inside stays publishable, as in the pilot (W11).
+    direction. Every total inside stays publishable: the intervals are not published, so
+    "inside" gives no direction.
     """
     overall = summary.filter(pl.col("fold").is_null()).row(0, named=True)
     n = int(overall["municipalities"])
