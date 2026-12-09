@@ -601,6 +601,134 @@ MUNICIPAL_SUMMARY = pa.DataFrameSchema(
 )
 
 
+# National municipal intervals and the constrained variant (task T4.3, decisions M16, M29) ---
+
+_MUNI_CODE = r"^[A-Z]+\d*$"
+
+# One row per municipality: the summed out-of-fold ward estimates, its fold's width and the
+# rounded interval, beside Stats SA's summed ward figures. Private: never published (W11).
+NATIONAL_MUNICIPAL_INTERVALS = pa.DataFrameSchema(
+    {
+        "muni_code": pa.Column(pl.String, pa.Check.str_matches(_MUNI_CODE), unique=True),
+        "district_code": pa.Column(pl.String, pa.Check.str_matches(_MUNI_CODE)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(2)),
+        "level": pa.Column(pl.Float64, pa.Check.isin([0.9])),
+        "predicted": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+        "width_log": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "interval_low": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "estimate": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "interval_high": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "statssa_total": pa.Column(pl.Float64, pa.Check.gt(0)),
+    },
+    checks=[
+        _row_check(pl.col("interval_low") <= pl.col("estimate"), "low is at most the estimate"),
+        _row_check(pl.col("estimate") <= pl.col("interval_high"), "the estimate is at most high"),
+        _row_check(pl.col("width_log").n_unique().over("fold") == 1, "one width per fold"),
+    ],
+    strict=True,
+    ordered=True,
+    name="national_municipal_intervals",
+)
+
+# The inner predictions behind the municipal widths: one row per ward and covered fold, from a
+# model trained on neither the covered fold nor the ward's own fold.
+NATIONAL_MUNICIPAL_CALIBRATION = pa.DataFrameSchema(
+    {
+        "ward_id": pa.Column(pl.String, pa.Check.str_matches(WARD_ID_PATTERN)),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "calibrates_fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "predicted": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            pl.col("fold") != pl.col("calibrates_fold"), "a ward never calibrates its own fold"
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["ward_id", "calibrates_fold"],
+    name="national_municipal_calibration",
+)
+
+# One score per municipality and covered fold: |ln(actual_M) - ln(pred_M)|.
+NATIONAL_MUNICIPAL_SCORES = pa.DataFrameSchema(
+    {
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(_INTERVAL_SCHEMES)),
+        "calibrates_fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "muni_code": pa.Column(pl.String, pa.Check.str_matches(_MUNI_CODE)),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8)),
+        "score": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            pl.col("fold") != pl.col("calibrates_fold"),
+            "a municipality never calibrates its own fold",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["calibrates_fold", "muni_code"],
+    name="national_municipal_scores",
+)
+
+# Counts per outer fold, then one row over all municipalities (fold empty). The fold rows stay
+# in the private meta file; results.md shows the overall row only (W11).
+NATIONAL_MUNICIPAL_SUMMARY = pa.DataFrameSchema(
+    {
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 8), nullable=True),
+        "municipalities": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "calibration_municipalities": pa.Column(pl.Int64, pa.Check.ge(1), nullable=True),
+        "width_log": pa.Column(pl.Float64, pa.Check.ge(0), nullable=True),
+        "inside": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "below": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "above": pa.Column(pl.Int64, pa.Check.ge(0)),
+        "coverage": pa.Column(pl.Float64, pa.Check.in_range(0, 1)),
+        "median_width_pct": pa.Column(pl.Float64, pa.Check.ge(0)),
+    },
+    checks=[
+        _row_check(
+            pl.col("inside") + pl.col("below") + pl.col("above") == pl.col("municipalities"),
+            "inside, below and above add up to the municipalities",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["fold"],
+    name="national_municipal_summary",
+)
+
+# The constrained variant (M16): one row per ward of the published scheme. `predicted` is the
+# out-of-fold model estimate, unchanged. `estimate_constrained_unrounded` adds up to the census
+# total per municipality; `estimate_constrained`, in whole people, to that total rounded half
+# up, exactly. A derived output column, never a model input (rule 6).
+NATIONAL_CONSTRAINED = pa.DataFrameSchema(
+    {
+        "ward_id": _ward_id(),
+        "boundary_year": _boundary_year(2020),
+        "scheme": pa.Column(pl.String, pa.Check.isin(["district_5fold"])),
+        "fold": pa.Column(pl.Int8, pa.Check.in_range(0, 4)),
+        "muni_code": pa.Column(pl.String, pa.Check.str_matches(_MUNI_CODE)),
+        "predicted": pa.Column(pl.Float64, [pa.Check.gt(0), pa.Check.lt(float("inf"))]),
+        "census_total": _count(),
+        "scale": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "estimate_constrained_unrounded": _count(),
+        "estimate_constrained": pa.Column(pl.Int64, pa.Check.ge(0)),
+    },
+    checks=[
+        _row_check(pl.col("scale").n_unique().over("muni_code") == 1, "one scale per municipality"),
+    ],
+    strict=True,
+    ordered=True,
+    name="national_constrained",
+)
+
+
 # Ablations of the national model (task T3.3, decision M26) ---------------------------------
 
 ABLATION_NAME_PATTERN = r"^(full|intensive_only|without_[a-z_]+)$"

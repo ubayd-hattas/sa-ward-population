@@ -116,6 +116,14 @@ class Country:
         self.predictions.mkdir(parents=True)
         wards.write_parquet(config.INTERIM_DIR / "wards_2020.parquet")
         population.write_parquet(config.INTERIM_DIR / baselines.POPULATION_FILE)
+        # The census municipal totals are the sums of the ward figures, as ingest checks.
+        population.join(wards.select("ward_id", "muni_code"), on="ward_id").group_by(
+            "muni_code"
+        ).agg(pl.col(TARGET).sum().alias("population")).with_columns(
+            pl.lit(2020, dtype=pl.Int16).alias("boundary_year")
+        ).select("muni_code", "boundary_year", "population").write_parquet(
+            config.INTERIM_DIR / "municipal_population_2022.parquet"
+        )
         features.write_parquet(config.PROCESSED_DIR / "features.parquet")
         (config.PROCESSED_DIR / "features.meta.json").write_text(
             json.dumps({"province": "ZA", "rows": features.height}), encoding="utf-8"
@@ -138,7 +146,14 @@ class Country:
         state: dict[str, bytes | str] = {"results.md": self.pilot_half()}
         for path in sorted(self.predictions.iterdir()):
             stem = path.name.split(".")[0]
-            if not stem.startswith(("baselines_national_", "gbm_national_", "intervals_national_")):
+            national = (
+                "baselines_national_",
+                "gbm_national_",
+                "intervals_national_",
+                "municipal_national_",
+                "constrained_national_",
+            )
+            if not stem.startswith(national):
                 state[path.name] = path.read_bytes()
         for path in sorted(self.release.rglob("*")):
             state[path.relative_to(self.root).as_posix()] = path.read_bytes()
@@ -208,7 +223,15 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
     Engine exports; the features stage runs on national inputs in `test_pipeline.py`.
     """
     first = invoke("all", "--from", "folds")
-    for stage in ("folds", "train-baselines", "train-b3", "train-national", "train-intervals"):
+    stages = (
+        "folds",
+        "train-baselines",
+        "train-b3",
+        "train-national",
+        "train-intervals",
+        "train-municipal",
+    )
+    for stage in stages:
         line = next(x for x in first.splitlines() if x.startswith(stage))
         assert "RUN" in line, first
     # No comparison sums on disk: the B3 stage does nothing and says so.
@@ -226,11 +249,17 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         assert "| WC |" in section  # the province table, named as in the ward table
         assert "| Rural village |" in section
     assert not (country.predictions / "intervals_national_random_5fold.parquet").exists()
+    # 52 districts of two municipalities each: 104, so the overall counts are published.
+    municipalities = country.wards["muni_code"].n_unique()
+    for scheme in config.NATIONAL_INTERVAL_SCHEMES:
+        assert (country.predictions / f"municipal_national_{scheme}.parquet").is_file()
+        assert f"| {municipalities} |" in country.section(f"national_municipal:{scheme}")
+    assert (country.predictions / "constrained_national_district_5fold.parquet").is_file()
     assert country.pilot_state() == country.pilot_before
 
     again = invoke("all", "--from", "folds")
     assert "RUN" not in again, again
-    assert again.count("skip") == 5
+    assert again.count("skip") == 6
 
 
 def stage_line(output: str, stage: str) -> str:

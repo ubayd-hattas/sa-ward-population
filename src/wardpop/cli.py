@@ -729,8 +729,10 @@ def train(
             help="`baselines`, `b3` (adds the comparison products to a national scheme's "
             "baselines), `gbm` (pilot model), `intervals` (pilot intervals), "
             "`municipal` (pilot municipal summary), `national` (national model with its "
-            "nested search, district_5fold, province_lopo or random_5fold) or "
-            "`national-intervals` (national intervals, district_5fold or province_lopo)."
+            "nested search, district_5fold, province_lopo or random_5fold), "
+            "`national-intervals` (national intervals, district_5fold or province_lopo) or "
+            "`national-municipal` (national municipal intervals and, on district_5fold, the "
+            "constrained variant)."
         ),
     ] = "baselines",
     scheme: Annotated[
@@ -752,7 +754,16 @@ def train(
     )
     from wardpop.validation.folds import FoldsError
 
-    models = ("baselines", "b3", "gbm", "intervals", "municipal", "national", "national-intervals")
+    models = (
+        "baselines",
+        "b3",
+        "gbm",
+        "intervals",
+        "municipal",
+        "national",
+        "national-intervals",
+        "national-municipal",
+    )
     if model not in models:
         typer.echo(
             f"train: model {model!r} is not built yet. Use "
@@ -824,6 +835,19 @@ def train(
             coverage_inside = coverage_target[0] <= overall <= coverage_target[1]
             outside_note = "Published as measured (decision M27)."
             key = quantile.results_key(scheme)
+        elif model == "national-municipal":  # national municipal intervals (T4.3, M29)
+            from wardpop.models import municipal_national
+
+            try:
+                municipal_run = municipal_national.run_national_municipal(scheme)
+                # Refused under 30 municipalities (M25): the private files are written by
+                # then, and results.md is left alone.
+                table = municipal_national.summary_markdown(municipal_run)
+            except municipal_national.MunicipalNationalError as err:
+                raise BaselineError(str(err)) from err
+            path = municipal_run.path
+            label = municipal_national.SCHEME_LABELS[scheme]
+            key = municipal_national.results_key(scheme)
         elif model == "municipal":  # pilot municipal summary from stored files (M23)
             from wardpop.models.municipal import MunicipalError, run_municipal, summary_markdown
 

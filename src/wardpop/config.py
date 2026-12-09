@@ -257,3 +257,22 @@ NATIONAL_INTERVAL_PARAMS: Mapping[str, object] = MappingProxyType(
 # `_RANK_SLACK`), grouping, interval rule, reproduction tolerance, coverage target and the
 # M25 publication rule. The run refuses any other, and a test pins it.
 NATIONAL_INTERVAL_SHA256 = "a67f559a2bc35c9a34bdf97375a76c5ca904eb9ab25c503a420786ba1928500e"
+
+# National municipal intervals and the constrained variant (task T4.3, decisions M16, M23, M28,
+# M29). Fixed on 9 December 2026 in the code-only PR, before any national municipal interval
+# existed, and never tuned after (P3). The national estimates and the ward intervals' method
+# were known; no value below was chosen from them, and none depends on any population.
+#
+# - Level 90% only, as M23. Schemes: the two grouped ones, as M28.
+# - Inner point models: the pilot model with `PILOT_LGBM_PARAMS` and `PILOT_LGBM_ROUNDS`, the
+#   settings M28 gives the quantile bands, for the same reason (T3.2's winners were chosen on
+#   the targets of the calibration wards).
+# - Score, rank rule, municipality rules and interval rule: M23's, unchanged, per outer fold.
+# - Constrained variant (M16) on `district_5fold` only: proportional scaling, whole people by
+#   largest remainder of the total rounded half up.
+# - Publication: overall counts only (W11); under 30 municipalities, or with every total below
+#   its interval or every total above it, nothing is published (M25).
+# - The code that turns predictions into widths, intervals and counts is in the hash too.
+# SHA-256 of `models.municipal_national.method_document()`. The run refuses any other, and a
+# test pins it.
+NATIONAL_MUNICIPAL_SHA256 = "1b55c9c321827214a4ff02f69563b87adaee2bb6fd0ae524bb05ffb621ea1c3b"
