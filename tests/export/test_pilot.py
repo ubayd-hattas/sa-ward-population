@@ -1025,3 +1025,27 @@ def test_the_default_export_carries_no_residuals(tmp_path: Path, inputs: tuple[P
     assert sorted(_all_files(out)) == sorted(pilot.FILES)
     for name in pilot.FILES:
         assert "residual" not in (out / name).read_text(encoding="utf-8").lower()
+
+
+# The pilot release stays as it is (decision P16, task G7) ----------------------------------
+
+# SHA-256 of the pilot files this fixture gives, taken on main at 01da3a7 before the national
+# export was added. A change here means the pilot export changed, which P16 rules out. The
+# manifest is left out: it holds hashes of parquet inputs, whose bytes depend on the polars
+# version.
+PINNED_PILOT_FILES = {
+    WARD: "b8fcb8cea66286a90caef9d859e1276420baf85f9ecdbbaaf76640d8ab676ff8",
+    "results.json": "8074a2033e0d7079d63450a55ac33d2e6752dc7d0184ddf229475cabf23d6f58",
+    # Also the schema.json hash in docs/review-notes/RP-redeploy.md (6e593883...fcf9).
+    "schema.json": "6e5938834aa597bb0d5767c4a22f02bc40925ef40f0b08052b9ee8b0bc71fcf9",
+}
+
+
+def test_the_pilot_files_are_byte_for_byte_unchanged(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out = _write(tmp_path, inputs)
+    found = {
+        name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in PINNED_PILOT_FILES
+    }
+    assert found == PINNED_PILOT_FILES
