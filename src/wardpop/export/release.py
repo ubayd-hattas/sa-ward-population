@@ -9,10 +9,11 @@
 - `schema.json`: every column with its type, unit and meaning, the source of
   `reference_population`, a JSON Schema for the per-ward files and the manifest, and what is
   withheld and why.
-- `manifest.json`: version, date, git commit, SHA-256 of every input and output, the model and
-  interval runs, and a metrics summary of overall figures. The overall interval coverage (T4.1)
-  and the overall municipal counts (T4.3) go in only when their run recorded no publication stop
-  (M28, M29); a run that records none at all counts as stopped.
+- `manifest.json`: version, date, git commit, SHA-256 of every input and output, the folds,
+  features and population hashes the runs recorded, the model and interval runs, and a metrics
+  summary of overall figures. The overall interval coverage (T4.1) and the overall municipal
+  counts (T4.3) go in only when their run recorded no publication stop (M28, M29); a run that
+  records none at all counts as stopped.
 - `LICENSE-DATA.md`: a copy of the repository file.
 
 What stays out of the public folder, written to `data/release-private/v0.9.0/` instead, a
@@ -38,6 +39,7 @@ checked again against the `schema.json` just written.
 
 import datetime
 import hashlib
+import io
 import json
 import math
 import re
@@ -848,6 +850,12 @@ def manifest_schema() -> dict[str, Any]:
                 }
             ),
             "inputs": {**hashes, "description": "SHA-256 of each stored input read."},
+            "run_data": _object(
+                {key: _HASH for key in DATA_HASH_KEYS},
+                description="SHA-256 of the folds file, its content, the feature table and the "
+                "population file, as every run recorded them and the export checked they agree. "
+                "The export does not read the folds or feature files itself.",
+            ),
             "runs": {
                 "type": "object",
                 "required": ["model", "intervals", "municipal"],
@@ -1159,19 +1167,23 @@ def write_release(
         types,
     )
 
-    # Public files, in memory.
-    csv_bytes = table.write_csv().encode("utf-8")
-    parquet_path = out / PARQUET_FILE
+    # Public files, in memory, so the manifest can be checked before anything is written.
+    parquet_buffer = io.BytesIO()
+    table.write_parquet(parquet_buffer)
+    public_bytes = {
+        CSV_FILE: table.write_csv().encode("utf-8"),
+        PARQUET_FILE: parquet_buffer.getvalue(),
+        "schema.json": _dump(build_schema()).encode("utf-8"),
+        LICENSE_FILE: licence.read_bytes(),
+    }
     ward_documents = _ward_documents(table)
-    schema_text = _dump(build_schema())
-    licence_bytes = licence.read_bytes()
     manifest = {
         "title": f"{TITLE}: manifest",
         "release_version": RELEASE_VERSION,
         "written": (today or datetime.date.today()).isoformat(),
         "git_commit": sha,
         "disclaimer": DISCLAIMER,
-        "files": {},  # filled after the parquet file is written
+        "files": {name: _sha256_bytes(data) for name, data in sorted(public_bytes.items())},
         "ward_json": {
             "pattern": WARD_JSON_PATTERN,
             "files": len(ward_documents),
@@ -1180,6 +1192,7 @@ def write_release(
         "inputs": {
             p.name: _sha256(p) for p in sorted([*inputs.data_files(), *inputs.meta_files()])
         },
+        "run_data": {key: runs.model[key] for key in DATA_HASH_KEYS},
         "runs": _runs_block(runs),
         "metrics": _overall_metrics(runs),
         "withheld": list(WITHHELD),
@@ -1190,6 +1203,9 @@ def write_release(
         f"{path} {e}"
         for path, text in list(ward_documents.items())[:50]
         for e in schema_errors(json.loads(text), schema["files"][WARD_JSON_PATTERN])
+    ]
+    errors += [
+        f"manifest.json {e}" for e in schema_errors(manifest, schema["files"]["manifest.json"])
     ]
     if errors:
         raise ExportError("the files break their schema:\n" + "\n".join(errors[:10]))
@@ -1202,20 +1218,11 @@ def write_release(
 
     # Write the public folder, then drop anything an earlier run left that is not written now.
     out.mkdir(parents=True, exist_ok=True)
-    (out / CSV_FILE).write_bytes(csv_bytes)
-    table.write_parquet(parquet_path)
-    (out / "schema.json").write_bytes(schema_text.encode("utf-8"))
-    (out / LICENSE_FILE).write_bytes(licence_bytes)
+    for name, data in public_bytes.items():
+        (out / name).write_bytes(data)
     (out / WARD_JSON_DIR).mkdir(parents=True, exist_ok=True)
     for path, text in ward_documents.items():
         (out / path).write_bytes(text.encode("utf-8"))
-    manifest["files"] = {
-        name: _sha256(out / name)
-        for name in sorted((CSV_FILE, PARQUET_FILE, "schema.json", LICENSE_FILE))
-    }
-    manifest_errors = schema_errors(manifest, schema["files"]["manifest.json"])
-    if manifest_errors:
-        raise ExportError("the manifest breaks its schema:\n" + "\n".join(manifest_errors[:10]))
     (out / "manifest.json").write_bytes(_dump(manifest).encode("utf-8"))
     _remove_strays(out, {*PUBLIC_FILES, *ward_documents})
     written = check_release(out)

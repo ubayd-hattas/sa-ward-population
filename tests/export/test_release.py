@@ -568,6 +568,27 @@ def test_the_manifest(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     assert manifest["runs"]["model"]["mlflow_run_id"] == "model-run-1"
     assert manifest["runs"]["intervals"]["mlflow_run_id"] == "interval-run-1"
     assert manifest["runs"]["municipal"]["mlflow_run_id"] is None
+    population = inputs[1] / "ward_population_2022.parquet"
+    assert manifest["run_data"] == {**HASHES, "population_sha256": _sha(population)}
+    assert manifest["run_data"]["folds_file_sha256"] == "a" * 64
+
+
+def test_a_manifest_that_breaks_its_schema_stops_before_any_public_file(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out = tmp_path / "data" / "release" / "v0.9.0"
+    with pytest.raises(ExportError, match=r"manifest.json .*git_commit"):
+        release.write_release(
+            out_dir=out,
+            private_out=tmp_path / "data" / "release-private" / "v0.9.0",
+            processed_dir=inputs[0],
+            interim_dir=inputs[1],
+            today=TODAY,
+            commit="not-a-commit",
+            license_path=ROOT / "LICENSE-DATA.md",
+        )
+    assert not out.exists() or _files(out) == []
+    assert not (tmp_path / "data" / "release-private").exists()
 
 
 def test_the_metrics_summary_is_overall_only(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
