@@ -705,7 +705,7 @@ The interval covers model error only. It does not cover uncertainty in Stats SA'
 
 ### National municipal intervals (90%), summary only, district-grouped 5-fold
 
-Not run yet. Filled by `uv run wardpop train --model national-municipal --scheme
+Run on 9 December 2026 (`wardpop all`) by `uv run wardpop train --model national-municipal --scheme
 district_5fold` (task T4.3, decision M29). Each municipality's model estimate is the sum of its
 out-of-fold ward estimates. Its 90% interval runs from that sum divided by a factor to the sum
 multiplied by the same factor, one factor per outer fold. The factor comes from the
@@ -724,13 +724,33 @@ municipality add up to its Census 2022 total (decision M16). It is a derived col
 who need figures consistent with the official municipal totals. No model sees it.
 
 <!-- national_municipal:district_5fold:start -->
+| Municipalities | Stats SA total inside the 90% interval | Below the interval | Above the interval | Median width, % of the estimate |
+|---|---|---|---|---|
+| 213 | 199 | 10 | 4 | 68% |
+
+Stats SA's municipal total falls inside the 90% interval for 199 of 213 municipalities (93.4%). This was measured in held-out districts, not guaranteed, and has no target (decision M29).
+
+Results are given for the whole country only. No fold, province or municipality is listed (decision W11). With 213 municipalities, one municipality moves coverage by about 0.5 points.
+
+The constrained ward figures add up to the Census 2022 total, rounded to whole people, in every one of the 213 municipalities (checked by the run).
+
+The interval covers model error only. It does not cover uncertainty in Stats SA's figures or in the census itself. A difference between a model estimate and a Stats SA total shows that two methods disagree. It does not show which is closer.
 <!-- national_municipal:district_5fold:end -->
 
 ### National municipal intervals (90%), summary only, leave one province out
 
-Not run yet. Filled by `uv run wardpop train --model national-municipal --scheme
+Run on 9 December 2026 (`wardpop all`) by `uv run wardpop train --model national-municipal --scheme
 province_lopo`. The same rule with provinces as folds, so a municipality's interval comes from
 the municipalities of the other eight provinces.
 
 <!-- national_municipal:province_lopo:start -->
+| Municipalities | Stats SA total inside the 90% interval | Below the interval | Above the interval | Median width, % of the estimate |
+|---|---|---|---|---|
+| 213 | 189 | 18 | 6 | 82% |
+
+Stats SA's municipal total falls inside the 90% interval for 189 of 213 municipalities (88.7%). This was measured in held-out provinces, not guaranteed, and has no target (decision M29).
+
+Results are given for the whole country only. No fold, province or municipality is listed (decision W11). With 213 municipalities, one municipality moves coverage by about 0.5 points.
+
+The interval covers model error only. It does not cover uncertainty in Stats SA's figures or in the census itself. A difference between a model estimate and a Stats SA total shows that two methods disagree. It does not show which is closer.
 <!-- national_municipal:province_lopo:end -->
