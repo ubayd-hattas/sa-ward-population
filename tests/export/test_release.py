@@ -791,6 +791,17 @@ def test_a_missing_input_is_named(tmp_path: Path, inputs: tuple[Path, Path]) -> 
         _write(tmp_path, inputs)
 
 
+def test_the_written_out_file_names_match_the_municipal_module() -> None:
+    """release.py does not import models/municipal_national.py (rule 6 guard), so its copies
+    of the file names are checked here."""
+    from wardpop.models import municipal_national
+
+    assert release.MUNICIPAL_STEM == municipal_national.OUTPUT_STEM
+    assert release.CONSTRAINED_STEM == municipal_national.CONSTRAINED_STEM
+    assert release.MUNICIPAL_FILE == municipal_national.MUNICIPAL_FILE
+    assert release.SCHEME == municipal_national.CONSTRAINED_SCHEME
+
+
 def test_half_up() -> None:
     assert release.half_up(0.5) == 1
     assert release.half_up(1234.49) == 1234

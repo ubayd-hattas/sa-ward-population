@@ -76,6 +76,13 @@ WARD_JSON_DIR = "api-static/v1/wards"
 WARD_JSON_PATTERN = f"{WARD_JSON_DIR}/{{ward_id}}.json"
 PUBLIC_FILES = (CSV_FILE, PARQUET_FILE, "schema.json", "manifest.json", LICENSE_FILE)
 
+# The T4.3 file names. Written out rather than imported: only the CLI and the pipeline may
+# import `models/municipal_national.py`, the module that holds the census-scaled variant (rule
+# 6, guarded in tests/models/test_constrain.py). A test checks these equal its constants.
+MUNICIPAL_STEM = "municipal_national"
+CONSTRAINED_STEM = "constrained_national"
+MUNICIPAL_FILE = "municipal_population_2022.parquet"
+
 MUNICIPAL_PRIVATE_FILE = "municipality_estimates.csv"
 CONSTRAINED_PRIVATE_FILE = "ward_estimates_constrained.csv"
 GEOMETRY_PRIVATE_FILE = "wards_simplified.geojson"
@@ -532,8 +539,6 @@ class Inputs:
     def under(cls, processed: Path, interim: Path) -> "Inputs":
         from wardpop.evaluate.typology import OUTPUT_FILE as TYPES_FILE
         from wardpop.models.baselines import POPULATION_FILE
-        from wardpop.models.municipal_national import CONSTRAINED_STEM, MUNICIPAL_FILE
-        from wardpop.models.municipal_national import OUTPUT_STEM as MUNICIPAL_STEM
         from wardpop.models.quantile import OUTPUT_STEM as INTERVAL_STEM
         from wardpop.models.tuning import OUTPUT_STEM as MODEL_STEM
 
