@@ -22,7 +22,7 @@ uv run wardpop ee group --group lights_2022 --province WC
 
 ## Stages
 
-In order: `ingest`, `ee` (a check only), `features` (the national table, `--province ZA`), `folds`, `train-baselines` (B0 to B2 on `district_5fold`, `province_lopo` and `random_5fold`), `train-b3` (adds B3 to those baselines), `train-national` (the national model with its nested search, the longest stage), `train-intervals` (national intervals around that model on `district_5fold` and `province_lopo`, decision M28; by hand, `uv run wardpop train --model national-intervals --scheme <scheme>`), `train-municipal` (national municipal intervals on the same two schemes and, on `district_5fold`, the constrained variant, decision M29; by hand, `uv run wardpop train --model national-municipal --scheme <scheme>`).
+In order: `ingest`, `ee` (a check only), `features` (the national table, `--province ZA`), `folds`, `train-baselines` (B0 to B2 on `district_5fold`, `province_lopo` and `random_5fold`), `train-b3` (adds B3 to those baselines), `train-national` (the national model with its nested search, the longest stage), `train-intervals` (national intervals around that model on `district_5fold` and `province_lopo`, decision M28; by hand, `uv run wardpop train --model national-intervals --scheme <scheme>`), `train-municipal` (national municipal intervals on the same two schemes and, on `district_5fold`, the constrained variant, decision M29; by hand, `uv run wardpop train --model national-municipal --scheme <scheme>`), `types` (the settlement types from the features table; by hand, `uv run wardpop evaluate --step types`), `export` (the national release; by hand, `uv run wardpop export --release`).
 
 `train-*` also update the national tables in `docs/results.md`, as `wardpop train` does. They write the national files (`baselines_national_<scheme>`, `gbm_national_<scheme>`, `intervals_national_<scheme>`, `municipal_national_<scheme>`, `constrained_national_district_5fold`) and the national sections only (decision P16).
 
@@ -30,13 +30,15 @@ In order: `ingest`, `ee` (a check only), `features` (the national table, `--prov
 
 ## The national release
 
-`all` stops before the release. After `train-municipal`, and after `uv run wardpop evaluate --step types` for the settlement types, run:
+`all` ends with the release. The `types` stage rebuilds `data/processed/settlement_types.parquet` and its meta file, the same work as `evaluate --step types`. It writes no section of `docs/results.md`, as that step does not; the per-type error tables stay a hand step (`uv run wardpop evaluate --step errors`). The `export` stage then writes the release, the same work as:
 
 ```
 uv run wardpop export --release
 ```
 
 It writes `data/release/v0.9.0/` (the ward table as CSV and Parquet, one JSON file per ward under `api-static/v1/wards/`, `schema.json`, `manifest.json`, `LICENSE-DATA.md`) and checks every file against `schema.json` after writing it. Files that are not published go to `data/release-private/v0.9.0/`: the municipal estimates (M29), the constrained estimates (W2, M16), and with `--with-private-geometry` the ward outlines (L2, W12). The export refuses inputs that do not belong together, such as intervals made around other estimates (decision P19).
+
+The `export` stage hashes the whole release folder, every ward file included, and the three private files it writes. A missing, edited or extra file there makes the next `all` run it again, and the rerun removes files it does not write. Its inputs are the national estimates, intervals, municipal and constrained files, the settlement types, their meta files, the population, ward and municipal tables, and `LICENSE-DATA.md`. The stage never writes private geometry: run `uv run wardpop export --release --with-private-geometry` by hand for that, and note that the next rerun of the stage deletes the outline file. The manifest records the git commit at the time of the run, so a commit that changes no source file does not rerun the stage.
 
 ## The pilot
 
@@ -87,4 +89,4 @@ Exit codes: 0 done, 1 a stage failed or a file could not be read (the message sa
 
 ## Tests
 
-`tests/test_pipeline.py` checks the skipping rules on fake stages and runs the real `features` stage on invented inputs for two provinces. `tests/test_national_split.py` runs `all --from folds` on a synthetic country of 208 wards in 52 districts, through both train stages, and checks that a second run skips them and that no pilot file or pilot table changes. Ingest is not run end to end: it needs the Stats SA files, which are not in the repository, and has its own tests.
+`tests/test_pipeline.py` checks the skipping rules on fake stages and runs the real `features` stage on invented inputs for two provinces. `tests/test_national_split.py` runs `all --from folds` on a synthetic country of 208 wards in 52 districts, through the train stages, `types` and `export`, and checks that the release folder passes `check_release`, that a second run skips every stage, that a missing, edited or extra release file reruns `export` alone, and that no pilot file or pilot table changes. The search is two tiny settings and the interval fits use 20 rounds instead of 300, and the git commit is faked; every stage runner and the release writer are real. Ingest is not run end to end: it needs the Stats SA files, which are not in the repository, and has its own tests.
