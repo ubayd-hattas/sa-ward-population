@@ -1041,12 +1041,33 @@ def export(
             "Contains MDB geometry: never published (decision L2).",
         ),
     ] = False,
+    release: Annotated[
+        bool,
+        typer.Option(
+            "--release",
+            help="Write the national release, data/release/v0.9.0/, from the national runs.",
+        ),
+    ] = False,
+    with_private_geometry: Annotated[
+        bool,
+        typer.Option(
+            "--with-private-geometry",
+            help="With --release, also write simplified ward outlines to "
+            "data/release-private/. Contains MDB geometry: never published (decision L2).",
+        ),
+    ] = False,
 ) -> None:
-    if not pilot:
-        typer.echo(
-            "export: only `--pilot` is built so far; the full release is not implemented",
-            err=True,
-        )
+    if pilot == release:
+        typer.echo("export: choose one of `--pilot` or `--release`", err=True)
+        raise typer.Exit(code=2)
+    if release:
+        if with_private_map:
+            typer.echo("export: --with-private-map goes with --pilot", err=True)
+            raise typer.Exit(code=2)
+        _export_release(with_private_geometry)
+        return
+    if with_private_geometry:
+        typer.echo("export: --with-private-geometry goes with --release", err=True)
         raise typer.Exit(code=2)
     import pandera.errors
 
@@ -1060,6 +1081,27 @@ def export(
     typer.echo(f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}/ (4 files, checked)")
     if with_private_map:
         typer.echo("Also wrote private/wards_wc_simplified.geojson: MDB geometry, never publish it")
+
+
+def _export_release(with_private_geometry: bool) -> None:
+    """The national release (task T4.4). Kept apart from the pilot export (decision P16)."""
+    import pandera.errors
+
+    from wardpop.export.pilot import ExportError
+    from wardpop.export.release import write_release
+
+    try:
+        out, hidden = write_release(with_private_geometry=with_private_geometry)
+    except (ExportError, pandera.errors.SchemaError) as err:
+        typer.echo(_ascii(f"export stopped: {err}"), err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(
+        f"Wrote {out.relative_to(config.REPO_ROOT).as_posix()}/ (checked against schema.json)"
+    )
+    typer.echo(
+        f"Wrote {hidden.relative_to(config.REPO_ROOT).as_posix()}/: private, never publish it "
+        "(decisions M29, W2, L2)"
+    )
 
 
 @app.command("all", help=STAGES["all"])

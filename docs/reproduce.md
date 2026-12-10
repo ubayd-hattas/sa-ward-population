@@ -28,6 +28,16 @@ In order: `ingest`, `ee` (a check only), `features` (the national table, `--prov
 
 `train-b3` adds the B3 rows to the `baselines_national_<scheme>` files that `train-baselines` writes, so only `train-b3` hashes those files (decision P17). A hand run of `wardpop train --model baselines` drops the B3 rows, and the next `all` puts them back without rerunning the baselines. The comparison sums in `data/interim/ee/comparison/` are made by hand with `wardpop ee gridded`. With no GHS-POP sums, `train-b3` prints a line and does nothing, and the tables say B3 is not in them. B3 runs on WorldPop alone only in the two cases of decision C12, recorded by hand as `data/interim/ee/comparison/b3-worldpop-only.json` holding `{"reason": "..."}` with no GHS-POP file present; the tables then say "B3 (WorldPop only)". Sums that are partial or stale stop `all` at `train-b3` with the reason, and so do B3 rows left from an earlier run once their sums or the opt-in are gone.
 
+## The national release
+
+`all` stops before the release. After `train-municipal`, and after `uv run wardpop evaluate --step types` for the settlement types, run:
+
+```
+uv run wardpop export --release
+```
+
+It writes `data/release/v0.9.0/` (the ward table as CSV and Parquet, one JSON file per ward under `api-static/v1/wards/`, `schema.json`, `manifest.json`, `LICENSE-DATA.md`) and checks every file against `schema.json` after writing it. Files that are not published go to `data/release-private/v0.9.0/`: the municipal estimates (M29), the constrained estimates (W2, M16), and with `--with-private-geometry` the ward outlines (L2, W12). The export refuses inputs that do not belong together, such as intervals made around other estimates (decision P19).
+
 ## The pilot
 
 The Western Cape pilot is not part of `all`, and its release in `data/release/` is left as it is. Its commands still run by hand:
