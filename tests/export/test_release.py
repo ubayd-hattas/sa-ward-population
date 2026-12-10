@@ -6,6 +6,8 @@ import importlib.util
 import json
 import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -529,6 +531,84 @@ def test_schema_json_catches_a_lost_leading_digit_and_a_stray_column(
     assert any("ward_id" in f for f in release.table_errors(lost, columns, "t"))
     extra = _table(out).with_columns(pl.lit(1).alias("estimate_constrained"))
     assert release.table_errors(extra, columns, "t")
+
+
+def _patterns(node: Any) -> list[str]:
+    """Every string `pattern` anywhere in a JSON document. A property named `pattern` (the
+    manifest's ward_json block) holds a schema, not a string, and is walked into instead."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "pattern" and isinstance(value, str):
+                found.append(value)
+            else:
+                found.extend(_patterns(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_patterns(item))
+    return found
+
+
+# Python `re` syntax that ECMA-262 (JSON Schema's regex dialect) refuses or reads differently:
+# inline flags such as (?s), named groups written (?P<...>), atomic groups, possessive
+# quantifiers, and the \A, \Z, \z anchors.
+_NOT_ECMA = re.compile(r"\(\?(?![:=!]|<[=!]|<[A-Za-z])|\\[AZz]|[*+?}][+]")
+
+
+def ecma_faults(pattern: str) -> list[str]:
+    return [m.group(0) for m in _NOT_ECMA.finditer(pattern)]
+
+
+def test_the_non_ecma_check_catches_inline_flags_and_python_only_syntax() -> None:
+    for bad in ("(?s).*2022.*", "(?i)abc", "(?P<x>a)", r"\Aabc\Z", "a*+", "(?>a)"):
+        assert ecma_faults(bad), bad
+    for good in (".*2022.*", r"^\d{4}-\d{2}-\d{2}$", "(?:a|b)", "(?=a)", "(?<!a)b", "(?<x>a)"):
+        assert not ecma_faults(good), good
+
+
+def test_every_schema_json_pattern_is_valid_ecma_262(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """JSON Schema patterns are ECMA-262 regexes, so a JavaScript validator must compile them
+    (R3 should change 2). Runs in CI's python job without Node."""
+    out, _ = _write(tmp_path, inputs)
+    patterns = _patterns(_load(out, "schema.json"))
+    assert ".*2022.*" in patterns
+    assert len(patterns) >= 8
+    for pattern in patterns:
+        assert not ecma_faults(pattern), pattern
+        re.compile(pattern)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_every_schema_json_pattern_compiles_in_node(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """The same patterns through a real JavaScript engine, where one is installed."""
+    out, _ = _write(tmp_path, inputs)
+    patterns = _patterns(_load(out, "schema.json"))
+    script = (
+        "const ps = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "const bad = [];"
+        "for (const p of ps) { try { new RegExp(p, 'u'); } catch (e) { bad.push(p); } }"
+        "process.stdout.write(JSON.stringify(bad));"
+    )
+    done = subprocess.run(
+        ["node", "-e", script],
+        input=json.dumps(patterns),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(done.stdout) == []
+    refused = subprocess.run(
+        ["node", "-e", script],
+        input=json.dumps(["(?s).*2022.*"]),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(refused.stdout) == ["(?s).*2022.*"]
 
 
 def test_a_ward_json_that_differs_from_the_table_is_caught(

@@ -757,7 +757,7 @@ def row_schema() -> dict[str, Any]:
 def ward_json_schema() -> dict[str, Any]:
     return _object(
         {
-            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
+            "title": _str("Names the product and says 2022.", pattern=".*2022.*"),
             "disclaimer": _str("Not an official statistic.", const=DISCLAIMER),
             "reference_population_source": _str(
                 "Source and product name of reference_population.", const=REFERENCE_SOURCE
@@ -855,7 +855,7 @@ def manifest_schema() -> dict[str, Any]:
     }
     return _object(
         {
-            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
+            "title": _str("Names the product and says 2022.", pattern=".*2022.*"),
             "release_version": _str("Release version.", const=RELEASE_VERSION),
             "written": _str("Date written, YYYY-MM-DD.", pattern=r"^\d{4}-\d{2}-\d{2}$"),
             "git_commit": _str("Commit the release was made from.", pattern="^[0-9a-f]{40}$"),
