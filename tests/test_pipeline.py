@@ -342,6 +342,8 @@ def test_real_stages_are_ordered_and_cover_the_spec() -> None:
         "train-national",
         "train-intervals",
         "train-municipal",
+        "types",
+        "export",
     ]
     ee = next(s for s in default_stages() if s.name == "ee")
     assert ee.run is None
@@ -402,6 +404,47 @@ def test_the_municipal_stage_reads_the_estimates_and_the_ward_intervals() -> Non
     assert predictions / "constrained_national_district_5fold.parquet" in municipal.outputs
     assert not any("random_5fold" in p.name for p in municipal.outputs)
     assert municipal.params["method_sha256"] == config.NATIONAL_MUNICIPAL_SHA256
+
+
+def test_the_types_and_export_stages_declare_what_they_read_and_write() -> None:
+    """G7b: `types` is `evaluate --step types` and `export` is `export --release` (P19). The
+    release folder is hashed whole, so a missing or edited ward file reruns the stage; the
+    pilot release folder is in neither stage."""
+    from wardpop.evaluate.typology import RULES_SHA256
+    from wardpop.export import pilot, release
+    from wardpop.pipeline import default_stages
+
+    stages = {s.name: s for s in default_stages()}
+    names = list(stages)
+    types, export, municipal = stages["types"], stages["export"], stages["train-municipal"]
+    assert names[-2:] == ["types", "export"]
+    assert names.index("types") == names.index("train-municipal") + 1
+    processed = config.PROCESSED_DIR
+    assert types.inputs == (processed / "features.parquet",)
+    assert types.outputs == (processed / "settlement_types.parquet",)
+    assert types.sidecars == (processed / "settlement_types.meta.json",)
+    assert types.params == {"rules_sha256": RULES_SHA256}
+
+    inputs = release.Inputs.under(config.PROCESSED_DIR, config.INTERIM_DIR)
+    assert set(export.inputs) >= {*inputs.data_files(), *inputs.meta_files()}
+    assert config.REPO_ROOT / "LICENSE-DATA.md" in export.inputs
+    assert release.release_dir() in export.outputs
+    # The files the release reads from earlier stages are all outputs or sidecars of them.
+    produced = {p for n in names for p in (*stages[n].outputs, *stages[n].sidecars)}
+    assert set(inputs.data_files()) - {inputs.wards, inputs.municipalities} <= produced
+    assert set(inputs.meta_files()) <= produced
+    assert inputs.constrained in municipal.outputs
+    assert set(types.outputs) <= set(export.inputs)
+    assert set(types.sidecars) <= set(export.inputs)
+    assert export.params["release_version"] == release.RELEASE_VERSION
+    for stage in (types, export):
+        for path in (*stage.inputs, *stage.outputs, *stage.sidecars):
+            assert pilot.release_dir() not in (path, *path.parents), (stage.name, path)
+    private = release.private_dir()
+    assert all(p == release.release_dir() or private in p.parents for p in export.outputs), (
+        "every output is the public folder or a private file"
+    )
+    assert private / release.GEOMETRY_PRIVATE_FILE not in export.outputs
 
 
 def test_the_ee_check_covers_every_province() -> None:
