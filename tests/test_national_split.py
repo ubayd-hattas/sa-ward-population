@@ -24,6 +24,7 @@ from wardpop import config
 from wardpop.cli import app
 from wardpop.ee import gridded
 from wardpop.ee.feature_groups import MODEL_FEATURES
+from wardpop.export import release
 from wardpop.models import b3, baselines, quantile, tuning
 from wardpop.models.baselines import TARGET
 
@@ -184,6 +185,8 @@ def country(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Country:
     # stand in for the fixed 300, with their own method hash.
     monkeypatch.setattr(config, "NATIONAL_INTERVAL_ROUNDS", 20)
     monkeypatch.setattr(config, "NATIONAL_INTERVAL_SHA256", quantile.method_sha256())
+    # The temporary repo has no git history for the release manifest to record.
+    monkeypatch.setattr(release, "git_commit", lambda repo: "0" * 40)
     return Country(tmp_path)
 
 
@@ -218,9 +221,7 @@ def test_national_runs_by_hand_leave_every_pilot_file_and_section_alone(country:
     assert country.pilot_state() == country.pilot_before
 
 
-def test_all_runs_the_national_train_stages_then_skips_them(
-    country: Country, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_all_runs_the_national_train_stages_then_skips_them(country: Country) -> None:
     """`wardpop all` from the folds stage on: folds, national baselines, national model,
     national intervals, municipal intervals, settlement types and the national release (G7b).
 
@@ -233,9 +234,6 @@ def test_all_runs_the_national_train_stages_then_skips_them(
     It starts at `folds` because `ingest` needs the Stats SA files and `features` the Earth
     Engine exports; the features stage runs on national inputs in `test_pipeline.py`.
     """
-    from wardpop.export import release
-
-    monkeypatch.setattr(release, "git_commit", lambda repo: "0" * 40)
     first = invoke("all", "--from", "folds")
     stages = (
         "folds",
