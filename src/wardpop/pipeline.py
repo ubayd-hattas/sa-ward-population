@@ -376,9 +376,9 @@ def _ee_hint(stem: str, province: str) -> str:
 def default_stages() -> list[Stage]:
     """The national pipeline, with paths read from `config` now (so tests can point elsewhere).
 
-    It ends with the settlement types and the national release (task G7b). The pilot train stages and the pilot export are
-    not part of it (task G1): the pilot release stays as it is, and the pilot commands are run
-    by hand (`docs/reproduce.md`).
+    It ends with the settlement types and the national release (task G7b). The pilot train
+    stages and the pilot export are not part of it (task G1): the pilot release stays as it is,
+    and the pilot commands are run by hand (`docs/reproduce.md`).
 
     `train-b3` adds B3's rows to the files `train-baselines` writes (task G2). So those files
     are hashed outputs of `train-b3` only: a hand run of the baselines that drops the B3 rows
