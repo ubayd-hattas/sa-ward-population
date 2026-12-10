@@ -431,7 +431,7 @@ def test_the_types_and_export_stages_declare_what_they_read_and_write() -> None:
     assert release.release_dir() in export.outputs
     # The files the release reads from earlier stages are all outputs or sidecars of them.
     produced = {p for n in names for p in (*stages[n].outputs, *stages[n].sidecars)}
-    assert set(inputs.data_files()) - {inputs.wards, inputs.municipalities} <= produced
+    assert set(inputs.data_files()) <= produced
     assert set(inputs.meta_files()) <= produced
     assert inputs.constrained in municipal.outputs
     assert set(types.outputs) <= set(export.inputs)
