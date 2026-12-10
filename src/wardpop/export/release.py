@@ -5,7 +5,8 @@
 - `ward_estimates.csv` and `ward_estimates.parquet`: one row per 2020 ward, the columns of the
   contract in `docs/architecture.md` less the ones decision M8 drops and less
   `estimate_constrained` (see below).
-- `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file.
+- `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file, with the
+  note on what the interval covers and the path of the method page.
 - `schema.json`: every column with its type, unit and meaning, the source of
   `reference_population`, a JSON Schema for the per-ward files and the manifest, and what is
   withheld and why.
@@ -68,6 +69,12 @@ REFERENCE_SOURCE = (
     "rounded to whole people. Shown for comparison, not a model output. Stays under Stats SA's "
     "terms of use (LICENSE-DATA.md, decisions L1 and L7)."
 )
+INTERVAL_NOTE = (
+    "The interval covers model error only. It does not cover uncertainty in Stats SA's ward "
+    "figures or in the census itself."
+)
+# The site's method page, as a path on the site. There is no domain yet, so no full URL.
+METHOD_LINK = "/method"
 PRIVATE_NOTICE = (
     "PRIVATE: not for publication, sharing or deployment. Withheld under the decisions named "
     "in this file."
@@ -762,6 +769,14 @@ def ward_json_schema() -> dict[str, Any]:
             "reference_population_source": _str(
                 "Source and product name of reference_population.", const=REFERENCE_SOURCE
             ),
+            "interval_note": _str(
+                "What interval_low and interval_high cover.", const=INTERVAL_NOTE
+            ),
+            "method_link": _str(
+                "The method page, as a path on the project site (/method). The site has no "
+                "domain yet, so the path is site-relative, not a full URL.",
+                const=METHOD_LINK,
+            ),
             "ward": row_schema(),
         }
     )
@@ -1091,6 +1106,8 @@ def _ward_documents(table: pl.DataFrame) -> dict[str, str]:
                 "title": f"{TITLE}: ward {r['ward_id']}",
                 "disclaimer": DISCLAIMER,
                 "reference_population_source": REFERENCE_SOURCE,
+                "interval_note": INTERVAL_NOTE,
+                "method_link": METHOD_LINK,
                 "ward": r,
             }
         )

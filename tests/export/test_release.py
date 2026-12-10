@@ -611,6 +611,37 @@ def test_every_schema_json_pattern_compiles_in_node(
     assert json.loads(refused.stdout) == ["(?s).*2022.*"]
 
 
+def test_each_ward_file_carries_the_interval_note_and_the_method_link(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """R3 should change 3: C.6 wants the model-error sentence wherever an interval is shown,
+    and architecture.md (API) wants a link to the method page in every response."""
+    out, _ = _write(tmp_path, inputs)
+    results = (ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert release.INTERVAL_NOTE in results  # the wording results.md already uses
+    for ward_id in WARD_IDS:
+        document = _load(out, f"api-static/v1/wards/{ward_id}.json")
+        assert document["interval_note"] == release.INTERVAL_NOTE
+        assert document["method_link"] == "/method"
+    schema = _load(out, "schema.json")["files"]["api-static/v1/wards/{ward_id}.json"]
+    assert {"interval_note", "method_link"} <= set(schema["required"])
+    assert schema["properties"]["interval_note"]["const"] == release.INTERVAL_NOTE
+    assert "site-relative" in schema["properties"]["method_link"]["description"]
+    assert (ROOT / "web" / "src" / "app" / "method").is_dir()
+
+
+@pytest.mark.parametrize("field", ["interval_note", "method_link"])
+def test_a_ward_file_without_its_note_or_link_is_caught(
+    tmp_path: Path, inputs: tuple[Path, Path], field: str
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    path = out / f"api-static/v1/wards/{WARD_IDS[0]}.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    del document[field]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert any(f"missing {field}" in f for f in release.check_release(out))
+
+
 def test_a_ward_json_that_differs_from_the_table_is_caught(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
@@ -927,7 +958,10 @@ def _banned() -> list[str]:
 def test_no_public_text_uses_a_banned_phrase(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out, _ = _write(tmp_path, inputs)
     banned = _banned()
-    for name in ("schema.json", "manifest.json", f"api-static/v1/wards/{WARD_IDS[0]}.json"):
+    ward_file = f"api-static/v1/wards/{WARD_IDS[0]}.json"
+    # The ward file's own text, the interval note and the method link included, is scanned.
+    assert release.INTERVAL_NOTE in (out / ward_file).read_text(encoding="utf-8")
+    for name in ("schema.json", "manifest.json", ward_file):
         text = (out / name).read_text(encoding="utf-8").lower()
         for phrase in banned:
             assert phrase.lower() not in text, (name, phrase)
