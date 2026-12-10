@@ -642,6 +642,29 @@ def test_a_ward_file_without_its_note_or_link_is_caught(
     assert any(f"missing {field}" in f for f in release.check_release(out))
 
 
+def test_an_interval_low_of_0_is_refused(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    """R3 should change 6: schema.json sets minimum 1 and the checker enforces it."""
+    out, _ = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")
+    columns = schema["tables"]["ward_estimates"]["columns"]
+    low = next(c for c in columns if c["name"] == "interval_low")
+    assert low["constraints"]["minimum"] == 1
+    ward = schema["files"]["api-static/v1/wards/{ward_id}.json"]["properties"]["ward"]
+    assert ward["properties"]["interval_low"]["minimum"] == 1
+    zero = _table(out).with_columns(
+        pl.when(pl.col("ward_id") == WARD_IDS[0])
+        .then(0)
+        .otherwise(pl.col("interval_low"))
+        .alias("interval_low")
+    )
+    assert any("interval_low: 0 is below 1" in f for f in release.table_errors(zero, columns, "t"))
+    one = zero.with_columns(pl.col("interval_low").clip(lower_bound=1))
+    assert release.table_errors(one, columns, "t") == []
+    zero.write_parquet(out / release.PARQUET_FILE)
+    zero.write_csv(out / release.CSV_FILE)
+    assert any("interval_low: 0 is below 1" in f for f in release.check_release(out))
+
+
 def test_a_ward_json_that_differs_from_the_table_is_caught(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
