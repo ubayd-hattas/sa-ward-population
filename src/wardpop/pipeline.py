@@ -376,7 +376,7 @@ def _ee_hint(stem: str, province: str) -> str:
 def default_stages() -> list[Stage]:
     """The national pipeline, with paths read from `config` now (so tests can point elsewhere).
 
-    It ends with the national train stages. The pilot train stages and the pilot export are
+    It ends with the settlement types and the national release (task G7b). The pilot train stages and the pilot export are
     not part of it (task G1): the pilot release stays as it is, and the pilot commands are run
     by hand (`docs/reproduce.md`).
 
@@ -401,8 +401,10 @@ def default_stages() -> list[Stage]:
     `export` writes the national release, the same work as `wardpop export --release` without
     private geometry (task G7b, decision P19). It hashes the whole release folder, its 4,000
     odd ward files included, and the private files it writes, so a missing or edited file reruns
-    it. The pilot release folder is never an input or output (P16). Private geometry is a hand
-    step (`--with-private-geometry`): a plain run of this stage removes that file.
+    it. The pilot release folder is never an input or output (P16). Private geometry is never
+    written from `all`. A hand run of `export --release --with-private-geometry` rewrites
+    `release-private/v0.9.0/manifest.json`, which is a hashed output here, so the next `all`
+    reruns this stage and deletes the outline file (decision P20).
     """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
@@ -656,8 +658,9 @@ def default_stages() -> list[Stage]:
             _call(export_runner),
             inputs=(*release_inputs.data_files(), *release_inputs.meta_files(), licence),
             # The whole public folder: the tables, schema, manifest, licence copy and every
-            # ward file. The private files are listed one by one, so a hand-made geometry file
-            # beside them does not count as a change.
+            # ward file. The private files are listed one by one. The outline file is not
+            # listed, but the private manifest is and it names the outlines, so a hand run with
+            # private geometry changes it and reruns this stage.
             outputs=(
                 release.release_dir(),
                 private / release.MUNICIPAL_PRIVATE_FILE,
