@@ -808,7 +808,9 @@ def metrics_schema() -> dict[str, Any]:
                 "items": _numbers(
                     COVERAGE_KEYS,
                     "All wards, one row per level: the share of Stats SA figures inside "
-                    "their interval, measured on held-out districts, not guaranteed.",
+                    "their interval, measured on held-out districts, not guaranteed. "
+                    "Fractions, not percent: level, coverage, coverage_before_widening and "
+                    "median_width_pct (0.4 is 40%). wards, covered, below and above are counts.",
                 ),
                 "description": "Only when the interval run recorded no publication stop "
                 "(decision M28).",
@@ -816,7 +818,8 @@ def metrics_schema() -> dict[str, Any]:
             "municipal_summary": _numbers(
                 MUNICIPAL_SUMMARY_KEYS,
                 "Overall counts for the whole country, only when decision M29 allows them. "
-                "No municipality is listed.",
+                "No municipality is listed. Fractions, not percent: coverage and "
+                "median_width_pct (0.4 is 40%). The other values are counts.",
             ),
         },
         description="Overall figures only, from the stored runs.",

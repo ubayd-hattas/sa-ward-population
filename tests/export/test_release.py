@@ -609,6 +609,21 @@ def test_the_metrics_summary_is_overall_only(tmp_path: Path, inputs: tuple[Path,
     assert "Eastern Cape" not in text and "Municipality M" not in text
 
 
+def test_the_manifest_schema_says_fractions_not_percent_for_every_metrics_block(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """`median_width_pct` is a fraction (0.8 is 80%) in all three blocks, despite its name."""
+    out, _ = _write(tmp_path, inputs)
+    metrics = _load(out, "schema.json")["files"]["manifest.json"]["properties"]["metrics"]
+    properties = metrics["properties"]
+    coverage = properties["interval_coverage"]["items"]
+    for block in (properties["model"], coverage, properties["municipal_summary"]):
+        assert "Fractions, not percent" in block["description"]
+    assert "median_width_pct" in coverage["description"]
+    assert "median_width_pct" in properties["municipal_summary"]["description"]
+    assert "coverage_before_widening" in coverage["description"]
+
+
 def test_municipal_counts_stay_out_when_m29_stops_them(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
