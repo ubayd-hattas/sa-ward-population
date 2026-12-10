@@ -941,6 +941,43 @@ def test_the_written_out_file_names_match_the_municipal_module() -> None:
     assert release.SCHEME == municipal_national.CONSTRAINED_SCHEME
 
 
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_git_commit_refuses_uncommitted_source_but_not_other_changes(tmp_path: Path) -> None:
+    """The commit in the manifest must be the source that made the files. A file the run
+    itself writes (docs/results.md) must not block it."""
+    repo = tmp_path / "repo"
+    for name in ("src/pkg.py", "pyproject.toml", "uv.lock", "LICENSE-DATA.md", "docs/results.md"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("one", encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "first")
+    head = release.git_commit(repo)
+    assert len(head) == 40
+
+    (repo / "docs" / "results.md").write_text("changed by the run", encoding="utf-8")
+    (repo / "notes.txt").write_text("untracked, elsewhere", encoding="utf-8")
+    assert release.git_commit(repo) == head
+
+    for name in ("src/pkg.py", "pyproject.toml", "uv.lock", "LICENSE-DATA.md"):
+        (repo / name).write_text("two", encoding="utf-8")
+        with pytest.raises(ExportError, match=r"uncommitted changes.*commit them first"):
+            release.git_commit(repo)
+        (repo / name).write_text("one", encoding="utf-8")
+        assert release.git_commit(repo) == head
+    (repo / "src" / "new.py").write_text("untracked source", encoding="utf-8")
+    with pytest.raises(ExportError, match=r"src/new\.py"):
+        release.git_commit(repo)
+
+
 def test_half_up() -> None:
     assert release.half_up(0.5) == 1
     assert release.half_up(1234.49) == 1234

@@ -704,14 +704,32 @@ def _runs_block(runs: Runs) -> dict[str, Any]:
     }
 
 
+# What a release is made from. A change here that is not committed means the recorded commit is
+# not the code that made the files. Files the run itself writes (docs/results.md) are not listed.
+SOURCE_PATHS = ("src", "pyproject.toml", "uv.lock", LICENSE_FILE)
+
+
 def git_commit(repo: Path) -> str:
-    """The commit the release is made from. Refuses to guess."""
+    """The commit the release is made from. Refuses to guess, and refuses uncommitted source."""
     try:
         done = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
         )
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--", *SOURCE_PATHS],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     except (OSError, subprocess.CalledProcessError) as err:
         raise ExportError(f"cannot read the git commit: {err}") from err
+    if dirty.stdout.strip():
+        changed = ", ".join(line[3:] for line in dirty.stdout.splitlines()[:5])
+        raise ExportError(
+            f"uncommitted changes in {', '.join(SOURCE_PATHS)} ({changed}): commit them first, "
+            "so the commit in the manifest is the source that made the files"
+        )
     return done.stdout.strip()
 
 
