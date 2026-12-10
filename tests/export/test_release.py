@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -942,11 +943,31 @@ def test_the_written_out_file_names_match_the_municipal_module() -> None:
 
 
 def _git(repo: Path, *args: str) -> None:
+    """Run git in a temp repo, cut off from the user's global config, hooks and signing."""
+    empty = repo.parent / "empty.gitconfig"
+    empty.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": str(empty),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
     subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=",
+            *args,
+        ],
         cwd=repo,
         check=True,
         capture_output=True,
+        env=env,
     )
 
 
@@ -975,6 +996,13 @@ def test_git_commit_refuses_uncommitted_source_but_not_other_changes(tmp_path: P
         assert release.git_commit(repo) == head
     (repo / "src" / "new.py").write_text("untracked source", encoding="utf-8")
     with pytest.raises(ExportError, match=r"src/new\.py"):
+        release.git_commit(repo)
+    # A repo that hides untracked files does not hide them from the guard.
+    _git(repo, "config", "status.showUntrackedFiles", "no")
+    (repo / "src" / "sub").mkdir()
+    (repo / "src" / "sub" / "other.py").write_text("untracked source", encoding="utf-8")
+    (repo / "src" / "new.py").unlink()
+    with pytest.raises(ExportError, match=r"src/sub/other\.py"):
         release.git_commit(repo)
 
 

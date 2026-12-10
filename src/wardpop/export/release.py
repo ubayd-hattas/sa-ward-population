@@ -716,7 +716,7 @@ def git_commit(repo: Path) -> str:
             ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
         )
         dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--", *SOURCE_PATHS],
+            ["git", "status", "--porcelain", "--untracked-files=all", "--", *SOURCE_PATHS],
             cwd=repo,
             capture_output=True,
             text=True,
