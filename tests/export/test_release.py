@@ -759,6 +759,26 @@ def test_the_manifest_schema_says_fractions_not_percent_for_every_metrics_block(
     assert "coverage_before_widening" in coverage["description"]
 
 
+def test_schema_text_for_r3_should_change_4_5_and_8(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """Description text only: ward intervals do not add up, coverage counts are unrounded,
+    and the municipal run is not tracked in MLflow."""
+    out, _ = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")
+    columns = {c["name"]: c for c in schema["tables"]["ward_estimates"]["columns"]}
+    for name in ("interval_low", "interval_high"):
+        assert "do not add up to a municipal interval" in columns[name]["description"]
+    manifest = schema["files"]["manifest.json"]["properties"]
+    coverage = manifest["metrics"]["properties"]["interval_coverage"]["items"]
+    assert "unrounded" in coverage["description"]
+    assert "a ward or so" in coverage["description"]
+    municipal = manifest["runs"]["properties"]["municipal"]
+    assert "not tracked in MLflow" in municipal["description"]
+    assert "not tracked in MLflow" in municipal["properties"]["mlflow_run_id"]["description"]
+    assert municipal["required"] == ["task", "scheme", "mlflow_run_id"]
+
+
 def test_municipal_counts_stay_out_when_m29_stops_them(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:

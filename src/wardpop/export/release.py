@@ -788,6 +788,10 @@ def ward_json_schema() -> dict[str, Any]:
 
 _HASH = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 _NULLABLE_ID = {"type": ["string", "null"], "description": "MLflow run ID, empty if untracked."}
+_UNTRACKED_ID = {
+    "type": ["string", "null"],
+    "description": "Null: the municipal run is not tracked in MLflow.",
+}
 
 
 MODEL_METRIC_KEYS = (
@@ -847,7 +851,10 @@ def metrics_schema() -> dict[str, Any]:
                     "All wards, one row per level: the share of Stats SA figures inside "
                     "their interval, measured on held-out districts, not guaranteed. "
                     "Fractions, not percent: level, coverage, coverage_before_widening and "
-                    "median_width_pct (0.4 is 40%). wards, covered, below and above are counts.",
+                    "median_width_pct (0.4 is 40%). wards, covered, below and above are counts. "
+                    "The counts use the run's unrounded figures. A recount from the rounded "
+                    "ward_estimates.csv can differ by a ward or so, because rounding moves the "
+                    "interval ends outward and rounds Stats SA's figure.",
                 ),
                 "description": "Only when the interval run recorded no publication stop "
                 "(decision M28).",
@@ -901,7 +908,16 @@ def manifest_schema() -> dict[str, Any]:
             "runs": {
                 "type": "object",
                 "required": ["model", "intervals", "municipal"],
-                "properties": {"model": run, "intervals": run, "municipal": run},
+                "properties": {
+                    "model": run,
+                    "intervals": run,
+                    "municipal": {
+                        **run,
+                        "properties": {"mlflow_run_id": _UNTRACKED_ID},
+                        "description": "The municipal run (T4.3). It is not tracked in MLflow, so "
+                        "mlflow_run_id is null.",
+                    },
+                },
                 "description": "The stored runs behind the figures.",
             },
             "metrics": metrics_schema(),
