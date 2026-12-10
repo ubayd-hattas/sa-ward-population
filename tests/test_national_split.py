@@ -306,6 +306,18 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         assert not stray.exists()
         assert victim.read_bytes() == kept
         assert "RUN" not in invoke("all", "--from", "types")
+    # One `export` input changed on its own, with no earlier stage run: only `export` reruns.
+    licence = country.root / "LICENSE-DATA.md"
+    meta = config.PROCESSED_DIR / "settlement_types.meta.json"
+    for path in (licence, meta):
+        kept_text = path.read_text(encoding="utf-8")
+        path.write_text(kept_text + " ", encoding="utf-8")
+        reran = invoke("all", "--from", "folds")
+        for stage in stages[:-1]:
+            assert "RUN" not in stage_line(reran, stage), (path.name, reran)
+        assert "RUN" in stage_line(reran, "export"), (path.name, reran)
+        assert release.check_release(out) == []
+        assert "RUN" not in invoke("all", "--from", "folds")
     # A changed settlement-type file reruns `export`; the pilot release is never touched.
     types_file = config.PROCESSED_DIR / "settlement_types.parquet"
     types_file.unlink()
