@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -609,6 +610,21 @@ def test_the_metrics_summary_is_overall_only(tmp_path: Path, inputs: tuple[Path,
     assert "Eastern Cape" not in text and "Municipality M" not in text
 
 
+def test_the_manifest_schema_says_fractions_not_percent_for_every_metrics_block(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """`median_width_pct` is a fraction (0.8 is 80%) in all three blocks, despite its name."""
+    out, _ = _write(tmp_path, inputs)
+    metrics = _load(out, "schema.json")["files"]["manifest.json"]["properties"]["metrics"]
+    properties = metrics["properties"]
+    coverage = properties["interval_coverage"]["items"]
+    for block in (properties["model"], coverage, properties["municipal_summary"]):
+        assert "Fractions, not percent" in block["description"]
+    assert "median_width_pct" in coverage["description"]
+    assert "median_width_pct" in properties["municipal_summary"]["description"]
+    assert "coverage_before_widening" in coverage["description"]
+
+
 def test_municipal_counts_stay_out_when_m29_stops_them(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
@@ -924,6 +940,70 @@ def test_the_written_out_file_names_match_the_municipal_module() -> None:
     assert release.CONSTRAINED_STEM == municipal_national.CONSTRAINED_STEM
     assert release.MUNICIPAL_FILE == municipal_national.MUNICIPAL_FILE
     assert release.SCHEME == municipal_national.CONSTRAINED_SCHEME
+
+
+def _git(repo: Path, *args: str) -> None:
+    """Run git in a temp repo, cut off from the user's global config, hooks and signing."""
+    empty = repo.parent / "empty.gitconfig"
+    empty.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": str(empty),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=",
+            *args,
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+
+
+def test_git_commit_refuses_uncommitted_source_but_not_other_changes(tmp_path: Path) -> None:
+    """The commit in the manifest must be the source that made the files. A file the run
+    itself writes (docs/results.md) must not block it."""
+    repo = tmp_path / "repo"
+    for name in ("src/pkg.py", "pyproject.toml", "uv.lock", "LICENSE-DATA.md", "docs/results.md"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("one", encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "first")
+    head = release.git_commit(repo)
+    assert len(head) == 40
+
+    (repo / "docs" / "results.md").write_text("changed by the run", encoding="utf-8")
+    (repo / "notes.txt").write_text("untracked, elsewhere", encoding="utf-8")
+    assert release.git_commit(repo) == head
+
+    for name in ("src/pkg.py", "pyproject.toml", "uv.lock", "LICENSE-DATA.md"):
+        (repo / name).write_text("two", encoding="utf-8")
+        with pytest.raises(ExportError, match=r"uncommitted changes.*commit them first"):
+            release.git_commit(repo)
+        (repo / name).write_text("one", encoding="utf-8")
+        assert release.git_commit(repo) == head
+    (repo / "src" / "new.py").write_text("untracked source", encoding="utf-8")
+    with pytest.raises(ExportError, match=r"src/new\.py"):
+        release.git_commit(repo)
+    # A repo that hides untracked files does not hide them from the guard.
+    _git(repo, "config", "status.showUntrackedFiles", "no")
+    (repo / "src" / "sub").mkdir()
+    (repo / "src" / "sub" / "other.py").write_text("untracked source", encoding="utf-8")
+    (repo / "src" / "new.py").unlink()
+    with pytest.raises(ExportError, match=r"src/sub/other\.py"):
+        release.git_commit(repo)
 
 
 def test_half_up() -> None:

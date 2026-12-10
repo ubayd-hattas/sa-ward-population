@@ -24,6 +24,7 @@ from wardpop import config
 from wardpop.cli import app
 from wardpop.ee import gridded
 from wardpop.ee.feature_groups import MODEL_FEATURES
+from wardpop.export import release
 from wardpop.models import b3, baselines, quantile, tuning
 from wardpop.models.baselines import TARGET
 
@@ -72,8 +73,9 @@ def synthetic_country(seed: int = 0) -> tuple[pl.DataFrame, pl.DataFrame, pl.Dat
             "province_code": [r[2] for r in rows],
             "province": [r[3] for r in rows],
             "muni_code": [r[4] for r in rows],
+            "ward_no": [i % 20 + 1 for i in range(n)],
         },
-        schema_overrides={"boundary_year": pl.Int16},
+        schema_overrides={"boundary_year": pl.Int16, "ward_no": pl.Int16},
     )
     data: dict[str, object] = {name: rng.uniform(1.0, 100.0, n) for name in MODEL_FEATURES}
     area = rng.uniform(1.0, 500.0, n)
@@ -120,8 +122,9 @@ class Country:
         population.join(wards.select("ward_id", "muni_code"), on="ward_id").group_by(
             "muni_code"
         ).agg(pl.col(TARGET).sum().alias("population")).with_columns(
-            pl.lit(2020, dtype=pl.Int16).alias("boundary_year")
-        ).select("muni_code", "boundary_year", "population").write_parquet(
+            pl.lit(2020, dtype=pl.Int16).alias("boundary_year"),
+            ("Municipality " + pl.col("muni_code")).alias("muni_name"),
+        ).select("muni_code", "muni_name", "boundary_year", "population").write_parquet(
             config.INTERIM_DIR / "municipal_population_2022.parquet"
         )
         features.write_parquet(config.PROCESSED_DIR / "features.parquet")
@@ -130,6 +133,7 @@ class Country:
         )
         self.results.parent.mkdir(parents=True)
         shutil.copyfile(REPO / "docs" / "results.md", self.results)
+        shutil.copyfile(REPO / "LICENSE-DATA.md", root / "LICENSE-DATA.md")
         for name in PILOT_FILES:
             (self.predictions / name).write_text(f"pilot file {name}", encoding="utf-8")
         self.release.mkdir(parents=True)
@@ -181,6 +185,8 @@ def country(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Country:
     # stand in for the fixed 300, with their own method hash.
     monkeypatch.setattr(config, "NATIONAL_INTERVAL_ROUNDS", 20)
     monkeypatch.setattr(config, "NATIONAL_INTERVAL_SHA256", quantile.method_sha256())
+    # The temporary repo has no git history for the release manifest to record.
+    monkeypatch.setattr(release, "git_commit", lambda repo: "0" * 40)
     return Country(tmp_path)
 
 
@@ -216,8 +222,14 @@ def test_national_runs_by_hand_leave_every_pilot_file_and_section_alone(country:
 
 
 def test_all_runs_the_national_train_stages_then_skips_them(country: Country) -> None:
-    """`wardpop all` from the folds stage on: folds, national baselines, national model and
-    national intervals.
+    """`wardpop all` from the folds stage on: folds, national baselines, national model,
+    national intervals, municipal intervals, settlement types and the national release (G7b).
+
+    Real here: every stage runner, the folds, the model search (two tiny settings instead of
+    the fixed search), the interval fits (20 rounds instead of 300), the settlement types and
+    the release writer with its own checks. Stand-ins: the synthetic wards and features, the
+    search and round counts, and the git commit the manifest records (the temporary repo has
+    none). `ingest`, `features` and the Earth Engine check are not run, below.
 
     It starts at `folds` because `ingest` needs the Stats SA files and `features` the Earth
     Engine exports; the features stage runs on national inputs in `test_pipeline.py`.
@@ -230,6 +242,8 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         "train-national",
         "train-intervals",
         "train-municipal",
+        "types",
+        "export",
     )
     for stage in stages:
         line = next(x for x in first.splitlines() if x.startswith(stage))
@@ -255,11 +269,62 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
         assert (country.predictions / f"municipal_national_{scheme}.parquet").is_file()
         assert f"| {municipalities} |" in country.section(f"national_municipal:{scheme}")
     assert (country.predictions / "constrained_national_district_5fold.parquet").is_file()
+    assert (config.PROCESSED_DIR / "settlement_types.parquet").is_file()
+    assert (config.PROCESSED_DIR / "settlement_types.meta.json").is_file()
     assert country.pilot_state() == country.pilot_before
+
+    # The release folder is one `check_release` accepts, and the private files sit beside it.
+    out = release.release_dir()
+    assert release.check_release(out) == []
+    wards = sorted((out / release.WARD_JSON_DIR).glob("*.json"))
+    assert len(wards) == country.wards.height
+    assert sorted(p.name for p in release.private_dir().iterdir()) == sorted(
+        ["manifest.json", release.CONSTRAINED_PRIVATE_FILE, release.MUNICIPAL_PRIVATE_FILE]
+    )
+    # `types` is the work of `evaluate --step types`: it writes no section of results.md.
+    assert "settlement_types" not in country.results.read_text(encoding="utf-8")
 
     again = invoke("all", "--from", "folds")
     assert "RUN" not in again, again
-    assert again.count("skip") == 6
+    assert again.count("skip") == 8
+
+    # A missing ward file, an edited one and a stray one each rerun `export` and nothing else.
+    for damage in ("missing", "edited", "stray"):
+        victim = wards[0]
+        kept = victim.read_bytes()
+        stray = out / "notes.txt"
+        if damage == "missing":
+            victim.unlink()
+        elif damage == "edited":
+            victim.write_bytes(kept + b" ")
+        else:
+            stray.write_text("left by hand", encoding="utf-8")
+        rerun = invoke("all", "--from", "types")
+        assert "skip" in stage_line(rerun, "types"), rerun
+        assert "RUN" in stage_line(rerun, "export"), rerun
+        assert release.check_release(out) == []
+        assert not stray.exists()
+        assert victim.read_bytes() == kept
+        assert "RUN" not in invoke("all", "--from", "types")
+    # One `export` input changed on its own, with no earlier stage run: only `export` reruns.
+    licence = country.root / "LICENSE-DATA.md"
+    meta = config.PROCESSED_DIR / "settlement_types.meta.json"
+    for path in (licence, meta):
+        kept_text = path.read_text(encoding="utf-8")
+        path.write_text(kept_text + " ", encoding="utf-8")
+        reran = invoke("all", "--from", "folds")
+        for stage in stages[:-1]:
+            assert "RUN" not in stage_line(reran, stage), (path.name, reran)
+        assert "RUN" in stage_line(reran, "export"), (path.name, reran)
+        assert release.check_release(out) == []
+        assert "RUN" not in invoke("all", "--from", "folds")
+    # A changed settlement-type file reruns `export`; the pilot release is never touched.
+    types_file = config.PROCESSED_DIR / "settlement_types.parquet"
+    types_file.unlink()
+    rebuilt = invoke("all", "--from", "types")
+    assert "RUN" in stage_line(rebuilt, "types"), rebuilt
+    assert "RUN" in stage_line(rebuilt, "export"), rebuilt
+    assert country.pilot_state() == country.pilot_before
 
 
 def stage_line(output: str, stage: str) -> str:

@@ -651,15 +651,18 @@ def test_the_method_is_pinned() -> None:
     assert quantile.method_document()["rank_slack"] == 1e-9
 
 
-def test_the_rank_rule_is_part_of_the_method_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_rank_rule_is_part_of_the_method_hash(
+    national_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A change to the slack or to the code of the rank function changes the hash, and the run
-    # then refuses to start.
+    # then refuses to start. It runs in the temp repo, so a refusal that failed to fire could
+    # not write into the real data folder.
     fixed = quantile.method_sha256()
-    monkeypatch.setattr(conformal, "_RANK_SLACK", 1e-6)
-    assert quantile.method_sha256() != fixed
-    with pytest.raises(quantile.IntervalError, match="M28"):
-        quantile.run_national_intervals("district_5fold", track=False)
-    monkeypatch.undo()
+    with monkeypatch.context() as slack:
+        slack.setattr(conformal, "_RANK_SLACK", 1e-6)
+        assert quantile.method_sha256() != fixed
+        with pytest.raises(quantile.IntervalError, match="M28"):
+            quantile.run_national_intervals("district_5fold", track=False)
     assert quantile.method_sha256() == fixed
 
     def floor_rank(n: int, level: float = 0.9) -> int:
@@ -944,7 +947,7 @@ def test_a_small_province_stops_the_run_before_results_md(
     result = CliRunner().invoke(
         app, ["train", "--model", "national-intervals", "--scheme", "district_5fold", "--no-track"]
     )
-    assert result.exit_code != 0, result.output
+    assert result.exit_code == 2, result.output
     assert "decision M25" in result.output
     assert "Free State" in result.output
     paths = quantile.output_paths("district_5fold")

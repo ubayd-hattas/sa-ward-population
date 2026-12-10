@@ -1115,7 +1115,7 @@ def run_all(
     ] = False,
     force: Annotated[bool, typer.Option(help="Run the selected stages even if unchanged.")] = False,
 ) -> None:
-    """The national pipeline, through the national train stages. Earth Engine is never run:
+    """The national pipeline, through the national release. Earth Engine is never run:
     the cached exports must already exist. The pilot commands are run by hand."""
     from wardpop.pipeline import Options, default_stages, manifest_path, run_pipeline
 

@@ -376,9 +376,9 @@ def _ee_hint(stem: str, province: str) -> str:
 def default_stages() -> list[Stage]:
     """The national pipeline, with paths read from `config` now (so tests can point elsewhere).
 
-    It ends with the national train stages. The pilot train stages and the pilot export are
-    not part of it (task G1): the pilot release stays as it is, and the pilot commands are run
-    by hand (`docs/reproduce.md`).
+    It ends with the settlement types and the national release (task G7b). The pilot train
+    stages and the pilot export are not part of it (task G1): the pilot release stays as it is,
+    and the pilot commands are run by hand (`docs/reproduce.md`).
 
     `train-b3` adds B3's rows to the files `train-baselines` writes (task G2). So those files
     are hashed outputs of `train-b3` only: a hand run of the baselines that drops the B3 rows
@@ -392,9 +392,25 @@ def default_stages() -> list[Stage]:
     `train-municipal` sums the national estimates per municipality, gives each sum an interval
     and writes the constrained variant (task T4.3, decision M29). It reads the ward interval
     files too, and refuses ward intervals made around other estimates.
+
+    `types` rebuilds the settlement types from the features table, the same work as
+    `wardpop evaluate --step types` (task G7b). Like that command it writes no section of
+    `docs/results.md`: the per-type error tables come from `evaluate --step errors`, which
+    stays a hand step.
+
+    `export` writes the national release, the same work as `wardpop export --release` without
+    private geometry (task G7b, decision P19). It hashes the whole release folder, its 4,000
+    odd ward files included, and the private files it writes, so a missing or edited file reruns
+    it. The pilot release folder is never an input or output (P16). Private geometry is never
+    written from `all`. A hand run of `export --release --with-private-geometry` rewrites
+    `release-private/v0.9.0/manifest.json`, which is a hashed output here, so the next `all`
+    reruns this stage and deletes the outline file (decision P20).
     """
     # Imported here so that `wardpop --help` stays fast.
     from wardpop import cli
+    from wardpop.evaluate.typology import OUTPUT_FILE as TYPES_FILE
+    from wardpop.evaluate.typology import RULES_SHA256 as TYPES_RULES_SHA256
+    from wardpop.export import release
     from wardpop.features.build import FEATURES_FILE, NATIONAL, sources
     from wardpop.models.baselines import POPULATION_FILE, predictions_path
     from wardpop.models.municipal_national import MUNICIPAL_FILE, constrained_path
@@ -506,6 +522,17 @@ def default_stages() -> list[Stage]:
         for scheme in MUNICIPAL_SCHEMES:
             cli.train(model="national-municipal", scheme=scheme, write_results=True, track=False)
 
+    def types_runner() -> None:
+        cli.evaluate(step="types", scheme="district_5fold", write_results=False)
+
+    def export_runner() -> None:
+        cli.export(pilot=False, with_private_map=False, release=True, with_private_geometry=False)
+
+    types_file = processed / TYPES_FILE
+    release_inputs = release.Inputs.under(processed, interim)
+    licence = config.REPO_ROOT / release.LICENSE_FILE
+    private = release.private_dir()
+
     return [
         Stage(
             "ingest",
@@ -613,5 +640,35 @@ def default_stages() -> list[Stage]:
                 "schemes": MUNICIPAL_SCHEMES,
                 "method_sha256": config.NATIONAL_MUNICIPAL_SHA256,
             },
+        ),
+        Stage(
+            "types",
+            "Rebuild the settlement types from the building features (same as evaluate --step "
+            "types).",
+            _call(types_runner),
+            inputs=(features,),
+            outputs=(types_file,),
+            sidecars=(types_file.with_suffix(".meta.json"),),
+            code=shared,
+            params={"rules_sha256": TYPES_RULES_SHA256},
+        ),
+        Stage(
+            "export",
+            "Write the national release, data/release/v0.9.0/, without private geometry (P19).",
+            _call(export_runner),
+            inputs=(*release_inputs.data_files(), *release_inputs.meta_files(), licence),
+            # The whole public folder: the tables, schema, manifest, licence copy and every
+            # ward file. The private files are listed one by one. The outline file is not
+            # listed, but the private manifest is and it names the outlines, so a hand run with
+            # private geometry changes it and reruns this stage.
+            outputs=(
+                release.release_dir(),
+                private / release.MUNICIPAL_PRIVATE_FILE,
+                private / release.CONSTRAINED_PRIVATE_FILE,
+                private / "manifest.json",
+            ),
+            code=shared,
+            params={"release_version": release.RELEASE_VERSION, "scheme": release.SCHEME},
+            hints={licence: "it is tracked in the repository (LICENSE-DATA.md)"},
         ),
     ]

@@ -704,14 +704,32 @@ def _runs_block(runs: Runs) -> dict[str, Any]:
     }
 
 
+# What a release is made from. A change here that is not committed means the recorded commit is
+# not the code that made the files. Files the run itself writes (docs/results.md) are not listed.
+SOURCE_PATHS = ("src", "pyproject.toml", "uv.lock", LICENSE_FILE)
+
+
 def git_commit(repo: Path) -> str:
-    """The commit the release is made from. Refuses to guess."""
+    """The commit the release is made from. Refuses to guess, and refuses uncommitted source."""
     try:
         done = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
         )
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=all", "--", *SOURCE_PATHS],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     except (OSError, subprocess.CalledProcessError) as err:
         raise ExportError(f"cannot read the git commit: {err}") from err
+    if dirty.stdout.strip():
+        changed = ", ".join(line[3:] for line in dirty.stdout.splitlines()[:5])
+        raise ExportError(
+            f"uncommitted changes in {', '.join(SOURCE_PATHS)} ({changed}): commit them first, "
+            "so the commit in the manifest is the source that made the files"
+        )
     return done.stdout.strip()
 
 
@@ -808,7 +826,9 @@ def metrics_schema() -> dict[str, Any]:
                 "items": _numbers(
                     COVERAGE_KEYS,
                     "All wards, one row per level: the share of Stats SA figures inside "
-                    "their interval, measured on held-out districts, not guaranteed.",
+                    "their interval, measured on held-out districts, not guaranteed. "
+                    "Fractions, not percent: level, coverage, coverage_before_widening and "
+                    "median_width_pct (0.4 is 40%). wards, covered, below and above are counts.",
                 ),
                 "description": "Only when the interval run recorded no publication stop "
                 "(decision M28).",
@@ -816,7 +836,8 @@ def metrics_schema() -> dict[str, Any]:
             "municipal_summary": _numbers(
                 MUNICIPAL_SUMMARY_KEYS,
                 "Overall counts for the whole country, only when decision M29 allows them. "
-                "No municipality is listed.",
+                "No municipality is listed. Fractions, not percent: coverage and "
+                "median_width_pct (0.4 is 40%). The other values are counts.",
             ),
         },
         description="Overall figures only, from the stored runs.",
