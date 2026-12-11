@@ -713,11 +713,15 @@ municipalities outside the fold: their wards are predicted by models trained on 
 fold nor the ward's own fold (the pilot model with its fixed settings), each municipality's
 predictions are summed, and the factor is the log error at the split-conformal rank. This is
 the pilot rule of decision M23 on the national folds. The rule was fixed on 9 December 2026,
-before the first run. It has no coverage target. Only overall counts for the whole country are
-shown: no fold, province or municipality outcome, and no municipal estimate, interval or
-difference, is published (decision W11). Under 30 municipalities, or if every total falls
-below its interval or every one above, nothing is added here and the command stops (decision
-M25).
+before the first run. It has no coverage target. This section shows overall counts for the
+whole country only, with no fold or province row and no ranking (decisions W11, W3). Each
+municipality's model estimate, its 90% interval and Stats SA's figure are published in
+`municipality_estimates_2022`, sorted by municipality code (decisions W13, W16). Under 30
+municipalities, or if every total falls below its interval or every one above, this section
+says the summary is withheld and gives no count, and the release leaves out the municipal
+files (decisions M25, W17). The ward files are still released: an M29 stop does not fail the
+command, so `wardpop all` carries on to the export. An M28 stop on the ward intervals still
+fails its stage.
 
 The same run writes `estimate_constrained`: each ward's model estimate scaled so the wards of a
 municipality add up to its Census 2022 total (decision M16). It is a derived column for readers
