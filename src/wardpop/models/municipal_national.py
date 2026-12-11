@@ -34,7 +34,9 @@ whole municipalities measures how ward errors combine, whatever they do.
 Publication (W11, M25): only overall counts, the Stats SA totals inside, below and above their
 interval and the median width. No per-fold or per-municipality outcome, estimate, interval or
 difference goes into `docs/results.md`. With fewer than 30 municipalities, or with every total
-below its interval or every total above it, nothing goes there (M25).
+below its interval or every total above it, no count goes there (M25): a short section says
+the summary is withheld, and the command still succeeds, so `wardpop all` reaches the export,
+which leaves out the municipal files and still releases the ward files (W17).
 """
 
 import datetime

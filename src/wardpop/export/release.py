@@ -1364,7 +1364,12 @@ def check_release(directory: Path) -> list[str]:
         if isinstance(withheld, list)
         else []
     )
-    stop_listed = MUNICIPAL_STOP_WITHHELD["item"] in items
+    # Refused by item when published; when withheld, only the exact entry the export writes.
+    stop_listed = (
+        MUNICIPAL_STOP_WITHHELD["item"] in items
+        if published
+        else isinstance(withheld, list) and MUNICIPAL_STOP_WITHHELD in withheld
+    )
     if stop_listed == published:
         errors.append(
             f"manifest.json: municipal_published is {published} but withheld "

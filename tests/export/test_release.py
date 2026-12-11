@@ -1073,11 +1073,17 @@ def test_check_release_refuses_a_stopped_release_whose_withheld_list_omits_the_s
     out, _ = _write(tmp_path, inputs)
     manifest = _load(out, "manifest.json")
     item = release.MUNICIPAL_STOP_WITHHELD["item"]
+    fault = "manifest.json: municipal_published is False but withheld does not name the "
+    fault += "municipal stop"
+    # An entry with the right item but other text (an older reason, say) is not the stop entry.
+    for entry in manifest["withheld"]:
+        if entry["item"] == item:
+            entry["reason"] = "edited"
+    _write_json(out / "manifest.json", manifest)
+    assert release.check_release(out) == [fault]
     manifest["withheld"] = [w for w in manifest["withheld"] if w["item"] != item]
     _write_json(out / "manifest.json", manifest)
-    assert release.check_release(out) == [
-        "manifest.json: municipal_published is False but withheld does not name the municipal stop"
-    ]
+    assert release.check_release(out) == [fault]
 
 
 def test_check_release_refuses_a_published_release_whose_withheld_list_names_the_stop(
