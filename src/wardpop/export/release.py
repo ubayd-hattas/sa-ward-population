@@ -5,7 +5,8 @@
 - `ward_estimates.csv` and `ward_estimates.parquet`: one row per 2020 ward, the columns of the
   contract in `docs/architecture.md` less the ones decision M8 drops and less
   `estimate_constrained` (see below).
-- `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file.
+- `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file, with the
+  note on what the interval covers and the path of the method page.
 - `schema.json`: every column with its type, unit and meaning, the source of
   `reference_population`, a JSON Schema for the per-ward files and the manifest, and what is
   withheld and why.
@@ -68,6 +69,12 @@ REFERENCE_SOURCE = (
     "rounded to whole people. Shown for comparison, not a model output. Stays under Stats SA's "
     "terms of use (LICENSE-DATA.md, decisions L1 and L7)."
 )
+INTERVAL_NOTE = (
+    "The interval covers model error only. It does not cover uncertainty in Stats SA's ward "
+    "figures or in the census itself."
+)
+# The site's method page, as a path on the site. There is no domain yet, so no full URL.
+METHOD_LINK = "/method"
 PRIVATE_NOTICE = (
     "PRIVATE: not for publication, sharing or deployment. Withheld under the decisions named "
     "in this file."
@@ -206,14 +213,18 @@ COLUMNS: tuple[Column, ...] = (
         "integer",
         "people",
         "Low end of the 90% prediction interval for estimate, rounded down. Covers model "
-        "uncertainty only.",
-        extra=(("minimum", 0),),
+        "uncertainty only. At least 1: a ward's interval never reaches 0 people. Ward "
+        "interval ends do not add up to a municipal interval: summed over a municipality's "
+        "wards they give a far wider range.",
+        extra=(("minimum", 1),),
     ),
     Column(
         "interval_high",
         "integer",
         "people",
-        "High end of the 90% prediction interval for estimate, rounded up.",
+        "High end of the 90% prediction interval for estimate, rounded up. Ward interval "
+        "ends do not add up to a municipal interval: summed over a municipality's wards they "
+        "give a far wider range.",
         extra=(("minimum", 0),),
     ),
     Column(
@@ -757,10 +768,18 @@ def row_schema() -> dict[str, Any]:
 def ward_json_schema() -> dict[str, Any]:
     return _object(
         {
-            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
+            "title": _str("Names the product and says 2022.", pattern=".*2022.*"),
             "disclaimer": _str("Not an official statistic.", const=DISCLAIMER),
             "reference_population_source": _str(
                 "Source and product name of reference_population.", const=REFERENCE_SOURCE
+            ),
+            "interval_note": _str(
+                "What interval_low and interval_high cover.", const=INTERVAL_NOTE
+            ),
+            "method_link": _str(
+                "The method page, as a path on the project site (/method). The site has no "
+                "domain yet, so the path is site-relative, not a full URL.",
+                const=METHOD_LINK,
             ),
             "ward": row_schema(),
         }
@@ -769,6 +788,10 @@ def ward_json_schema() -> dict[str, Any]:
 
 _HASH = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 _NULLABLE_ID = {"type": ["string", "null"], "description": "MLflow run ID, empty if untracked."}
+_UNTRACKED_ID = {
+    "type": ["string", "null"],
+    "description": "Null: the municipal run is not tracked in MLflow.",
+}
 
 
 MODEL_METRIC_KEYS = (
@@ -828,7 +851,10 @@ def metrics_schema() -> dict[str, Any]:
                     "All wards, one row per level: the share of Stats SA figures inside "
                     "their interval, measured on held-out districts, not guaranteed. "
                     "Fractions, not percent: level, coverage, coverage_before_widening and "
-                    "median_width_pct (0.4 is 40%). wards, covered, below and above are counts.",
+                    "median_width_pct (0.4 is 40%). wards, covered, below and above are counts. "
+                    "The counts use the run's unrounded figures. A recount from the rounded "
+                    "ward_estimates.csv can differ by a ward or so, because rounding moves the "
+                    "interval ends outward and rounds Stats SA's figure.",
                 ),
                 "description": "Only when the interval run recorded no publication stop "
                 "(decision M28).",
@@ -855,7 +881,7 @@ def manifest_schema() -> dict[str, Any]:
     }
     return _object(
         {
-            "title": _str("Names the product and says 2022.", pattern="(?s).*2022.*"),
+            "title": _str("Names the product and says 2022.", pattern=".*2022.*"),
             "release_version": _str("Release version.", const=RELEASE_VERSION),
             "written": _str("Date written, YYYY-MM-DD.", pattern=r"^\d{4}-\d{2}-\d{2}$"),
             "git_commit": _str("Commit the release was made from.", pattern="^[0-9a-f]{40}$"),
@@ -882,7 +908,16 @@ def manifest_schema() -> dict[str, Any]:
             "runs": {
                 "type": "object",
                 "required": ["model", "intervals", "municipal"],
-                "properties": {"model": run, "intervals": run, "municipal": run},
+                "properties": {
+                    "model": run,
+                    "intervals": run,
+                    "municipal": {
+                        **run,
+                        "properties": {"mlflow_run_id": _UNTRACKED_ID},
+                        "description": "The municipal run (T4.3). It is not tracked in MLflow, so "
+                        "mlflow_run_id is null.",
+                    },
+                },
                 "description": "The stored runs behind the figures.",
             },
             "metrics": metrics_schema(),
@@ -1091,6 +1126,8 @@ def _ward_documents(table: pl.DataFrame) -> dict[str, str]:
                 "title": f"{TITLE}: ward {r['ward_id']}",
                 "disclaimer": DISCLAIMER,
                 "reference_population_source": REFERENCE_SOURCE,
+                "interval_note": INTERVAL_NOTE,
+                "method_link": METHOD_LINK,
                 "ward": r,
             }
         )

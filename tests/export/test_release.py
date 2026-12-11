@@ -6,6 +6,8 @@ import importlib.util
 import json
 import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -531,6 +533,138 @@ def test_schema_json_catches_a_lost_leading_digit_and_a_stray_column(
     assert release.table_errors(extra, columns, "t")
 
 
+def _patterns(node: Any) -> list[str]:
+    """Every string `pattern` anywhere in a JSON document. A property named `pattern` (the
+    manifest's ward_json block) holds a schema, not a string, and is walked into instead."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "pattern" and isinstance(value, str):
+                found.append(value)
+            else:
+                found.extend(_patterns(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_patterns(item))
+    return found
+
+
+# Python `re` syntax that ECMA-262 (JSON Schema's regex dialect) refuses or reads differently:
+# inline flags such as (?s), named groups written (?P<...>), atomic groups, possessive
+# quantifiers, and the \A, \Z, \z anchors.
+_NOT_ECMA = re.compile(r"\(\?(?![:=!]|<[=!]|<[A-Za-z])|\\[AZz]|[*+?}][+]")
+
+
+def ecma_faults(pattern: str) -> list[str]:
+    return [m.group(0) for m in _NOT_ECMA.finditer(pattern)]
+
+
+def test_the_non_ecma_check_catches_inline_flags_and_python_only_syntax() -> None:
+    for bad in ("(?s).*2022.*", "(?i)abc", "(?P<x>a)", r"\Aabc\Z", "a*+", "(?>a)"):
+        assert ecma_faults(bad), bad
+    for good in (".*2022.*", r"^\d{4}-\d{2}-\d{2}$", "(?:a|b)", "(?=a)", "(?<!a)b", "(?<x>a)"):
+        assert not ecma_faults(good), good
+
+
+def test_every_schema_json_pattern_is_valid_ecma_262(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """JSON Schema patterns are ECMA-262 regexes, so a JavaScript validator must compile them
+    (R3 should change 2). Runs in CI's python job without Node."""
+    out, _ = _write(tmp_path, inputs)
+    patterns = _patterns(_load(out, "schema.json"))
+    assert ".*2022.*" in patterns
+    assert len(patterns) >= 8
+    for pattern in patterns:
+        assert not ecma_faults(pattern), pattern
+        re.compile(pattern)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_every_schema_json_pattern_compiles_in_node(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """The same patterns through a real JavaScript engine, where one is installed."""
+    out, _ = _write(tmp_path, inputs)
+    patterns = _patterns(_load(out, "schema.json"))
+    script = (
+        "const ps = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "const bad = [];"
+        "for (const p of ps) { try { new RegExp(p, 'u'); } catch (e) { bad.push(p); } }"
+        "process.stdout.write(JSON.stringify(bad));"
+    )
+    done = subprocess.run(
+        ["node", "-e", script],
+        input=json.dumps(patterns),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(done.stdout) == []
+    refused = subprocess.run(
+        ["node", "-e", script],
+        input=json.dumps(["(?s).*2022.*"]),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(refused.stdout) == ["(?s).*2022.*"]
+
+
+def test_each_ward_file_carries_the_interval_note_and_the_method_link(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """R3 should change 3: C.6 wants the model-error sentence wherever an interval is shown,
+    and architecture.md (API) wants a link to the method page in every response."""
+    out, _ = _write(tmp_path, inputs)
+    results = (ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert release.INTERVAL_NOTE in results  # the wording results.md already uses
+    for ward_id in WARD_IDS:
+        document = _load(out, f"api-static/v1/wards/{ward_id}.json")
+        assert document["interval_note"] == release.INTERVAL_NOTE
+        assert document["method_link"] == "/method"
+    schema = _load(out, "schema.json")["files"]["api-static/v1/wards/{ward_id}.json"]
+    assert {"interval_note", "method_link"} <= set(schema["required"])
+    assert schema["properties"]["interval_note"]["const"] == release.INTERVAL_NOTE
+    assert "site-relative" in schema["properties"]["method_link"]["description"]
+    assert (ROOT / "web" / "src" / "app" / "method").is_dir()
+
+
+@pytest.mark.parametrize("field", ["interval_note", "method_link"])
+def test_a_ward_file_without_its_note_or_link_is_caught(
+    tmp_path: Path, inputs: tuple[Path, Path], field: str
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    path = out / f"api-static/v1/wards/{WARD_IDS[0]}.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    del document[field]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert any(f"missing {field}" in f for f in release.check_release(out))
+
+
+def test_an_interval_low_of_0_is_refused(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    """R3 should change 6: schema.json sets minimum 1 and the checker enforces it."""
+    out, _ = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")
+    columns = schema["tables"]["ward_estimates"]["columns"]
+    low = next(c for c in columns if c["name"] == "interval_low")
+    assert low["constraints"]["minimum"] == 1
+    ward = schema["files"]["api-static/v1/wards/{ward_id}.json"]["properties"]["ward"]
+    assert ward["properties"]["interval_low"]["minimum"] == 1
+    zero = _table(out).with_columns(
+        pl.when(pl.col("ward_id") == WARD_IDS[0])
+        .then(0)
+        .otherwise(pl.col("interval_low"))
+        .alias("interval_low")
+    )
+    assert any("interval_low: 0 is below 1" in f for f in release.table_errors(zero, columns, "t"))
+    one = zero.with_columns(pl.col("interval_low").clip(lower_bound=1))
+    assert release.table_errors(one, columns, "t") == []
+    zero.write_parquet(out / release.PARQUET_FILE)
+    zero.write_csv(out / release.CSV_FILE)
+    assert any("interval_low: 0 is below 1" in f for f in release.check_release(out))
+
+
 def test_a_ward_json_that_differs_from_the_table_is_caught(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
@@ -623,6 +757,26 @@ def test_the_manifest_schema_says_fractions_not_percent_for_every_metrics_block(
     assert "median_width_pct" in coverage["description"]
     assert "median_width_pct" in properties["municipal_summary"]["description"]
     assert "coverage_before_widening" in coverage["description"]
+
+
+def test_schema_text_for_r3_should_change_4_5_and_8(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """Description text only: ward intervals do not add up, coverage counts are unrounded,
+    and the municipal run is not tracked in MLflow."""
+    out, _ = _write(tmp_path, inputs)
+    schema = _load(out, "schema.json")
+    columns = {c["name"]: c for c in schema["tables"]["ward_estimates"]["columns"]}
+    for name in ("interval_low", "interval_high"):
+        assert "do not add up to a municipal interval" in columns[name]["description"]
+    manifest = schema["files"]["manifest.json"]["properties"]
+    coverage = manifest["metrics"]["properties"]["interval_coverage"]["items"]
+    assert "unrounded" in coverage["description"]
+    assert "a ward or so" in coverage["description"]
+    municipal = manifest["runs"]["properties"]["municipal"]
+    assert "not tracked in MLflow" in municipal["description"]
+    assert "not tracked in MLflow" in municipal["properties"]["mlflow_run_id"]["description"]
+    assert municipal["required"] == ["task", "scheme", "mlflow_run_id"]
 
 
 def test_municipal_counts_stay_out_when_m29_stops_them(
@@ -847,7 +1001,10 @@ def _banned() -> list[str]:
 def test_no_public_text_uses_a_banned_phrase(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out, _ = _write(tmp_path, inputs)
     banned = _banned()
-    for name in ("schema.json", "manifest.json", f"api-static/v1/wards/{WARD_IDS[0]}.json"):
+    ward_file = f"api-static/v1/wards/{WARD_IDS[0]}.json"
+    # The ward file's own text, the interval note and the method link included, is scanned.
+    assert release.INTERVAL_NOTE in (out / ward_file).read_text(encoding="utf-8")
+    for name in ("schema.json", "manifest.json", ward_file):
         text = (out / name).read_text(encoding="utf-8").lower()
         for phrase in banned:
             assert phrase.lower() not in text, (name, phrase)
