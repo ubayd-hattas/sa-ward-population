@@ -39,7 +39,7 @@ One more conflict to know about: `~/dev/hq/direction/flagship.md` (10 November) 
 
 ## Recommendation: static exports now, API link later
 
-**Stage 1 (week 11): static exports.** SA Data Hub gets a small script, `scripts/import-ward-estimates.mjs`, that takes a release version, downloads `municipality_estimates.csv` and `manifest.json` from that GitHub Release, verifies the checksum, and writes one JSON file into the site's data folder. A person runs it and opens a pull request. The build then treats it like any other dataset file.
+**Stage 1 (week 11): static exports.** SA Data Hub gets a small script, `scripts/import-ward-estimates.mjs`, that takes a release version, downloads `municipality_estimates_2022.csv` and `manifest.json` from that GitHub Release, verifies the checksum, and writes one JSON file into the site's data folder. A person runs it and opens a pull request. The build then treats it like any other dataset file.
 
 Why this is safe: a broken pipeline run cannot reach the site, because nothing is fetched at build or run time. A wrong number can only go live if it passes the pipeline's tests, gets published as a release, is imported by hand and passes review.
 

@@ -91,41 +91,79 @@ The SuperWEB exports need a dedicated reader (semicolon separator, decimal comma
 
 ## Release files (the contract)
 
-Everything downstream, including SA Data Hub, reads only these. Frozen at review R3.
+Everything downstream, including SA Data Hub, reads only these. This section lists what `src/wardpop/export/release.py` writes (decision P22). `schema.json` in each release is the full record of every column, with its unit, description and constraints.
+
+**Version.** The release is `v0.9.0` (P19) until Ubayd's launch yes. Then `v1.0.0` is cut, after a fresh reviewer has rechecked R3's should change 1, 2, 3 and 6, and the files, columns and types below are frozen from that version. The release version is a constant in `export/release.py`, separate from the package version, which names the pilot folder (P16).
 
 ```
-release/v1.0.0/
-  ward_estimates.csv
-  ward_estimates.parquet
-  municipality_estimates.csv
-  wards.pmtiles                 simplified ward polygons + estimate fields
-  wards_simplified.geojson      fallback if tiles are unavailable
-  schema.json                   column names, types, units, descriptions
-  manifest.json                 version, date, git commit, input hashes, model run ID, metrics summary
-  LICENSE-DATA.md
+data/release/v0.9.0/                        public
+  ward_estimates_2022.csv                   one row per 2020 ward, sorted by ward_id
+  ward_estimates_2022.parquet               the same rows and types
+  municipality_estimates_2022.csv           one row per municipality, sorted by municipality_code
+  municipality_estimates_2022.parquet       the same rows and types
+  api-static/v1/wards/<ward_id>.json        one file per ward: the table row with title, disclaimer,
+                                            reference source, interval_note and method_link
+  schema.json                               columns, types, units, descriptions, the JSON Schema of the
+                                            ward files and the manifest, and what is withheld and why
+  manifest.json                             version, date, git commit, SHA-256 of every input and public
+                                            file, the runs behind the figures, overall metrics only
+  LICENSE-DATA.md                           a copy of the repository file
+
+data/release-private/v0.9.0/                never published or deployed
+  ward_estimates_constrained_2022.csv       estimate_constrained (W14)
+  manifest.json                             hashes of the private files
+  wards_simplified.geojson                  only with --with-private-geometry (L2, W12)
 ```
 
-`ward_estimates` columns:
+"2022" is in every data file name (W7, W15). The table names inside `schema.json` are `ward_estimates` and `municipality_estimates`. Both tables are sorted by code, and neither has a rank or sorted-by-difference field (W3). The private folder is a sibling of `data/release/`, so no copy of the release folder carries it along. `check_release` refuses any file in the public folder that this list does not name, any geometry file, and any column whose name holds "constrained".
+
+`ward_estimates` columns, in order (W13):
 
 | Column | Type | Notes |
 |---|---|---|
-| `ward_id` | string | The 8-digit Stats SA ward code (confirmed). Digits 1 to 5 identify the municipality. String, never integer. |
-| `boundary_year` | int | 2020 |
-| `ward_number`, `municipality_code`, `municipality_name`, `district_code`, `province_code` | string | Official codes, for example `CPT`, `WC`. |
-| `estimate_year` | int | 2022 |
-| `estimate` | int | Out-of-fold point estimate from the buildings-only model. |
-| `interval_low`, `interval_high` | int | 90% prediction interval for `estimate`. |
-| `estimate_constrained` | int | `estimate` scaled to the Census 2022 municipal total. |
-| `estimate_informed`, `informed_low`, `informed_high` | | Not published. The crosswalk failed its test (decision M8). |
-| `population_2011` | | Not published, same reason. |
-| `negative_growth_flag` | | Not published, same reason. |
-| `reference_population` | int | Stats SA ward-level estimate, with source named in `schema.json`. |
-| `difference_pct` | float | `(estimate - reference) / reference`. |
-| `settlement_type` | string | From `method.md` section 8. |
-| `model_version` | string | Same as the release version. |
+| `ward_id` | string | The 8-digit Stats SA ward code. Digits 1 to 5 identify the municipality. String, never integer. |
+| `boundary_year` | integer | 2020. |
+| `ward_number` | string | Ward number inside its municipality. |
+| `municipality_code` | string | For example `CPT`. |
+| `municipality_name` | string | |
+| `district_code` | string | District or metro code. |
+| `province_code` | string | Letter code, for example `WC`. |
+| `estimate_year` | integer | 2022. |
+| `estimate` | integer | Out-of-fold point estimate from the buildings-only model, rounded half up. |
+| `interval_low` | integer | Low end of the 90% prediction interval, rounded down, at least 1. |
+| `interval_high` | integer | High end, rounded up. |
+| `reference_population` | integer | Stats SA's ward-level 2022 estimate, rounded half up. Source named in `schema.json`. |
+| `difference_pct` | number, nullable | `(estimate - reference_population) / reference_population` from the two rounded figures, 4 decimals. Empty when the reference is 0. |
+| `settlement_type` | string | From `method.md` section 8 (M25). |
+| `model_version` | string | The release version. |
 | `kind` | string | Always `model_estimate`. Lets any consumer keep these apart from official figures. |
 
-`reference_population` and `population_2011` republish or rework Stats SA figures. They are not ours to license: they stay under Stats SA's reuse terms, and `LICENSE-DATA.md` says so. CC BY-NC covers only the columns this project produced. If the terms on the Stats SA site turn out stricter than expected, these columns and `difference_pct` are dropped and the docs link to the source files instead. Reference figures are rounded to whole people at publication. The source values are fractional.
+`municipality_estimates` columns, in order (W13):
+
+| Column | Type | Notes |
+|---|---|---|
+| `municipality_code` | string | For example `CPT`. |
+| `boundary_year` | integer | 2020. |
+| `municipality_name` | string | |
+| `estimate_year` | integer | 2022. |
+| `estimate` | integer | The sum of the municipality's unrounded ward estimates, rounded half up (M29). |
+| `interval_low` | integer | Low end of the M29 90% interval, scored on whole municipalities, rounded down, at least 1. |
+| `interval_high` | integer | High end, rounded up. |
+| `reference_population` | integer | Stats SA's municipal figure: the sum of its wards' 2022 figures, equal to the Census 2022 municipal total, rounded half up. |
+| `model_version` | string | The release version. |
+| `kind` | string | Always `model_estimate`. |
+
+Summing the ward table by `municipality_code` gives the municipal `estimate` and `reference_population` to rounding (a few people). Summing ward interval ends does not give the municipal interval: it gives a far wider range, which is why the M29 interval is published. The export refuses a municipal run whose figures are not the sums of the published wards' (P22). While the municipal run records a publication stop, or no stop list, no release is written at all (M29, W11, P22).
+
+What the release leaves out, and why. `schema.json` lists each item under `withheld`.
+
+| Item | Decision | Status |
+|---|---|---|
+| `estimate_constrained` (`estimate` scaled to the Census 2022 municipal total) | W14, W2, M16 | Private file only. Not in the release and not on the site. Adding it later would be a major version. |
+| `estimate_informed`, `informed_low`, `informed_high`, `population_2011`, `negative_growth_flag` | M8 | Never made: the crosswalk failed its test. |
+| `wards.pmtiles`, `wards_simplified.geojson` (ward geometry) | L2, W12 | Not public until MDB's reply is filed and its terms recorded. Outlines go to the private folder by hand only. Adding them later adds files and changes no existing column; whether that is a minor or a major version is not decided yet. |
+
+`reference_population`, and `difference_pct` because it is computed from it, republish or rework Stats SA figures, in both tables. They are not ours to license: they stay under Stats SA's reuse terms, and `LICENSE-DATA.md` says so. CC BY-NC covers only the columns this project produced. If the terms on the Stats SA site turn out stricter than expected, these columns are dropped and the docs link to the source files instead. Reference figures are rounded to whole people at publication. The source values are fractional.
 
 Versioning is semantic: major for a schema or boundary change, minor for a retrained model, patch for corrections. A published version is never edited. Releases are attached to GitHub Releases, which gives each version a permanent URL.
 
@@ -133,7 +171,7 @@ Versioning is semantic: major for a schema or boundary change, minor for a retra
 
 Read-only, small, and replaceable by static files.
 
-- **FastAPI** in `api/`, loading `ward_estimates.parquet` and `municipality_estimates.csv` into memory at start (a few thousand rows).
+- **FastAPI** in `api/`, loading `ward_estimates_2022.parquet` and `municipality_estimates_2022.parquet` into memory at start (a few thousand rows).
 - **Endpoints** under `/api/v1/`:
   - `GET /wards/{ward_id}`
   - `GET /wards?municipality=CPT&limit=&offset=`
