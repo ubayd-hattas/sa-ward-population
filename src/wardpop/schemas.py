@@ -547,7 +547,8 @@ NATIONAL_COVERAGE = pa.DataFrameSchema(
 
 # Pilot municipal intervals (decision M23). One row per Western Cape municipality: the summed
 # out-of-fold ward estimates, the district's municipal width and the rounded interval, beside
-# Stats SA's summed ward figures. Stays in data/processed: never published (decision W11).
+# Stats SA's summed ward figures. Stays in data/processed. The pilot publishes no municipal
+# row (decision W11); W13 opens municipal rows for the national release only.
 MUNICIPAL_INTERVALS = pa.DataFrameSchema(
     {
         "muni_code": pa.Column(pl.String, pa.Check.str_matches(r"^[A-Z]+\d*$"), unique=True),
@@ -606,7 +607,9 @@ MUNICIPAL_SUMMARY = pa.DataFrameSchema(
 _MUNI_CODE = r"^[A-Z]+\d*$"
 
 # One row per municipality: the summed out-of-fold ward estimates, its fold's width and the
-# rounded interval, beside Stats SA's summed ward figures. Private: never published (W11).
+# rounded interval, beside Stats SA's summed ward figures. This file stays in data/processed.
+# The release publishes its district_5fold estimates and intervals, with Stats SA's figure, in
+# municipality_estimates_2022 (decisions W13, P22). The province_lopo rows are not published.
 NATIONAL_MUNICIPAL_INTERVALS = pa.DataFrameSchema(
     {
         "muni_code": pa.Column(pl.String, pa.Check.str_matches(_MUNI_CODE), unique=True),
