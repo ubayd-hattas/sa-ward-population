@@ -663,7 +663,6 @@ def default_stages() -> list[Stage]:
             # private geometry changes it and reruns this stage.
             outputs=(
                 release.release_dir(),
-                private / release.MUNICIPAL_PRIVATE_FILE,
                 private / release.CONSTRAINED_PRIVATE_FILE,
                 private / "manifest.json",
             ),
