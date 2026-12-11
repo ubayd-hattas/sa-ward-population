@@ -879,6 +879,7 @@ def test_the_manifest(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
         "schema.json",
         "LICENSE-DATA.md",
     }
+    assert manifest["municipal_published"] is True
     assert manifest["ward_json"]["files"] == N
     lines = "".join(
         f"api-static/v1/wards/{w}.json {_sha(out / 'api-static/v1/wards' / f'{w}.json')}\n"
@@ -968,19 +969,81 @@ def test_schema_text_for_r3_should_change_4_5_and_8(
     assert municipal["required"] == ["task", "scheme", "mlflow_run_id"]
 
 
-def _assert_refused_before_any_file(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
-    with pytest.raises(ExportError, match=r"publication stop.*M29"):
-        _write(tmp_path, inputs)
-    assert not (tmp_path / "data" / "release").exists()
-    assert not (tmp_path / "data" / "release-private").exists()
+def _assert_municipal_files_withheld(out: Path) -> None:
+    """The ward files are released and the municipal files are not (W17)."""
+    files = _files(out)
+    assert release.MUNICIPAL_CSV_FILE not in files
+    assert release.MUNICIPAL_PARQUET_FILE not in files
+    assert release.CSV_FILE in files and release.PARQUET_FILE in files
+    assert len([f for f in files if f.startswith("api-static/v1/wards/")]) == N
+    manifest = _load(out, "manifest.json")
+    assert manifest["municipal_published"] is False
+    assert "municipal_summary" not in manifest["metrics"]
+    assert not set(release.MUNICIPAL_FILES) & set(manifest["files"])
+    withheld = {w["item"]: w["decisions"] for w in manifest["withheld"]}
+    item = f"{release.MUNICIPAL_CSV_FILE}, {release.MUNICIPAL_PARQUET_FILE}"
+    assert withheld[item] == "M29, W11, W17"
+    # The fixture's municipal counts (5 inside, 1 below) appear nowhere.
+    assert '"inside"' not in (out / "manifest.json").read_text(encoding="utf-8")
+    assert release.check_release(out) == []
 
 
-def test_an_m29_stop_refuses_the_whole_release(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
-    """The municipal file is public (W13) and the ward table sums to it, so a stop withholds
-    every file, not the municipal file alone (P22)."""
-    path = inputs[0] / "predictions" / "municipal_national_district_5fold.parquet"
+def test_an_m29_stop_withholds_the_municipal_files_only(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    path = inputs[0] / MUNICIPAL_PATH
     _set_meta(path, publication_stops=["every total falls below its interval"])
-    _assert_refused_before_any_file(tmp_path, inputs)
+    out, hidden = _write(tmp_path, inputs)
+    _assert_municipal_files_withheld(out)
+    assert "every total falls below" not in (out / "manifest.json").read_text(encoding="utf-8")
+    assert _files(hidden) == ["manifest.json", "ward_estimates_constrained_2022.csv"]
+
+
+def test_a_stopped_rerun_removes_municipal_files_an_earlier_run_wrote(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    assert (out / release.MUNICIPAL_CSV_FILE).is_file()
+    _set_meta(inputs[0] / MUNICIPAL_PATH, publication_stops=["fewer than 30 municipalities"])
+    _write(tmp_path, inputs)
+    _assert_municipal_files_withheld(out)
+
+
+def test_check_release_refuses_a_missing_municipal_file_without_a_stop(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    assert _load(out, "manifest.json")["municipal_published"] is True
+    (out / release.MUNICIPAL_CSV_FILE).unlink()
+    (out / release.MUNICIPAL_PARQUET_FILE).unlink()
+    faults = release.check_release(out)
+    assert f"{release.MUNICIPAL_CSV_FILE}: missing" in faults
+    assert f"{release.MUNICIPAL_PARQUET_FILE}: missing" in faults
+    # Saying the files were withheld does not pass while the run's municipal counts are there.
+    manifest = _load(out, "manifest.json")
+    manifest["municipal_published"] = False
+    for name in release.MUNICIPAL_FILES:
+        del manifest["files"][name]
+    _write_json(out / "manifest.json", manifest)
+    faults = release.check_release(out)
+    assert "manifest.json: municipal_published is False but metrics has municipal_summary" in (
+        faults
+    )
+    # A manifest without the flag needs the files.
+    del manifest["municipal_published"]
+    _write_json(out / "manifest.json", manifest)
+    faults = release.check_release(out)
+    assert "manifest.json $: missing municipal_published" in faults
+    assert f"{release.MUNICIPAL_CSV_FILE}: missing" in faults
+
+
+def test_check_release_refuses_a_municipal_file_left_in_a_stopped_release(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _set_meta(inputs[0] / MUNICIPAL_PATH, publication_stops=["fewer than 30 municipalities"])
+    out, _ = _write(tmp_path, inputs)
+    (out / release.MUNICIPAL_CSV_FILE).write_text("x", encoding="utf-8")
+    assert release.check_release(out) == [f"{release.MUNICIPAL_CSV_FILE}: not a release file"]
 
 
 def _drop_meta_key(path: Path, key: str) -> None:
@@ -1025,7 +1088,8 @@ def test_a_run_without_a_publication_stop_list_counts_as_stopped(
     _assert_no_coverage(out)
     shutil.rmtree(tmp_path / "data")
     unlist("municipal_national_district_5fold")
-    _assert_refused_before_any_file(tmp_path, inputs)
+    out, _ = _write(tmp_path, inputs)
+    _assert_municipal_files_withheld(out)
 
 
 def test_publication_stopped_fails_closed() -> None:

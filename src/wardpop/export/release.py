@@ -6,8 +6,9 @@ in `docs/architecture.md`, "Release files", and decision P22):
 - `ward_estimates_2022.csv` and `ward_estimates_2022.parquet`: one row per 2020 ward, with its
   estimate, 90% interval and Stats SA's figure (W13). "2022" is in the file names (W15).
 - `municipality_estimates_2022.csv` and `.parquet`: one row per municipality, with the M29
-  estimate, its 90% interval and Stats SA's municipal figure (W13). No row is written while the
-  municipal run records a publication stop: the whole release is refused (P22).
+  estimate, its 90% interval and Stats SA's municipal figure (W13, W16). While the municipal
+  run records a publication stop, or no stop list, these two files are left out, the ward
+  files are still written, and the manifest says `municipal_published` is false (W17).
 - `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file, with the
   note on what the interval covers and the path of the method page.
 - `schema.json`: every column with its type, unit and meaning, the source of
@@ -91,15 +92,25 @@ MUNICIPAL_PARQUET_FILE = f"{MUNICIPAL_TABLE}_{ESTIMATE_YEAR}.parquet"
 LICENSE_FILE = "LICENSE-DATA.md"
 WARD_JSON_DIR = "api-static/v1/wards"
 WARD_JSON_PATTERN = f"{WARD_JSON_DIR}/{{ward_id}}.json"
+MUNICIPAL_FILES = (MUNICIPAL_CSV_FILE, MUNICIPAL_PARQUET_FILE)
 PUBLIC_FILES = (
     CSV_FILE,
     PARQUET_FILE,
-    MUNICIPAL_CSV_FILE,
-    MUNICIPAL_PARQUET_FILE,
+    *MUNICIPAL_FILES,
     "schema.json",
     "manifest.json",
     LICENSE_FILE,
 )
+
+
+def public_files(municipal_published: bool) -> tuple[str, ...]:
+    """The public files of a release. The municipal files are left out only while the
+    municipal run records a publication stop (M29, W17)."""
+    if municipal_published:
+        return PUBLIC_FILES
+    return tuple(name for name in PUBLIC_FILES if name not in MUNICIPAL_FILES)
+
+
 # The census-scaled variant (M16) stays private (W14). No public column may carry it, or any
 # figure derived from it, under any name that holds this mark.
 PRIVATE_COLUMN_MARK = "constrained"
@@ -430,6 +441,16 @@ WITHHELD: tuple[dict[str, str], ...] = (
         "reason": "The crosswalk failed its test, so no census-informed figure exists.",
     },
 )
+
+
+# Added to the manifest's withheld list, and the municipal files left out, while the municipal
+# run records a publication stop (W17).
+MUNICIPAL_STOP_WITHHELD: dict[str, str] = {
+    "item": f"{MUNICIPAL_CSV_FILE}, {MUNICIPAL_PARQUET_FILE}",
+    "decisions": "M29, W11, W17",
+    "reason": "The municipal run recorded a publication stop, or no stop list. The municipal "
+    "files are left out until Ubayd lifts it; the ward files are still released.",
+}
 
 
 # Building the ward table ------------------------------------------------------------------
@@ -1034,6 +1055,14 @@ def manifest_schema() -> dict[str, Any]:
             "git_commit": _str("Commit the release was made from.", pattern="^[0-9a-f]{40}$"),
             "disclaimer": _str("Not an official statistic.", const=DISCLAIMER),
             "files": {**hashes, "description": "SHA-256 of each other public file."},
+            "municipal_published": {
+                "type": "boolean",
+                "description": f"True when {MUNICIPAL_CSV_FILE} and {MUNICIPAL_PARQUET_FILE} "
+                "are in this folder. False only when the municipal run recorded a publication "
+                "stop, or no stop list (decisions M29, W17): the ward files are still released, "
+                "the municipal files and metrics.municipal_summary are left out, and withheld "
+                "names the stop.",
+            },
             "ward_json": _object(
                 {
                     "pattern": _str("Path of one ward's file.", const=WARD_JSON_PATTERN),
@@ -1107,7 +1136,9 @@ def build_schema() -> dict[str, Any]:
             },
             MUNICIPAL_TABLE: {
                 "files": [MUNICIPAL_CSV_FILE, MUNICIPAL_PARQUET_FILE],
-                "rows": "One per municipality, sorted by municipality_code.",
+                "rows": "One per municipality, sorted by municipality_code. Not written while "
+                "the municipal run records a publication stop: manifest.json then says "
+                "municipal_published is false (decisions M29, W17).",
                 "primary_key": ["municipality_code", "boundary_year"],
                 "columns": [c.entry() for c in MUNICIPAL_COLUMNS],
             },
@@ -1192,23 +1223,28 @@ WARD_FILE_NAME = re.compile(rf"{re.escape(WARD_JSON_DIR)}/\d{{8}}\.json")
 GEOMETRY_SUFFIXES = (".geojson", ".pmtiles", ".fgb", ".shp", ".gpkg", ".kml", ".topojson")
 
 
-def stray_files(directory: Path) -> list[str]:
+def stray_files(directory: Path, expected: Sequence[str] = PUBLIC_FILES) -> list[str]:
     """Files in the public folder that the release does not define, geometry named first."""
     faults = []
     for path in sorted(p for p in directory.rglob("*") if p.is_file()):
         name = path.relative_to(directory).as_posix()
         if name.lower().endswith(GEOMETRY_SUFFIXES):
             faults.append(f"{name}: a geometry file in the public folder (decisions L2, W12)")
-        elif name not in PUBLIC_FILES and not WARD_FILE_NAME.fullmatch(name):
+        elif name not in expected and not WARD_FILE_NAME.fullmatch(name):
             faults.append(f"{name}: not a release file")
     return faults
 
 
-def _hash_errors(directory: Path, manifest: Mapping[str, Any], found: Sequence[str]) -> list[str]:
+def _hash_errors(
+    directory: Path,
+    manifest: Mapping[str, Any],
+    found: Sequence[str],
+    public: Sequence[str] = PUBLIC_FILES,
+) -> list[str]:
     """Re-hash the bytes on disk against the manifest: each listed file and the ward digest."""
     errors: list[str] = []
     files = manifest.get("files")
-    expected = set(PUBLIC_FILES) - {"manifest.json"}
+    expected = set(public) - {"manifest.json"}
     if not isinstance(files, dict) or set(files) != expected:
         listed = sorted(files) if isinstance(files, dict) else files
         errors.append(f"manifest.json: files lists {listed}, expected {sorted(expected)}")
@@ -1239,16 +1275,30 @@ def _hash_errors(directory: Path, manifest: Mapping[str, Any], found: Sequence[s
 
 def check_release(directory: Path) -> list[str]:
     """Validate every public file in `directory` against its own `schema.json`, and refuse any
-    file the release does not define."""
+    file the release does not define.
+
+    The municipal files may be absent only when the manifest says `municipal_published` is
+    false, which the export writes only after a municipal publication stop (M29, W17), and
+    which must agree with the manifest's metrics. Anything else, a missing key included, needs
+    both municipal files.
+    """
     schema = json.loads((directory / "schema.json").read_text(encoding="utf-8"))
-    errors: list[str] = stray_files(directory)
+    manifest_path = directory / "manifest.json"
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else None
+    )
+    published = not (isinstance(manifest, dict) and manifest.get("municipal_published") is False)
+    public = public_files(published)
+    errors: list[str] = stray_files(directory, public)
     frames: dict[str, pl.DataFrame] = {}
     if set(schema["tables"]) != {TABLE, MUNICIPAL_TABLE}:
         errors.append(f"schema.json: tables are {sorted(schema['tables'])}")
-    for table in schema["tables"].values():
+    for table_name, table in schema["tables"].items():
         listed = [c["name"] for c in table["columns"] if PRIVATE_COLUMN_MARK in c["name"].lower()]
         if listed:
             errors.append(f"schema.json: {', '.join(listed)} is private (decision W14)")
+        if table_name == MUNICIPAL_TABLE and not published:
+            continue  # withheld by a stop; a file left behind is a stray, named above
         for name in table["files"]:
             path = directory / name
             if not path.is_file():
@@ -1293,16 +1343,21 @@ def check_release(directory: Path) -> list[str]:
             errors.append(f"{ward_id}.json: the record differs from the table row")
         if len(errors) >= 40:
             break
-    manifest_path = directory / "manifest.json"
-    if not manifest_path.is_file():
+    if manifest is None:
         return [*errors, "manifest.json: missing"]
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     errors.extend(
         f"manifest.json {e}" for e in schema_errors(manifest, schema["files"]["manifest.json"])
     )
     if not isinstance(manifest, dict):
         return [*errors, "manifest.json: not an object"]
-    errors.extend(_hash_errors(directory, manifest, found))
+    metrics = manifest.get("metrics")
+    summary = isinstance(metrics, dict) and "municipal_summary" in metrics
+    if summary != published:
+        errors.append(
+            f"manifest.json: municipal_published is {published} but metrics "
+            f"{'has' if summary else 'has no'} municipal_summary"
+        )
+    errors.extend(_hash_errors(directory, manifest, found, public))
     return errors
 
 
@@ -1390,13 +1445,9 @@ def write_release(
         config.INTERIM_DIR if interim_dir is None else interim_dir,
     )
     runs = check_runs(inputs)
-    if publication_stopped(runs.municipal):
-        # The municipal file is public (W13), and the ward table sums to it, so a stop withholds
-        # the whole release, not one file (P22). Fails closed, as publication_stopped does.
-        raise ExportError(
-            "the municipal run recorded a publication stop, or no stop list (M29, W11): no "
-            "release is written until Ubayd lifts it"
-        )
+    # A municipal stop withholds the municipal files only; the ward files are still released
+    # (W17). Fails closed, as publication_stopped does: no stop list counts as a stop.
+    municipal_published = not publication_stopped(runs.municipal)
     licence = config.REPO_ROOT / LICENSE_FILE if license_path is None else license_path
     if not licence.is_file():
         raise ExportError(f"missing {LICENSE_FILE}")
@@ -1434,19 +1485,22 @@ def write_release(
         inputs.population, columns=["ward_id", "boundary_year", "population"]
     )
     table = ward_table(estimates, intervals, population, wards, municipalities, types)
-    municipal_frame = municipal_table(
-        municipal, municipalities, ward_sums(table, estimates, population)
+    municipal_frame = (
+        municipal_table(municipal, municipalities, ward_sums(table, estimates, population))
+        if municipal_published
+        else None
     )
 
     # Public files, in memory, so the manifest can be checked before anything is written.
     public_bytes = {
         CSV_FILE: table.write_csv().encode("utf-8"),
         PARQUET_FILE: _parquet_bytes(table),
-        MUNICIPAL_CSV_FILE: municipal_frame.write_csv().encode("utf-8"),
-        MUNICIPAL_PARQUET_FILE: _parquet_bytes(municipal_frame),
         "schema.json": _dump(build_schema()).encode("utf-8"),
         LICENSE_FILE: licence.read_bytes(),
     }
+    if municipal_frame is not None:
+        public_bytes[MUNICIPAL_CSV_FILE] = municipal_frame.write_csv().encode("utf-8")
+        public_bytes[MUNICIPAL_PARQUET_FILE] = _parquet_bytes(municipal_frame)
     ward_documents = _ward_documents(table)
     manifest = {
         "title": f"{TITLE}: manifest",
@@ -1455,6 +1509,7 @@ def write_release(
         "git_commit": sha,
         "disclaimer": DISCLAIMER,
         "files": {name: _sha256_bytes(data) for name, data in sorted(public_bytes.items())},
+        "municipal_published": municipal_published,
         "ward_json": {
             "pattern": WARD_JSON_PATTERN,
             "files": len(ward_documents),
@@ -1466,13 +1521,14 @@ def write_release(
         "run_data": {key: runs.model[key] for key in DATA_HASH_KEYS},
         "runs": _runs_block(runs),
         "metrics": _overall_metrics(runs),
-        "withheld": list(WITHHELD),
+        "withheld": [*WITHHELD, *(() if municipal_published else (MUNICIPAL_STOP_WITHHELD,))],
     }
     schema = build_schema()
     errors = table_errors(table, schema["tables"][TABLE]["columns"], TABLE)
-    errors += table_errors(
-        municipal_frame, schema["tables"][MUNICIPAL_TABLE]["columns"], MUNICIPAL_TABLE
-    )
+    if municipal_frame is not None:
+        errors += table_errors(
+            municipal_frame, schema["tables"][MUNICIPAL_TABLE]["columns"], MUNICIPAL_TABLE
+        )
     errors += [
         f"{path} {e}"
         for path, text in list(ward_documents.items())[:50]
@@ -1497,7 +1553,7 @@ def write_release(
     for path, text in ward_documents.items():
         (out / path).write_bytes(text.encode("utf-8"))
     (out / "manifest.json").write_bytes(_dump(manifest).encode("utf-8"))
-    _remove_strays(out, {*PUBLIC_FILES, *ward_documents})
+    _remove_strays(out, {*public_files(municipal_published), *ward_documents})
     written = check_release(out)
     if written:
         raise ExportError("the written files break schema.json:\n" + "\n".join(written[:10]))
