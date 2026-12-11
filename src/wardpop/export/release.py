@@ -449,7 +449,7 @@ MUNICIPAL_STOP_WITHHELD: dict[str, str] = {
     "item": f"{MUNICIPAL_CSV_FILE}, {MUNICIPAL_PARQUET_FILE}",
     "decisions": "M29, W11, W17",
     "reason": "The municipal run recorded a publication stop, or no stop list. The municipal "
-    "files are left out until Ubayd lifts it; the ward files are still released.",
+    "files are left out until the stop is lifted; the ward files are still released.",
 }
 
 
@@ -1279,8 +1279,9 @@ def check_release(directory: Path) -> list[str]:
 
     The municipal files may be absent only when the manifest says `municipal_published` is
     false, which the export writes only after a municipal publication stop (M29, W17), and
-    which must agree with the manifest's metrics. Anything else, a missing key included, needs
-    both municipal files.
+    which must agree with the manifest's metrics and with its withheld list: the stop entry is
+    there exactly when the flag is false. Anything else, a missing key included, needs both
+    municipal files.
     """
     schema = json.loads((directory / "schema.json").read_text(encoding="utf-8"))
     manifest_path = directory / "manifest.json"
@@ -1356,6 +1357,18 @@ def check_release(directory: Path) -> list[str]:
         errors.append(
             f"manifest.json: municipal_published is {published} but metrics "
             f"{'has' if summary else 'has no'} municipal_summary"
+        )
+    withheld = manifest.get("withheld")
+    items = (
+        [w.get("item") for w in withheld if isinstance(w, dict)]
+        if isinstance(withheld, list)
+        else []
+    )
+    stop_listed = MUNICIPAL_STOP_WITHHELD["item"] in items
+    if stop_listed == published:
+        errors.append(
+            f"manifest.json: municipal_published is {published} but withheld "
+            f"{'names' if stop_listed else 'does not name'} the municipal stop"
         )
     errors.extend(_hash_errors(directory, manifest, found, public))
     return errors
