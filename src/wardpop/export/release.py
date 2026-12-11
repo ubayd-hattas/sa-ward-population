@@ -1,10 +1,13 @@
 """The national release files, version 0.9.0 (task T4.4, step G7).
 
-`wardpop export --release` writes the public files to `data/release/v0.9.0/`:
+`wardpop export --release` writes the public files to `data/release/v0.9.0/` (the contract is
+in `docs/architecture.md`, "Release files", and decision P22):
 
-- `ward_estimates.csv` and `ward_estimates.parquet`: one row per 2020 ward, the columns of the
-  contract in `docs/architecture.md` less the ones decision M8 drops and less
-  `estimate_constrained` (see below).
+- `ward_estimates_2022.csv` and `ward_estimates_2022.parquet`: one row per 2020 ward, with its
+  estimate, 90% interval and Stats SA's figure (W13). "2022" is in the file names (W15).
+- `municipality_estimates_2022.csv` and `.parquet`: one row per municipality, with the M29
+  estimate, its 90% interval and Stats SA's municipal figure (W13). No row is written while the
+  municipal run records a publication stop: the whole release is refused (P22).
 - `api-static/v1/wards/<ward_id>.json`: the same row for each ward, as a static file, with the
   note on what the interval covers and the path of the method page.
 - `schema.json`: every column with its type, unit and meaning, the source of
@@ -12,19 +15,17 @@
   withheld and why.
 - `manifest.json`: version, date, git commit, SHA-256 of every input and output, the folds,
   features and population hashes the runs recorded, the model and interval runs, and a metrics
-  summary of overall figures. The overall interval coverage (T4.1) and the overall municipal
-  counts (T4.3) go in only when their run recorded no publication stop (M28, M29); a run that
-  records none at all counts as stopped.
+  summary of overall figures. The overall interval coverage (T4.1) goes in only when its run
+  recorded no publication stop (M28); a run that records none at all counts as stopped.
 - `LICENSE-DATA.md`: a copy of the repository file.
+
+Both tables are sorted by code. No rank and no sorted-by-difference field (W3).
 
 What stays out of the public folder, written to `data/release-private/v0.9.0/` instead, a
 sibling folder that is never published or deployed:
 
-- `municipality_estimates.csv`: municipal estimates and intervals. M29 and W11 publish overall
-  counts only, never a municipal estimate, interval or difference.
-- `ward_estimates_constrained.csv`: `estimate_constrained` (M16). It has no interval of its
-  own, and every published estimate is shown with its interval (W2). Withheld until Ubayd
-  decides.
+- `ward_estimates_constrained_2022.csv`: `estimate_constrained` (M16). Kept private by Ubayd's
+  answer to O3 (W14): not in the release and not on the site.
 - `wards_simplified.geojson`, only with `--with-private-geometry`: ward outlines. MDB geometry
   is not public until MDB's reply is filed and its terms recorded (L2, W12).
 
@@ -80,13 +81,28 @@ PRIVATE_NOTICE = (
     "in this file."
 )
 
+# Table names in schema.json; the file names carry the year (W7, W15).
 TABLE = "ward_estimates"
-CSV_FILE = f"{TABLE}.csv"
-PARQUET_FILE = f"{TABLE}.parquet"
+CSV_FILE = f"{TABLE}_{ESTIMATE_YEAR}.csv"
+PARQUET_FILE = f"{TABLE}_{ESTIMATE_YEAR}.parquet"
+MUNICIPAL_TABLE = "municipality_estimates"
+MUNICIPAL_CSV_FILE = f"{MUNICIPAL_TABLE}_{ESTIMATE_YEAR}.csv"
+MUNICIPAL_PARQUET_FILE = f"{MUNICIPAL_TABLE}_{ESTIMATE_YEAR}.parquet"
 LICENSE_FILE = "LICENSE-DATA.md"
 WARD_JSON_DIR = "api-static/v1/wards"
 WARD_JSON_PATTERN = f"{WARD_JSON_DIR}/{{ward_id}}.json"
-PUBLIC_FILES = (CSV_FILE, PARQUET_FILE, "schema.json", "manifest.json", LICENSE_FILE)
+PUBLIC_FILES = (
+    CSV_FILE,
+    PARQUET_FILE,
+    MUNICIPAL_CSV_FILE,
+    MUNICIPAL_PARQUET_FILE,
+    "schema.json",
+    "manifest.json",
+    LICENSE_FILE,
+)
+# The census-scaled variant (M16) stays private (W14). No public column may carry it, or any
+# figure derived from it, under any name that holds this mark.
+PRIVATE_COLUMN_MARK = "constrained"
 
 # The T4.3 file names. Written out rather than imported: only the CLI and the pipeline may
 # import `models/municipal_national.py`, the module that holds the census-scaled variant (rule
@@ -95,8 +111,7 @@ MUNICIPAL_STEM = "municipal_national"
 CONSTRAINED_STEM = "constrained_national"
 MUNICIPAL_FILE = "municipal_population_2022.parquet"
 
-MUNICIPAL_PRIVATE_FILE = "municipality_estimates.csv"
-CONSTRAINED_PRIVATE_FILE = "ward_estimates_constrained.csv"
+CONSTRAINED_PRIVATE_FILE = f"ward_estimates_constrained_{ESTIMATE_YEAR}.csv"
 GEOMETRY_PRIVATE_FILE = "wards_simplified.geojson"
 DATA_HASH_KEYS = (
     "folds_file_sha256",
@@ -287,21 +302,120 @@ WARD_FRAME = pa.DataFrameSchema(
     name="release_ward_estimates",
 )
 
+_MUNICIPAL_INTERVAL_NOTE = (
+    "Scored on whole municipalities in held-out districts (decision M29), so it is narrower "
+    "than the sum of the ward interval ends. Covers model error only, not uncertainty in Stats "
+    "SA's figures or in the census."
+)
+
+# The municipal table (W13). Only the columns W13 names and the ones a rule needs (boundary_year
+# by rule 5, estimate_year by W7, model_version and kind by responsible-ai.md), plus the name so
+# a reader of the CSV can tell the rows apart. No difference and no rank (W3).
+MUNICIPAL_COLUMNS: tuple[Column, ...] = (
+    Column(
+        "municipality_code",
+        "string",
+        "code",
+        "Municipality code, for example CPT. Rows are sorted by this code.",
+        extra=(("pattern", r"^[A-Z]+\d*$"),),
+    ),
+    Column(
+        "boundary_year",
+        "integer",
+        "year",
+        "Ward boundary vintage the municipality's wards are drawn on.",
+        extra=(("const", BOUNDARY_YEAR),),
+    ),
+    Column("municipality_name", "string", "name", "Municipality name.", extra=(("minLength", 1),)),
+    Column(
+        "estimate_year",
+        "integer",
+        "year",
+        "Year the estimate describes.",
+        extra=(("const", ESTIMATE_YEAR),),
+    ),
+    Column(
+        "estimate",
+        "integer",
+        "people",
+        "Model estimate of the municipality's 2022 population, whole people: the sum of its "
+        "wards' unrounded out-of-fold estimates, rounded half up. Summing the rounded "
+        f"estimates in {CSV_FILE} can differ from it by a few people. Read it with its "
+        "interval.",
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "interval_low",
+        "integer",
+        "people",
+        "Low end of the 90% prediction interval for estimate, rounded down. "
+        + _MUNICIPAL_INTERVAL_NOTE,
+        extra=(("minimum", 1),),
+    ),
+    Column(
+        "interval_high",
+        "integer",
+        "people",
+        "High end of the 90% prediction interval for estimate, rounded up. "
+        + _MUNICIPAL_INTERVAL_NOTE,
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "reference_population",
+        "integer",
+        "people",
+        "Stats SA's 2022 figure for the municipality: the sum of its wards' figures in Ward "
+        "Level Small Area Population Estimates 2022, which equals the Census 2022 municipal "
+        "total, rounded half up to whole people. Not a model output. Stays under Stats SA's "
+        "terms of use (LICENSE-DATA.md, decisions L1 and L7).",
+        extra=(("minimum", 0),),
+    ),
+    Column(
+        "model_version",
+        "string",
+        "version",
+        "Release version of the model and files.",
+        extra=(("const", RELEASE_VERSION),),
+    ),
+    Column(
+        "kind",
+        "string",
+        "label",
+        "Always model_estimate: keeps these figures apart from official ones.",
+        extra=(("const", KIND),),
+    ),
+)
+
+MUNICIPAL_FRAME = pa.DataFrameSchema(
+    {c.name: pa.Column(_POLARS_TYPES[c.type], nullable=c.nullable) for c in MUNICIPAL_COLUMNS},
+    checks=[
+        pa.Check(
+            lambda data: data.lazyframe.select(
+                (pl.col("interval_low") <= pl.col("estimate"))
+                & (pl.col("estimate") <= pl.col("interval_high"))
+            ),
+            error="low <= estimate <= high",
+        ),
+        pa.Check(
+            lambda data: data.lazyframe.select(pl.col("interval_low") >= 1),
+            error="interval_low is at least 1",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    unique=["municipality_code"],
+    name="release_municipality_estimates",
+)
+
 # Withheld from the public folder, with the decision behind each. Words only: no file of these
 # is in data/release/.
 WITHHELD: tuple[dict[str, str], ...] = (
     {
         "item": "estimate_constrained",
-        "decisions": "W2, M16",
-        "reason": "Every published estimate is shown with its interval. The estimate scaled to "
-        "Census 2022 municipal totals has no interval of its own, so it is withheld until a "
-        "decision is recorded.",
-    },
-    {
-        "item": "municipality_estimates",
-        "decisions": "M29, W11",
-        "reason": "No municipal estimate, interval or difference is published. Only overall "
-        "counts appear, in metrics.municipal_summary when M29 allows them.",
+        "decisions": "W14, W2, M16",
+        "reason": "Kept private by decision W14: the estimate scaled to Census 2022 municipal "
+        "totals is not published in the release or on the site. It has no interval of its own, "
+        "and every published estimate is shown with its interval.",
     },
     {
         "item": "ward geometry (outlines, tiles)",
@@ -438,23 +552,6 @@ _PRIVATE_KIND = {
     "kind": pa.Column(pl.String, pa.Check.isin([KIND])),
     "model_version": pa.Column(pl.String, pa.Check.isin([RELEASE_VERSION])),
 }
-MUNICIPAL_PRIVATE_FRAME = pa.DataFrameSchema(
-    {
-        "municipality_code": pa.Column(pl.String, pa.Check.str_matches(_CODE), unique=True),
-        "municipality_name": pa.Column(pl.String, pa.Check.str_length(min_value=1)),
-        "district_code": pa.Column(pl.String, pa.Check.str_matches(_CODE)),
-        "boundary_year": pa.Column(pl.Int16, pa.Check.isin([BOUNDARY_YEAR])),
-        "wards": pa.Column(pl.Int64, pa.Check.ge(2)),
-        "estimate": pa.Column(pl.Int64, pa.Check.ge(0)),
-        "interval_low": pa.Column(pl.Int64, pa.Check.ge(0)),
-        "interval_high": pa.Column(pl.Int64, pa.Check.ge(0)),
-        "reference_total": pa.Column(pl.Int64, pa.Check.ge(0)),
-        **_PRIVATE_KIND,
-    },
-    strict=True,
-    ordered=True,
-    name="release_private_municipalities",
-)
 CONSTRAINED_PRIVATE_FRAME = pa.DataFrameSchema(
     {
         "ward_id": pa.Column(pl.String, pa.Check.str_matches(schemas.WARD_ID_PATTERN), unique=True),
@@ -470,8 +567,57 @@ CONSTRAINED_PRIVATE_FRAME = pa.DataFrameSchema(
 )
 
 
-def municipal_table(intervals: pl.DataFrame, municipalities: pl.DataFrame) -> pl.DataFrame:
-    """The private municipal file: estimates and intervals as T4.3 rounded them (M29)."""
+# How far a municipal figure may sit from the sum of its wards' unrounded figures. The estimate
+# is that sum rounded half up (M29), so at most half a person; the float slack covers summing
+# in another order. Stats SA's municipal figure is the sum of the same ward figures (M29).
+_ROUNDING_SLACK = 0.5 + 1e-6
+_REFERENCE_SLACK = 0.01
+
+
+def ward_sums(
+    table: pl.DataFrame, estimates: pl.DataFrame, population: pl.DataFrame
+) -> pl.DataFrame:
+    """Per municipality of the public ward table: its wards, and the sums of their unrounded
+    estimates and Stats SA figures."""
+    joined = (
+        table.select("ward_id", "municipality_code")
+        .join(estimates.select("ward_id", "predicted"), on="ward_id", how="left", validate="1:1")
+        .join(population.select("ward_id", "population"), on="ward_id", how="left", validate="1:1")
+    )
+    if joined["predicted"].null_count() or joined["population"].null_count():
+        raise ExportError("a ward of the table has no stored estimate or population")
+    return (
+        joined.group_by("municipality_code")
+        .agg(
+            pl.len().cast(pl.Int64).alias("ward_count"),
+            pl.col("predicted").sum().alias("predicted_sum"),
+            pl.col("population").sum().alias("population_sum"),
+        )
+        .sort("municipality_code")
+    )
+
+
+def municipal_table(
+    intervals: pl.DataFrame, municipalities: pl.DataFrame, sums: pl.DataFrame
+) -> pl.DataFrame:
+    """The public municipal file (W13): the M29 estimates and intervals as T4.3 rounded them,
+    beside Stats SA's municipal figure, sorted by code (W3).
+
+    Refuses a municipal run that does not match the published ward table: other municipalities,
+    other ward counts, or an estimate or Stats SA figure that is not the sum of its wards'. So a
+    reader who sums the ward table by municipality gets the published figures, to rounding.
+    """
+    if intervals["muni_code"].sort().to_list() != sums["municipality_code"].to_list():
+        raise ExportError("the municipal run covers other municipalities than the ward table")
+    checked = intervals.join(
+        sums, left_on="muni_code", right_on="municipality_code", how="left", validate="1:1"
+    )
+    if (checked["wards"] != checked["ward_count"]).any():
+        raise ExportError("the municipal run counts other wards than the ward table holds")
+    if ((checked["estimate"] - checked["predicted_sum"]).abs() > _ROUNDING_SLACK).any():
+        raise ExportError("the municipal estimates are not the sums of the ward estimates")
+    if ((checked["statssa_total"] - checked["population_sum"]).abs() > _REFERENCE_SLACK).any():
+        raise ExportError("the municipal Stats SA figures are not the sums of the ward figures")
     frame = (
         intervals.join(
             municipalities.select("muni_code", "muni_name"),
@@ -481,20 +627,21 @@ def municipal_table(intervals: pl.DataFrame, municipalities: pl.DataFrame) -> pl
         )
         .select(
             pl.col("muni_code").alias("municipality_code"),
+            pl.col("boundary_year").cast(pl.Int64),
             pl.col("muni_name").alias("municipality_name"),
-            "district_code",
-            "boundary_year",
-            "wards",
+            pl.lit(ESTIMATE_YEAR, dtype=pl.Int64).alias("estimate_year"),
             "estimate",
             "interval_low",
             "interval_high",
-            (pl.col("statssa_total") + 0.5).floor().cast(pl.Int64).alias("reference_total"),
-            pl.lit(KIND).alias("kind"),
+            (pl.col("statssa_total") + 0.5).floor().cast(pl.Int64).alias("reference_population"),
             pl.lit(RELEASE_VERSION).alias("model_version"),
+            pl.lit(KIND).alias("kind"),
         )
         .sort("municipality_code")
     )
-    validated: pl.DataFrame = MUNICIPAL_PRIVATE_FRAME.validate(frame)
+    if frame["municipality_name"].null_count():
+        raise ExportError("a municipality has no name")
+    validated: pl.DataFrame = MUNICIPAL_FRAME.validate(frame)
     return validated
 
 
@@ -853,7 +1000,7 @@ def metrics_schema() -> dict[str, Any]:
                     "Fractions, not percent: level, coverage, coverage_before_widening and "
                     "median_width_pct (0.4 is 40%). wards, covered, below and above are counts. "
                     "The counts use the run's unrounded figures. A recount from the rounded "
-                    "ward_estimates.csv can differ by a ward or so, because rounding moves the "
+                    f"{CSV_FILE} can differ by a ward or so, because rounding moves the "
                     "interval ends outward and rounds Stats SA's figure.",
                 ),
                 "description": "Only when the interval run recorded no publication stop "
@@ -941,21 +1088,29 @@ def build_schema() -> dict[str, Any]:
         "title": f"{TITLE}: file schemas",
         "release_version": RELEASE_VERSION,
         "description": (
-            "Columns of ward_estimates.csv and ward_estimates.parquet, in order, with their "
-            "types, units and meaning, then a JSON Schema for each JSON file. All figures "
-            "describe 2022 on 2020 ward boundaries. Codes are strings. The CSV writes an empty "
-            "field for a null. Cross-field rules (interval_low <= estimate <= interval_high, "
-            "unique ward_id) are checked by pandera before writing."
+            f"Columns of {CSV_FILE} and {PARQUET_FILE}, then of {MUNICIPAL_CSV_FILE} and "
+            f"{MUNICIPAL_PARQUET_FILE}, in order, with their types, units and meaning, then a "
+            "JSON Schema for each JSON file. All figures describe 2022 on 2020 ward boundaries. "
+            "Codes are strings. The CSV writes an empty field for a null. Each table is sorted "
+            "by its code, and no file ranks places. Cross-field rules (interval_low <= estimate "
+            "<= interval_high, a unique code) are checked before writing and again on the "
+            "written files."
         ),
         "disclaimer": DISCLAIMER,
         "reference_population_source": REFERENCE_SOURCE,
         "tables": {
             TABLE: {
                 "files": [CSV_FILE, PARQUET_FILE],
-                "rows": "One per 2020 ward with a model estimate.",
+                "rows": "One per 2020 ward with a model estimate, sorted by ward_id.",
                 "primary_key": ["ward_id", "boundary_year"],
                 "columns": [c.entry() for c in COLUMNS],
-            }
+            },
+            MUNICIPAL_TABLE: {
+                "files": [MUNICIPAL_CSV_FILE, MUNICIPAL_PARQUET_FILE],
+                "rows": "One per municipality, sorted by municipality_code.",
+                "primary_key": ["municipality_code", "boundary_year"],
+                "columns": [c.entry() for c in MUNICIPAL_COLUMNS],
+            },
         },
         "files": {
             WARD_JSON_PATTERN: ward_json_schema(),
@@ -982,15 +1137,26 @@ def _table_schema(columns: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def read_table(path: Path, columns: Sequence[Mapping[str, Any]]) -> pl.DataFrame:
-    """A release table read back with the types `schema.json` gives, so no code loses a digit."""
+    """A release table read back with the types `schema.json` gives, so no code loses a digit.
+
+    A CSV column the schema does not name is read as text, so `table_errors` can name it
+    instead of the read failing.
+    """
     types = {c["name"]: _POLARS_TYPES[c["type"]] for c in columns}
     if path.suffix == ".csv":
-        return pl.read_csv(path, schema=types)
+        return pl.read_csv(path, schema_overrides=types, infer_schema=False)
     return pl.read_parquet(path)
 
 
 def table_errors(frame: pl.DataFrame, columns: Sequence[Mapping[str, Any]], name: str) -> list[str]:
-    """Why `frame` does not fit the column list, one line per fault (at most 20 rows)."""
+    """Why `frame` does not fit the column list, one line per fault (at most 20 rows).
+
+    Beyond the column list: no column may carry the private census-scaled variant (W14), even
+    one the list itself names, and every interval must hold its estimate.
+    """
+    private = [c for c in frame.columns if PRIVATE_COLUMN_MARK in c.lower()]
+    if private:
+        return [f"{name}: {', '.join(private)} is private (decision W14)"]
     expected = [c["name"] for c in columns]
     if frame.columns != expected:
         return [f"{name}: columns are {frame.columns}, expected {expected}"]
@@ -1008,6 +1174,17 @@ def table_errors(frame: pl.DataFrame, columns: Sequence[Mapping[str, Any]], name
         errors.extend(f"{name} row {i} {e}" for e in schema_errors(record, row))
         if len(errors) >= 20:
             break
+    if {"interval_low", "estimate", "interval_high"} <= set(expected):
+        outside = frame.select(
+            (
+                (pl.col("interval_low") > pl.col("estimate"))
+                | (pl.col("estimate") > pl.col("interval_high"))
+            ).sum()
+        ).item()
+        if outside:
+            errors.append(
+                f"{name}: {outside} rows have an interval that does not hold the estimate"
+            )
     return errors
 
 
@@ -1066,7 +1243,12 @@ def check_release(directory: Path) -> list[str]:
     schema = json.loads((directory / "schema.json").read_text(encoding="utf-8"))
     errors: list[str] = stray_files(directory)
     frames: dict[str, pl.DataFrame] = {}
+    if set(schema["tables"]) != {TABLE, MUNICIPAL_TABLE}:
+        errors.append(f"schema.json: tables are {sorted(schema['tables'])}")
     for table in schema["tables"].values():
+        listed = [c["name"] for c in table["columns"] if PRIVATE_COLUMN_MARK in c["name"].lower()]
+        if listed:
+            errors.append(f"schema.json: {', '.join(listed)} is private (decision W14)")
         for name in table["files"]:
             path = directory / name
             if not path.is_file():
@@ -1075,9 +1257,24 @@ def check_release(directory: Path) -> list[str]:
             frame = read_table(path, table["columns"])
             frames[name] = frame
             errors.extend(table_errors(frame, table["columns"], name))
+            key = table["primary_key"]
+            if set(key) <= set(frame.columns) and frame.select(key).is_duplicated().any():
+                errors.append(f"{name}: {', '.join(key)} is not unique")
         present = [frames[n] for n in table["files"] if n in frames]
         if len(present) > 1 and not all(f.equals(present[0], null_equal=True) for f in present):
             errors.append(f"{', '.join(table['files'])} do not hold the same values")
+    wards_frame, munis_frame = frames.get(PARQUET_FILE), frames.get(MUNICIPAL_PARQUET_FILE)
+    if (
+        wards_frame is not None
+        and munis_frame is not None
+        and "municipality_code" in wards_frame.columns
+        and "municipality_code" in munis_frame.columns
+        and sorted(wards_frame["municipality_code"].unique().to_list())
+        != sorted(munis_frame["municipality_code"].to_list())
+    ):
+        errors.append(
+            f"{MUNICIPAL_PARQUET_FILE}: the municipalities are not exactly the ward table's"
+        )
     ward_schema = schema["files"][WARD_JSON_PATTERN]
     ward_dir = directory / WARD_JSON_DIR
     found = sorted(p.stem for p in ward_dir.glob("*.json")) if ward_dir.is_dir() else []
@@ -1117,6 +1314,12 @@ def _dump(document: Mapping[str, Any]) -> str:
         return json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     except ValueError as err:
         raise ExportError(f"a value cannot be written as JSON: {err}") from err
+
+
+def _parquet_bytes(frame: pl.DataFrame) -> bytes:
+    buffer = io.BytesIO()
+    frame.write_parquet(buffer)
+    return buffer.getvalue()
 
 
 def _ward_documents(table: pl.DataFrame) -> dict[str, str]:
@@ -1187,6 +1390,13 @@ def write_release(
         config.INTERIM_DIR if interim_dir is None else interim_dir,
     )
     runs = check_runs(inputs)
+    if publication_stopped(runs.municipal):
+        # The municipal file is public (W13), and the ward table sums to it, so a stop withholds
+        # the whole release, not one file (P22). Fails closed, as publication_stopped does.
+        raise ExportError(
+            "the municipal run recorded a publication stop, or no stop list (M29, W11): no "
+            "release is written until Ubayd lifts it"
+        )
     licence = config.REPO_ROOT / LICENSE_FILE if license_path is None else license_path
     if not licence.is_file():
         raise ExportError(f"missing {LICENSE_FILE}")
@@ -1220,21 +1430,20 @@ def write_release(
         columns=["ward_id", "boundary_year", "ward_no", "muni_code", "district_code", "province"],
     )
     municipalities = pl.read_parquet(inputs.municipalities, columns=["muni_code", "muni_name"])
-    table = ward_table(
-        estimates,
-        intervals,
-        pl.read_parquet(inputs.population, columns=["ward_id", "boundary_year", "population"]),
-        wards,
-        municipalities,
-        types,
+    population = pl.read_parquet(
+        inputs.population, columns=["ward_id", "boundary_year", "population"]
+    )
+    table = ward_table(estimates, intervals, population, wards, municipalities, types)
+    municipal_frame = municipal_table(
+        municipal, municipalities, ward_sums(table, estimates, population)
     )
 
     # Public files, in memory, so the manifest can be checked before anything is written.
-    parquet_buffer = io.BytesIO()
-    table.write_parquet(parquet_buffer)
     public_bytes = {
         CSV_FILE: table.write_csv().encode("utf-8"),
-        PARQUET_FILE: parquet_buffer.getvalue(),
+        PARQUET_FILE: _parquet_bytes(table),
+        MUNICIPAL_CSV_FILE: municipal_frame.write_csv().encode("utf-8"),
+        MUNICIPAL_PARQUET_FILE: _parquet_bytes(municipal_frame),
         "schema.json": _dump(build_schema()).encode("utf-8"),
         LICENSE_FILE: licence.read_bytes(),
     }
@@ -1261,6 +1470,9 @@ def write_release(
     }
     schema = build_schema()
     errors = table_errors(table, schema["tables"][TABLE]["columns"], TABLE)
+    errors += table_errors(
+        municipal_frame, schema["tables"][MUNICIPAL_TABLE]["columns"], MUNICIPAL_TABLE
+    )
     errors += [
         f"{path} {e}"
         for path, text in list(ward_documents.items())[:50]
@@ -1274,7 +1486,6 @@ def write_release(
 
     # Private files, in memory.
     private_files = {
-        MUNICIPAL_PRIVATE_FILE: municipal_table(municipal, municipalities).write_csv().encode(),
         CONSTRAINED_PRIVATE_FILE: constrained_table(constrained, table).write_csv().encode(),
     }
 
@@ -1313,8 +1524,7 @@ def write_release(
         "git_commit": sha,
         "files": {name: _sha256(hidden / name) for name in sorted(keep - {"manifest.json"})},
         "withheld_under": {
-            MUNICIPAL_PRIVATE_FILE: "M29, W11",
-            CONSTRAINED_PRIVATE_FILE: "W2, M16",
+            CONSTRAINED_PRIVATE_FILE: "W14, W2, M16",
             GEOMETRY_PRIVATE_FILE: "L2, W12",
         },
     }

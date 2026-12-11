@@ -279,7 +279,12 @@ def test_all_runs_the_national_train_stages_then_skips_them(country: Country) ->
     wards = sorted((out / release.WARD_JSON_DIR).glob("*.json"))
     assert len(wards) == country.wards.height
     assert sorted(p.name for p in release.private_dir().iterdir()) == sorted(
-        ["manifest.json", release.CONSTRAINED_PRIVATE_FILE, release.MUNICIPAL_PRIVATE_FILE]
+        ["manifest.json", release.CONSTRAINED_PRIVATE_FILE]
+    )
+    # The municipal totals are public (decision W13), one row per municipality.
+    munis = pl.read_parquet(out / release.MUNICIPAL_PARQUET_FILE)
+    assert munis["municipality_code"].to_list() == sorted(
+        pl.read_parquet(out / release.PARQUET_FILE)["municipality_code"].unique().to_list()
     )
     # `types` is the work of `evaluate --step types`: it writes no section of results.md.
     assert "settlement_types" not in country.results.read_text(encoding="utf-8")

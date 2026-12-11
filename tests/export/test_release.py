@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pandera
 import polars as pl
 import pytest
 import shapely
@@ -368,9 +369,7 @@ def test_the_public_folder_holds_exactly_the_contract_files(
     out, hidden = _write(tmp_path, inputs)
     ward_files = [f"api-static/v1/wards/{w}.json" for w in WARD_IDS]
     assert _files(out) == sorted([*release.PUBLIC_FILES, *ward_files])
-    assert _files(hidden) == sorted(
-        ["manifest.json", "municipality_estimates.csv", "ward_estimates_constrained.csv"]
-    )
+    assert _files(hidden) == ["manifest.json", "ward_estimates_constrained_2022.csv"]
     assert (out / "LICENSE-DATA.md").read_bytes() == (ROOT / "LICENSE-DATA.md").read_bytes()
 
 
@@ -381,19 +380,21 @@ def test_the_written_files_validate_against_schema_json(
     assert release.check_release(out) == []
 
 
-def test_the_public_folder_holds_no_geometry_municipal_or_constrained_figure(
+def test_the_public_folder_holds_no_geometry_or_constrained_figure(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
     out, _ = _write(tmp_path, inputs)
     for name in _files(out):
         assert not name.endswith((".geojson", ".pmtiles", ".fgb", ".shp", ".gpkg")), name
-        assert "municipality_estimates" not in name, name
         assert "constrained" not in name, name
-    for name in (release.CSV_FILE, release.PARQUET_FILE):
-        frame = release.read_table(
-            out / name, _load(out, "schema.json")["tables"]["ward_estimates"]["columns"]
-        )
-        assert "estimate_constrained" not in frame.columns
+    tables = _load(out, "schema.json")["tables"]
+    for table, names in (
+        ("ward_estimates", (release.CSV_FILE, release.PARQUET_FILE)),
+        ("municipality_estimates", (release.MUNICIPAL_CSV_FILE, release.MUNICIPAL_PARQUET_FILE)),
+    ):
+        for name in names:
+            frame = release.read_table(out / name, tables[table]["columns"])
+            assert not [c for c in frame.columns if "constrained" in c], name
     for name in _files(out):
         if name.endswith(".parquet"):
             continue
@@ -450,6 +451,183 @@ def test_ward_rows(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     assert row["difference_pct"] == round((row["estimate"] - 1235) / 1235, 4)
 
 
+# The public municipal file (decision W13) ------------------------------------------------------
+
+MUNICIPAL_PATH = "predictions/municipal_national_district_5fold.parquet"
+
+
+def _munis(out: Path) -> pl.DataFrame:
+    return pl.read_parquet(out / release.MUNICIPAL_PARQUET_FILE)
+
+
+def test_the_municipal_file(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    out, _ = _write(tmp_path, inputs)
+    assert release.check_release(out) == []
+    munis = _munis(out)
+    assert munis.columns == [
+        "municipality_code",
+        "boundary_year",
+        "municipality_name",
+        "estimate_year",
+        "estimate",
+        "interval_low",
+        "interval_high",
+        "reference_population",
+        "model_version",
+        "kind",
+    ]
+    # W3: sorted by code, and no difference or rank field in either table.
+    assert munis["municipality_code"].to_list() == [f"M{i}" for i in range(6)]
+    assert _table(out)["ward_id"].to_list() == sorted(WARD_IDS)
+    for frame in (munis, _table(out)):
+        assert not [c for c in frame.columns if "rank" in c or "order" in c]
+    assert not [c for c in munis.columns if "difference" in c]
+    assert set(munis["kind"].to_list()) == {"model_estimate"}
+    assert set(munis["boundary_year"].to_list()) == {2020}
+    assert set(munis["estimate_year"].to_list()) == {2022}
+    assert set(munis["model_version"].to_list()) == {"0.9.0"}
+
+    stored = pl.read_parquet(inputs[0] / MUNICIPAL_PATH).sort("muni_code")
+    population = pl.read_parquet(inputs[1] / "ward_population_2022.parquet")
+    for r, s in zip(munis.iter_rows(named=True), stored.iter_rows(named=True), strict=True):
+        assert r["municipality_name"] == f"Municipality {s['muni_code']}"
+        assert (r["estimate"], r["interval_low"], r["interval_high"]) == (
+            s["estimate"],
+            s["interval_low"],
+            s["interval_high"],
+        )
+        assert r["interval_low"] <= r["estimate"] <= r["interval_high"]
+        members = [i for i in range(N) if MUNIS[i] == s["muni_code"]]
+        assert r["reference_population"] == math.floor(
+            sum(population["population"][i] for i in members) + 0.5
+        )
+    # A reader who sums the ward table by municipality gets the published figures, to rounding.
+    summed = (
+        _table(out)
+        .group_by("municipality_code")
+        .agg(pl.col("estimate", "reference_population").sum(), pl.len().alias("wards"))
+        .sort("municipality_code")
+    )
+    for r, s in zip(munis.iter_rows(named=True), summed.iter_rows(named=True), strict=True):
+        assert abs(r["estimate"] - s["estimate"]) <= s["wards"] / 2 + 0.5
+        assert abs(r["reference_population"] - s["reference_population"]) <= s["wards"] / 2 + 0.5
+
+    columns = _load(out, "schema.json")["tables"]["municipality_estimates"]["columns"]
+    csv = release.read_table(out / release.MUNICIPAL_CSV_FILE, columns)
+    assert csv.equals(munis, null_equal=True)
+    described = {c["name"]: c["description"] for c in columns}
+    for name in ("interval_low", "interval_high"):
+        assert "Covers model error only" in described[name]
+    assert "Ward Level Small Area Population Estimates 2022" in described["reference_population"]
+    ward = _load(out, f"api-static/v1/wards/{WARD_IDS[0]}.json")["ward"]
+    assert set(ward) == set(release.COLUMN_NAMES)
+
+
+def test_the_municipal_file_refuses_estimate_constrained(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    columns = _load(out, "schema.json")["tables"]["municipality_estimates"]["columns"]
+    leaked = _munis(out).with_columns(pl.lit(1).alias("estimate_constrained"))
+    with pytest.raises(pandera.errors.SchemaError):
+        release.MUNICIPAL_FRAME.validate(leaked)
+    assert release.table_errors(leaked, columns, "t") == [
+        "t: estimate_constrained is private (decision W14)"
+    ]
+    leaked.write_parquet(out / release.MUNICIPAL_PARQUET_FILE)
+    leaked.write_csv(out / release.MUNICIPAL_CSV_FILE)
+    faults = release.check_release(out)
+    assert f"{release.MUNICIPAL_PARQUET_FILE}: estimate_constrained is private (decision W14)" in (
+        faults
+    )
+    # A schema.json that lists the column does not make it public.
+    schema = _load(out, "schema.json")
+    schema["tables"]["municipality_estimates"]["columns"].append(
+        {**columns[4], "name": "estimate_constrained"}
+    )
+    _write_json(out / "schema.json", schema)
+    faults = release.check_release(out)
+    assert "schema.json: estimate_constrained is private (decision W14)" in faults
+
+
+def test_the_municipal_file_refuses_an_interval_that_does_not_hold_the_estimate(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    estimates = pl.read_parquet(inputs[0] / "predictions/gbm_national_district_5fold.parquet")
+    population = pl.read_parquet(inputs[1] / "ward_population_2022.parquet")
+    names = pl.read_parquet(inputs[1] / "municipal_population_2022.parquet")
+    sums = release.ward_sums(_table(out), estimates, population)
+    stored = pl.read_parquet(inputs[0] / MUNICIPAL_PATH)
+    assert release.municipal_table(stored, names, sums).height == 6
+    below = stored.with_columns(
+        pl.when(pl.col("muni_code") == "M2")
+        .then(pl.col("estimate") - 1)
+        .otherwise(pl.col("interval_high"))
+        .alias("interval_high")
+    )
+    with pytest.raises(pandera.errors.SchemaError, match="low <= estimate <= high"):
+        release.municipal_table(below, names, sums)
+
+    # The same fault in a file edited on disk.
+    columns = _load(out, "schema.json")["tables"]["municipality_estimates"]["columns"]
+    broken = _munis(out).with_columns(
+        pl.when(pl.col("municipality_code") == "M2")
+        .then(pl.col("estimate") + 1)
+        .otherwise(pl.col("interval_low"))
+        .alias("interval_low")
+    )
+    assert release.table_errors(broken, columns, "t") == [
+        "t: 1 rows have an interval that does not hold the estimate"
+    ]
+    broken.write_parquet(out / release.MUNICIPAL_PARQUET_FILE)
+    broken.write_csv(out / release.MUNICIPAL_CSV_FILE)
+    faults = release.check_release(out)
+    assert (
+        f"{release.MUNICIPAL_PARQUET_FILE}: 1 rows have an interval that does not hold the "
+        "estimate" in faults
+    )
+
+
+def test_the_ward_table_refuses_an_interval_that_does_not_hold_the_estimate_on_disk(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    broken = _table(out).with_columns(pl.col("interval_high").clip(upper_bound=1000))
+    broken.write_parquet(out / release.PARQUET_FILE)
+    broken.write_csv(out / release.CSV_FILE)
+    faults = release.check_release(out)
+    assert any("have an interval that does not hold the estimate" in f for f in faults)
+
+
+def test_municipal_figures_that_are_not_the_ward_sums_are_refused(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    path = inputs[0] / MUNICIPAL_PATH
+    original = pl.read_parquet(path)
+    original.with_columns(pl.col("estimate") + 1, pl.col("interval_high") + 1).write_parquet(path)
+    with pytest.raises(ExportError, match="not the sums of the ward estimates"):
+        _write(tmp_path, inputs)
+    original.with_columns(pl.col("statssa_total") + 1).write_parquet(path)
+    with pytest.raises(ExportError, match="not the sums of the ward figures"):
+        _write(tmp_path, inputs)
+    original.filter(pl.col("muni_code") != "M5").write_parquet(path)
+    with pytest.raises(ExportError, match="other municipalities"):
+        _write(tmp_path, inputs)
+    assert not (tmp_path / "data" / "release").exists()
+
+
+def test_check_release_refuses_municipalities_that_differ_from_the_ward_table(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    fewer = _munis(out).filter(pl.col("municipality_code") != "M5")
+    fewer.write_parquet(out / release.MUNICIPAL_PARQUET_FILE)
+    fewer.write_csv(out / release.MUNICIPAL_CSV_FILE)
+    faults = release.check_release(out)
+    assert any("the municipalities are not exactly the ward table's" in f for f in faults)
+
+
 def test_a_reference_of_zero_gives_an_empty_difference_in_every_file(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
@@ -464,6 +642,12 @@ def test_a_reference_of_zero_gives_an_empty_difference_in_every_file(
         "municipal_national_district_5fold",
     ):
         _set_meta(inputs[0] / "predictions" / f"{name}.parquet", population_sha256=_sha(path))
+    # The municipal run sums the same ward figures (M29), so its total moves with them.
+    municipal = inputs[0] / "predictions" / "municipal_national_district_5fold.parquet"
+    totals = {m: sum(p for p, mm in zip(population, MUNIS, strict=True) if mm == m) for m in MUNIS}
+    pl.read_parquet(municipal).with_columns(
+        pl.col("muni_code").replace_strict(totals, return_dtype=pl.Float64).alias("statssa_total")
+    ).write_parquet(municipal)
     out, _ = _write(tmp_path, inputs)
     row = _table(out).row(5, named=True)
     assert row["reference_population"] == 0 and row["difference_pct"] is None
@@ -502,15 +686,18 @@ def test_csv_and_parquet_hold_the_same_values_with_string_codes(
 def test_schema_json_describes_every_column(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out, _ = _write(tmp_path, inputs)
     schema = _load(out, "schema.json")
-    for column in schema["tables"]["ward_estimates"]["columns"]:
-        assert set(column) == {"name", "type", "nullable", "unit", "description", "constraints"}
-        assert column["description"] and column["unit"]
+    assert set(schema["tables"]) == {"ward_estimates", "municipality_estimates"}
+    keys = {"name", "type", "nullable", "unit", "description", "constraints"}
+    for table in schema["tables"].values():
+        for column in table["columns"]:
+            assert set(column) == keys
+            assert column["description"] and column["unit"]
     assert (
         "Ward Level Small Area Population Estimates 2022" in schema["reference_population_source"]
     )
     withheld = {w["item"]: w["decisions"] for w in schema["withheld"]}
-    assert withheld["estimate_constrained"] == "W2, M16"
-    assert withheld["municipality_estimates"] == "M29, W11"
+    assert withheld["estimate_constrained"] == "W14, W2, M16"
+    assert not [item for item in withheld if "municipal" in item]
 
 
 def test_schema_json_catches_a_broken_file(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
@@ -685,8 +872,10 @@ def test_the_manifest(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     for name, digest in manifest["files"].items():
         assert _sha(out / name) == digest, name
     assert set(manifest["files"]) == {
-        "ward_estimates.csv",
-        "ward_estimates.parquet",
+        "ward_estimates_2022.csv",
+        "ward_estimates_2022.parquet",
+        "municipality_estimates_2022.csv",
+        "municipality_estimates_2022.parquet",
         "schema.json",
         "LICENSE-DATA.md",
     }
@@ -779,13 +968,19 @@ def test_schema_text_for_r3_should_change_4_5_and_8(
     assert municipal["required"] == ["task", "scheme", "mlflow_run_id"]
 
 
-def test_municipal_counts_stay_out_when_m29_stops_them(
-    tmp_path: Path, inputs: tuple[Path, Path]
-) -> None:
+def _assert_refused_before_any_file(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    with pytest.raises(ExportError, match=r"publication stop.*M29"):
+        _write(tmp_path, inputs)
+    assert not (tmp_path / "data" / "release").exists()
+    assert not (tmp_path / "data" / "release-private").exists()
+
+
+def test_an_m29_stop_refuses_the_whole_release(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
+    """The municipal file is public (W13) and the ward table sums to it, so a stop withholds
+    every file, not the municipal file alone (P22)."""
     path = inputs[0] / "predictions" / "municipal_national_district_5fold.parquet"
     _set_meta(path, publication_stops=["every total falls below its interval"])
-    out, _ = _write(tmp_path, inputs)
-    assert "municipal_summary" not in _load(out, "manifest.json")["metrics"]
+    _assert_refused_before_any_file(tmp_path, inputs)
 
 
 def _drop_meta_key(path: Path, key: str) -> None:
@@ -818,17 +1013,19 @@ def test_interval_coverage_stays_out_when_m28_stops_it(
 def test_a_run_without_a_publication_stop_list_counts_as_stopped(
     tmp_path: Path, inputs: tuple[Path, Path], missing: str | None
 ) -> None:
-    predictions = inputs[0] / "predictions"
-    for name in ("intervals_national_district_5fold", "municipal_national_district_5fold"):
-        path = predictions / f"{name}.parquet"
+    def unlist(name: str) -> None:
+        path = inputs[0] / "predictions" / f"{name}.parquet"
         if missing is None:
             _set_meta(path, publication_stops=None)
         else:
             _drop_meta_key(path, "publication_stops")
+
+    unlist("intervals_national_district_5fold")
     out, _ = _write(tmp_path, inputs)
     _assert_no_coverage(out)
-    assert "municipal_summary" not in _load(out, "manifest.json")["metrics"]
-    assert str(5 / 6) not in (out / "manifest.json").read_text(encoding="utf-8")
+    shutil.rmtree(tmp_path / "data")
+    unlist("municipal_national_district_5fold")
+    _assert_refused_before_any_file(tmp_path, inputs)
 
 
 def test_publication_stopped_fails_closed() -> None:
@@ -840,10 +1037,8 @@ def test_publication_stopped_fails_closed() -> None:
 
 def test_the_private_files(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     _, hidden = _write(tmp_path, inputs)
-    municipal = pl.read_csv(hidden / "municipality_estimates.csv", infer_schema=False)
-    assert municipal["municipality_code"].to_list() == [f"M{i}" for i in range(6)]
     constrained = pl.read_csv(
-        hidden / "ward_estimates_constrained.csv", schema_overrides={"ward_id": pl.String}
+        hidden / "ward_estimates_constrained_2022.csv", schema_overrides={"ward_id": pl.String}
     )
     assert constrained["ward_id"].to_list() == sorted(WARD_IDS)
     manifest = _load(hidden, "manifest.json")
@@ -870,11 +1065,16 @@ def test_a_rerun_removes_files_an_earlier_run_left(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
     out, hidden = _write(tmp_path, inputs)
+    # Files under the names used before W15 put 2022 in them.
     (out / "municipality_estimates.csv").write_text("x", encoding="utf-8")
+    (out / "ward_estimates.csv").write_text("x", encoding="utf-8")
+    (hidden / "ward_estimates_constrained.csv").write_text("x", encoding="utf-8")
     (out / "api-static/v1/wards/99999999.json").write_text("{}", encoding="utf-8")
     (hidden / "wards_simplified.geojson").write_text("{}", encoding="utf-8")
     _write(tmp_path, inputs)
     assert not (out / "municipality_estimates.csv").exists()
+    assert not (out / "ward_estimates.csv").exists()
+    assert not (hidden / "ward_estimates_constrained.csv").exists()
     assert not (out / "api-static/v1/wards/99999999.json").exists()
     assert not (hidden / "wards_simplified.geojson").exists()
     assert release.check_release(out) == []
@@ -886,9 +1086,11 @@ def test_check_release_refuses_a_file_the_release_does_not_define(
     out, _ = _write(tmp_path, inputs)
     (out / "wards_simplified.geojson").write_text("{}", encoding="utf-8")
     (out / "municipality_estimates.csv").write_text("x", encoding="utf-8")
+    (out / "ward_estimates.parquet").write_text("x", encoding="utf-8")
     faults = release.check_release(out)
     assert any("wards_simplified.geojson: a geometry file" in f for f in faults)
     assert any("municipality_estimates.csv: not a release file" in f for f in faults)
+    assert any("ward_estimates.parquet: not a release file" in f for f in faults)
 
 
 @pytest.mark.parametrize("name", ["10000000.json.bak", "notes.txt", "1000000.json", "x.json"])
@@ -914,7 +1116,15 @@ def test_check_release_refuses_a_ward_file_altered_after_writing(
     ]
 
 
-@pytest.mark.parametrize("name", ["LICENSE-DATA.md", "schema.json", "ward_estimates.csv"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "LICENSE-DATA.md",
+        "schema.json",
+        "ward_estimates_2022.csv",
+        "municipality_estimates_2022.csv",
+    ],
+)
 def test_check_release_refuses_a_listed_file_altered_after_writing(
     tmp_path: Path, inputs: tuple[Path, Path], name: str
 ) -> None:
@@ -1212,8 +1422,9 @@ def test_export_release_command(
     assert result.exit_code == 0, result.output
     out = tmp_path / "data" / "release" / "v0.9.0"
     assert release.check_release(out) == []
+    assert (out / "municipality_estimates_2022.csv").is_file()
     assert (
-        tmp_path / "data" / "release-private" / "v0.9.0" / "municipality_estimates.csv"
+        tmp_path / "data" / "release-private" / "v0.9.0" / "ward_estimates_constrained_2022.csv"
     ).is_file()
 
 
