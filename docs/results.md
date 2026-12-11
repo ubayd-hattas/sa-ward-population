@@ -734,7 +734,9 @@ who need figures consistent with the official municipal totals. No model sees it
 
 Stats SA's municipal total falls inside the 90% interval for 199 of 213 municipalities (93.4%). This was measured in held-out districts, not guaranteed, and has no target (decision M29).
 
-Results are given for the whole country only. No fold, province or municipality is listed (decision W11). With 213 municipalities, one municipality moves coverage by about 0.5 points.
+These counts are for the whole country only, with no fold or province row and no ranking (decisions W11, W3). With 213 municipalities, one municipality moves coverage by about 0.5 points.
+
+Each municipality's model estimate, its 90% interval and Stats SA's figure are published in `municipality_estimates_2022`, sorted by municipality code (decisions W13, W16).
 
 The constrained ward figures add up to the Census 2022 total, rounded to whole people, in every one of the 213 municipalities (checked by the run).
 
@@ -754,7 +756,7 @@ the municipalities of the other eight provinces.
 
 Stats SA's municipal total falls inside the 90% interval for 189 of 213 municipalities (88.7%). This was measured in held-out provinces, not guaranteed, and has no target (decision M29).
 
-Results are given for the whole country only. No fold, province or municipality is listed (decision W11). With 213 municipalities, one municipality moves coverage by about 0.5 points.
+These counts are for the whole country only, with no fold or province row and no ranking (decisions W11, W3). With 213 municipalities, one municipality moves coverage by about 0.5 points.
 
 The interval covers model error only. It does not cover uncertainty in Stats SA's figures or in the census itself. A difference between a model estimate and a Stats SA total shows that two methods disagree. It does not show which is closer.
 <!-- national_municipal:province_lopo:end -->
