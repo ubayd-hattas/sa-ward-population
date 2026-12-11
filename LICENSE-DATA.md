@@ -4,13 +4,13 @@ This file covers data files published by this project (the release files describ
 
 ## What this project produces
 
-The columns this project computes (model estimates, prediction intervals, constrained estimates, settlement type, model version) are licensed under [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/).
+The columns this project computes (ward and municipal model estimates, their prediction intervals, settlement type, model version) are licensed under [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/).
 
 These are independent model estimates. They are not official statistics and are not affiliated with or endorsed by Statistics South Africa.
 
 ## What stays under Stats SA's terms
 
-Figures taken or reworked from Statistics South Africa (the reference population per ward, and anything derived directly from it) are not ours to license. They stay under Stats SA's terms of use. As found in Stats SA publications, those terms require crediting Stats SA as the source, identifying the result as independent processing by the user, and obtaining prior written permission before selling the data or any reprocessed version of it. Ubayd checked this against the Stats SA copyright page on 21 November 2026 (see the Attribution entry). The page itself carries the first two conditions only; the no-selling condition comes from Stats SA publications.
+Figures taken or reworked from Statistics South Africa are not ours to license. In the release files these are `reference_population` in the ward file (Stats SA's ward-level figure, rounded to whole people), `difference_pct` in the ward file (computed from that figure), and `reference_population` in the municipal file (the sum of the municipality's ward figures, which equals Stats SA's Census 2022 municipal total, rounded to whole people), and anything else derived directly from them. They stay under Stats SA's terms of use. As found in Stats SA publications, those terms require crediting Stats SA as the source, identifying the result as independent processing by the user, and obtaining prior written permission before selling the data or any reprocessed version of it. Ubayd checked this against the Stats SA copyright page on 21 November 2026 (see the Attribution entry). The page itself carries the first two conditions only; the no-selling condition comes from Stats SA publications.
 
 If those terms turn out to be stricter than expected, the Stats SA-derived columns are dropped from the release files and the docs link to the source instead.
 
