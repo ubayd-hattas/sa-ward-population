@@ -840,9 +840,10 @@ def train(
 
             try:
                 municipal_run = municipal_national.run_national_municipal(scheme)
-                # Refused under 30 municipalities, or with every total below its interval or
-                # every total above it (M25, M29): the private files are written by then, and
-                # results.md is left alone.
+                # Under 30 municipalities, or with every total below its interval or every total
+                # above it (M25, M29), the private files are written and the section says the
+                # summary is withheld, with no count. The command still succeeds, so `wardpop
+                # all` reaches the export, which leaves out the municipal files (W17).
                 table = municipal_national.summary_markdown(municipal_run)
             except municipal_national.MunicipalNationalError as err:
                 raise BaselineError(str(err)) from err

@@ -9,7 +9,7 @@ Checked here:
 - neither the covered fold's own populations nor the outer estimates move its width;
 - a municipality split across folds is refused;
 - the run writes its private files, which pass their schemas, puts only overall counts into
-  results.md, and stops under 30 municipalities (M25);
+  results.md, and under 30 municipalities writes a withheld section with no count (M25, W17);
 - the method is pinned by its hash.
 """
 
@@ -474,15 +474,33 @@ def test_the_rank_rule_and_rounding_code_are_part_of_the_hash(
     assert mn.method_sha256() == before
 
 
-def test_the_markdown_refuses_an_outcome_all_on_one_side() -> None:
+def _assert_withheld(text: str, stops: list[str], scheme: str) -> None:
+    """The withheld section names the stop by its decisions and gives no count or side."""
+    assert text == mn.withheld_markdown(scheme)
+    assert "publication stop (decisions M25, M29)" in text
+    assert "summary is withheld" in text
+    for stop in stops:
+        assert stop not in text
+    assert "below" not in text and "above" not in text and "|" not in text
+    digits = text
+    for allowed in ("M25", "M29", "W17", "2022"):
+        digits = digits.replace(allowed, "")
+    assert not any(c.isdigit() for c in digits), text
+    files = "`municipality_estimates_2022.csv` and `.parquet` are left out"
+    assert (files in text) == (scheme == mn.CONSTRAINED_SCHEME)
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_the_markdown_withholds_an_outcome_all_on_one_side(scheme: str) -> None:
+    """Decision W17: a stop gives a short withheld section instead of failing, so `wardpop
+    all` reaches the export. It replaces the old refusal; the counts still never appear."""
     summary = mn.summary_table(_summary_case([201.0] * 40), SUMMARY_WIDTHS)
+    stops = mn.publication_stops(summary)
+    assert stops
     run = mn.MunicipalRun(
-        summary,
-        {"scheme": "district_5fold", "publication_stops": mn.publication_stops(summary)},
-        Path("unused.parquet"),
+        summary, {"scheme": scheme, "publication_stops": stops}, Path("unused.parquet")
     )
-    with pytest.raises(mn.MunicipalNationalError, match="decision M25"):
-        mn.summary_markdown(run)
+    _assert_withheld(mn.summary_markdown(run), stops, scheme)
 
 
 def test_a_stand_in_inner_model_needs_the_test_flag() -> None:
@@ -615,23 +633,24 @@ def test_train_national_municipal_writes_private_files_and_overall_counts_only(
     assert "constrained" not in section(mn.results_key("province_lopo"))
 
 
-def test_under_30_municipalities_the_run_stops_before_results_md(
+def test_under_30_municipalities_the_run_writes_the_withheld_section_and_succeeds(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Decision W17: the command exits 0 so `wardpop all` reaches the export, and results.md
+    gets the withheld section with no count (this replaced a failing exit)."""
     small = _wards(munis_per_district=2)  # 24 municipalities
-    _install(monkeypatch, tmp_path, small)
-    doc = config.REPO_ROOT / "docs" / "results.md"
-    before = doc.read_bytes()
+    section = _install(monkeypatch, tmp_path, small)
     result = CliRunner().invoke(
         app, ["train", "--model", "national-municipal", "--scheme", "district_5fold", "--no-track"]
     )
-    assert result.exit_code != 0, result.output
-    assert "decision M25" in result.output
+    assert result.exit_code == 0, result.output
     for path in (*mn.output_paths("district_5fold"), mn.constrained_path()):
         assert path.is_file(), path
-    assert doc.read_bytes() == before
     meta = json.loads(mn.output_paths("district_5fold")[3].read_text(encoding="utf-8"))
-    assert meta["publication_stops"] == ["24 municipalities, fewer than 30"]
+    stops = ["24 municipalities, fewer than 30"]
+    assert meta["publication_stops"] == stops
+    _assert_withheld(section(mn.results_key("district_5fold")).strip(), stops, "district_5fold")
+    assert "24" not in result.output
 
 
 def test_the_run_refuses_ward_intervals_around_other_estimates(

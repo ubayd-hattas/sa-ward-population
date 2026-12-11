@@ -999,6 +999,26 @@ def test_an_m29_stop_withholds_the_municipal_files_only(
     assert _files(hidden) == ["manifest.json", "ward_estimates_constrained_2022.csv"]
 
 
+def test_a_stopped_municipal_run_gives_a_withheld_section_then_a_ward_only_release(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    """One stopped meta file drives both halves of `wardpop all` after the stop (W17): the
+    results.md section from `train-municipal`, then the export."""
+    from wardpop.models import municipal_national as mn
+
+    path = inputs[0] / MUNICIPAL_PATH
+    stops = ["every one of the 6 municipal totals falls below its interval"]
+    _set_meta(path, publication_stops=stops)
+    meta = _meta(path)
+    run = mn.MunicipalRun(pl.DataFrame(), meta, path)
+    section = mn.summary_markdown(run)
+    assert section == mn.withheld_markdown(release.SCHEME)
+    assert "`municipality_estimates_2022.csv` and `.parquet` are left out" in section
+    assert stops[0] not in section and "below" not in section
+    out, _ = _write(tmp_path, inputs)
+    _assert_municipal_files_withheld(out)
+
+
 def test_a_stopped_rerun_removes_municipal_files_an_earlier_run_wrote(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
@@ -1044,6 +1064,39 @@ def test_check_release_refuses_a_municipal_file_left_in_a_stopped_release(
     out, _ = _write(tmp_path, inputs)
     (out / release.MUNICIPAL_CSV_FILE).write_text("x", encoding="utf-8")
     assert release.check_release(out) == [f"{release.MUNICIPAL_CSV_FILE}: not a release file"]
+
+
+def test_check_release_refuses_a_stopped_release_whose_withheld_list_omits_the_stop(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    _set_meta(inputs[0] / MUNICIPAL_PATH, publication_stops=["fewer than 30 municipalities"])
+    out, _ = _write(tmp_path, inputs)
+    manifest = _load(out, "manifest.json")
+    item = release.MUNICIPAL_STOP_WITHHELD["item"]
+    fault = "manifest.json: municipal_published is False but withheld does not name the "
+    fault += "municipal stop"
+    # An entry with the right item but other text (an older reason, say) is not the stop entry.
+    for entry in manifest["withheld"]:
+        if entry["item"] == item:
+            entry["reason"] = "edited"
+    _write_json(out / "manifest.json", manifest)
+    assert release.check_release(out) == [fault]
+    manifest["withheld"] = [w for w in manifest["withheld"] if w["item"] != item]
+    _write_json(out / "manifest.json", manifest)
+    assert release.check_release(out) == [fault]
+
+
+def test_check_release_refuses_a_published_release_whose_withheld_list_names_the_stop(
+    tmp_path: Path, inputs: tuple[Path, Path]
+) -> None:
+    out, _ = _write(tmp_path, inputs)
+    manifest = _load(out, "manifest.json")
+    assert manifest["municipal_published"] is True
+    manifest["withheld"].append(dict(release.MUNICIPAL_STOP_WITHHELD))
+    _write_json(out / "manifest.json", manifest)
+    assert release.check_release(out) == [
+        "manifest.json: municipal_published is True but withheld names the municipal stop"
+    ]
 
 
 def _drop_meta_key(path: Path, key: str) -> None:
