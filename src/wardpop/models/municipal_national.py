@@ -588,18 +588,38 @@ def run_national_municipal(scheme: str, fit: Fitter | None = None) -> MunicipalR
 # results.md --------------------------------------------------------------------------------
 
 
+def withheld_markdown(scheme: str) -> str:
+    """The results.md section while the run records a publication stop (M25, M29, W17).
+
+    It names the stop by its decisions only. The stop's own reasons carry counts or an
+    outcome all on one side, which is what the stop withholds, so they stay in the private
+    meta file.
+    """
+    parts = [
+        "The municipal run recorded a publication stop (decisions M25, M29), so this summary is "
+        "withheld."
+    ]
+    if scheme == CONSTRAINED_SCHEME:
+        parts.append(
+            "`municipality_estimates_2022.csv` and `.parquet` are left out of the release too. "
+            "The ward files are still released (decision W17)."
+        )
+    parts.append(
+        "No count is given here: a small count, or an outcome all on one side, could single "
+        "out a municipality."
+    )
+    return " ".join(parts)
+
+
 def summary_markdown(run: MunicipalRun) -> str:
-    """The public summary: overall counts only (W11). Refused when M25 stops publication."""
+    """The public summary: overall counts only (W11). While M25 or M29 stops publication, a
+    short withheld section instead, with no count, so `wardpop all` goes on to the export and
+    its ward-only release (W17)."""
     stops = run.meta["publication_stops"]
     assert isinstance(stops, list)
-    if stops:
-        raise MunicipalNationalError(
-            f"no municipal summary can go into docs/results.md: {'; '.join(stops)}. The private "
-            "files are written, and nothing was added to results.md. A small count, or an outcome "
-            "all on one side, could single out a municipality, so this stops here for Ubayd "
-            "(decision M25)."
-        )
     scheme = str(run.meta["scheme"])
+    if stops:
+        return withheld_markdown(scheme)
     pct = f"{100 * LEVEL:.0f}%"
     overall = run.summary.filter(pl.col("fold").is_null()).row(0, named=True)
     n = overall["municipalities"]
@@ -614,11 +634,18 @@ def summary_markdown(run: MunicipalRun) -> str:
         f"{n} municipalities ({100 * overall['coverage']:.1f}%). This was measured in held-out "
         f"{HELD_OUT[scheme]}, not guaranteed, and has no target (decision M29).",
         "",
-        "Results are given for the whole country only. No fold, province or municipality is "
-        f"listed (decision W11). With {n} municipalities, one municipality moves coverage by "
-        f"about {100 / n:.1f} points.",
+        "These counts are for the whole country only, with no fold or province row and no "
+        f"ranking (decisions W11, W3). With {n} municipalities, one municipality moves coverage "
+        f"by about {100 / n:.1f} points.",
         "",
     ]
+    if scheme == CONSTRAINED_SCHEME:
+        parts += [
+            f"Each municipality's model estimate, its {pct} interval and Stats SA's figure are "
+            "published in `municipality_estimates_2022`, sorted by municipality code (decisions "
+            "W13, W16).",
+            "",
+        ]
     constrained = run.meta.get("constrained_municipalities")
     if constrained:
         parts += [
