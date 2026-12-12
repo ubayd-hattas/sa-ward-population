@@ -459,6 +459,28 @@ NATIONAL_INTERVALS = pa.DataFrameSchema(
     name="national_intervals",
 )
 
+# The width tail of the national 90% intervals, written into docs/results.md (G8a). One row.
+NATIONAL_WIDTH_TAIL = pa.DataFrameSchema(
+    {
+        "wards": pa.Column(pl.Int64, pa.Check.gt(0)),
+        "median_pct": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "p90_pct": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "p99_pct": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+        "max_pct": pa.Column(pl.Float64, [pa.Check.ge(0), pa.Check.lt(float("inf"))]),
+    },
+    checks=[
+        _row_check(
+            (pl.col("median_pct") <= pl.col("p90_pct"))
+            & (pl.col("p90_pct") <= pl.col("p99_pct"))
+            & (pl.col("p99_pct") <= pl.col("max_pct")),
+            "median, 90th, 99th percentile and maximum are in order",
+        ),
+    ],
+    strict=True,
+    ordered=True,
+    name="national_width_tail",
+)
+
 # The calibration scores behind the national adjustments. One row per ward, covered fold and
 # level: the ward's own fold, the fold it helps calibrate, the inner models' sorted band, the
 # ward's log density and the score max(low - actual, actual - high), negative inside the band.

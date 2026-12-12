@@ -906,6 +906,43 @@ def _group_table(
     return "\n".join(lines)
 
 
+def width_tail(intervals: pl.DataFrame, level: float = HEADLINE_LEVEL) -> dict[str, float]:
+    """Median, 90th and 99th percentile and maximum of the interval width, % of the estimate.
+
+    Width is (high - low) / estimate, as in `coverage_table`. Percentiles are linear
+    interpolations over the wards. Checked against `schemas.NATIONAL_WIDTH_TAIL`.
+    """
+    rows = intervals.filter(pl.col("level") == level)
+    if rows.is_empty():
+        raise IntervalError(f"the stored intervals have no rows at level {level}")
+    width = 100 * (rows["interval_high"] - rows["interval_low"]) / rows["predicted"]
+    figures = {
+        "median_pct": float(width.median()),  # type: ignore[arg-type]
+        "p90_pct": float(width.quantile(0.9, interpolation="linear")),  # type: ignore[arg-type]
+        "p99_pct": float(width.quantile(0.99, interpolation="linear")),  # type: ignore[arg-type]
+        "max_pct": float(width.max()),  # type: ignore[arg-type]
+    }
+    schemas.NATIONAL_WIDTH_TAIL.validate(pl.DataFrame({"wards": [rows.height], **figures}))
+    return figures
+
+
+def width_tail_markdown(run: IntervalRun) -> str:
+    """The width tail of the stored 90% intervals, as a paragraph for results.md (G8a).
+
+    Not part of `method_document`: it reads the stored intervals and changes none of them.
+    """
+    intervals = schemas.NATIONAL_INTERVALS.validate(pl.read_parquet(run.path))
+    figures = width_tail(intervals)
+    wards = intervals.filter(pl.col("level") == HEADLINE_LEVEL).height
+    return (
+        f"Width of the 90% intervals, as a share of the model estimate, over all {wards} wards: "
+        f"median {figures['median_pct']:.0f}%. For 10% of wards the interval is wider than "
+        f"{figures['p90_pct']:.0f}% of the estimate, and for 1% wider than "
+        f"{figures['p99_pct']:.0f}%. The widest is {figures['max_pct'] / 100:.1f} times its "
+        "estimate. The percentiles are interpolated between wards."
+    )
+
+
 def coverage_markdown(run: IntervalRun) -> str:
     """The coverage tables and the sentences that must stand beside them (checklist C6).
 
@@ -981,6 +1018,7 @@ def coverage_markdown(run: IntervalRun) -> str:
     ]
     if scheme == "province_lopo":
         parts += ["Each fold here is one province, so the fold rows repeat the province rows.", ""]
+    parts += [width_tail_markdown(run), ""]
     parts += [
         "The interval covers model error only. It does not cover uncertainty in Stats SA's "
         "ward figures or in the census itself. A difference between a model estimate and "
