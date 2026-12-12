@@ -938,8 +938,8 @@ def width_tail_markdown(run: IntervalRun) -> str:
         f"Width of the 90% intervals, as a share of the model estimate, over all {wards} wards: "
         f"median {figures['median_pct']:.0f}%. For 10% of wards the interval is wider than "
         f"{figures['p90_pct']:.0f}% of the estimate, and for 1% wider than "
-        f"{figures['p99_pct']:.0f}%. The widest is {figures['max_pct'] / 100:.1f} times its "
-        "estimate. The percentiles are interpolated between wards."
+        f"{figures['p99_pct']:.0f}%. The widest interval is {figures['max_pct'] / 100:.1f} "
+        "times as wide as its estimate. The percentiles are interpolated between wards."
     )
 
 

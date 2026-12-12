@@ -685,7 +685,11 @@ def test_the_results_section_states_the_width_tail(district_run: quantile.Interv
     figures = quantile.width_tail(pl.read_parquet(district_run.path))
     assert f"median {figures['median_pct']:.0f}%" in text
     assert f"wider than {figures['p90_pct']:.0f}% of the estimate" in text
-    assert f"{figures['max_pct'] / 100:.1f} times its estimate" in text
+    assert f"wider than {figures['p99_pct']:.0f}%." in text
+    assert (
+        f"The widest interval is {figures['max_pct'] / 100:.1f} times as wide as its estimate"
+        in text
+    )
     assert text in quantile.coverage_markdown(district_run)
 
 
