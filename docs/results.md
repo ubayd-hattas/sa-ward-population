@@ -724,8 +724,8 @@ command, so `wardpop all` carries on to the export. An M28 stop on the ward inte
 fails its stage.
 
 The same run writes `estimate_constrained`: each ward's model estimate scaled so the wards of a
-municipality add up to its Census 2022 total (decision M16). It is a derived column for readers
-who need figures consistent with the official municipal totals. No model sees it.
+municipality add up to its Census 2022 total (decision M16). It is computed and kept private, not
+published: it has no interval of its own (decision W14). No model sees it.
 
 <!-- national_municipal:district_5fold:start -->
 | Municipalities | Stats SA total inside the 90% interval | Below the interval | Above the interval | Median width, % of the estimate |
