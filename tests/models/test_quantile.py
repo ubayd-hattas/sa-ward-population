@@ -634,6 +634,65 @@ def test_each_small_group_stops_publication() -> None:
     assert single == ["1 provinces hold a single municipality: Eastern Cape"]
 
 
+# The width tail (G8a) -----------------------------------------------------------------------
+
+
+def _width_rows(widths_pct: list[float], level: float = 0.9) -> pl.DataFrame:
+    """One ward per width, all with estimate 100, low 100 and high 100 + width."""
+    rows = [
+        _interval_row(
+            ward_id=f"{10000001 + i}", level=level, interval_low=100.0, interval_high=100.0 + w
+        )
+        for i, w in enumerate(widths_pct)
+    ]
+    return pl.concat(rows)
+
+
+def test_width_tail_by_hand() -> None:
+    # Widths 1% to 99% of the estimate, plus one at 3500%: the tail is the last ward.
+    rows = _width_rows([float(w) for w in range(1, 100)] + [3500.0])
+    figures = quantile.width_tail(rows)
+    assert figures["median_pct"] == pytest.approx(50.5)
+    assert figures["p90_pct"] == pytest.approx(90.1)
+    # Position 0.99 * 99 = 98.01 in the sorted list: 99 + 0.01 * (3500 - 99).
+    assert figures["p99_pct"] == pytest.approx(99.0 + 0.01 * (3500.0 - 99.0))
+    assert figures["max_pct"] == pytest.approx(3500.0)
+
+
+def test_width_tail_uses_only_the_headline_level() -> None:
+    rows = pl.concat([_width_rows([10.0, 20.0, 30.0]), _width_rows([5000.0], level=0.5)])
+    assert quantile.width_tail(rows)["max_pct"] == pytest.approx(30.0)
+
+
+def test_width_tail_refuses_missing_level_and_bad_figures() -> None:
+    with pytest.raises(quantile.IntervalError, match="no rows"):
+        quantile.width_tail(_width_rows([10.0], level=0.5))
+    bad = pl.DataFrame(
+        {
+            "wards": [1],
+            "median_pct": [50.0],
+            "p90_pct": [10.0],
+            "p99_pct": [60.0],
+            "max_pct": [70.0],
+        }
+    )
+    with pytest.raises(pandera.errors.SchemaError):
+        schemas.NATIONAL_WIDTH_TAIL.validate(bad)
+
+
+def test_the_results_section_states_the_width_tail(district_run: quantile.IntervalRun) -> None:
+    text = quantile.width_tail_markdown(district_run)
+    figures = quantile.width_tail(pl.read_parquet(district_run.path))
+    assert f"median {figures['median_pct']:.0f}%" in text
+    assert f"wider than {figures['p90_pct']:.0f}% of the estimate" in text
+    assert f"wider than {figures['p99_pct']:.0f}%." in text
+    assert (
+        f"The widest interval is {figures['max_pct'] / 100:.1f} times as wide as its estimate"
+        in text
+    )
+    assert text in quantile.coverage_markdown(district_run)
+
+
 # The method is pinned -----------------------------------------------------------------------
 
 
