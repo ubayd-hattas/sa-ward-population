@@ -1,0 +1,38 @@
+{
+  "title": "Synthetic test release for the 2022 ward population site: manifest",
+  "release_version": "synthetic-0.0.0",
+  "written": "2026-01-01",
+  "git_commit": "0000000000000000000000000000000000000000",
+  "disclaimer": "Independent model estimate, not an official statistic. Not affiliated with Stats SA.",
+  "files": {
+    "LICENSE-DATA.md": "16bd9efe7d31d2a466d05d2e4cf3afe10e2c8c9566babdb36fd579c9f4e4a480",
+    "municipality_estimates_2022.csv": "f6491966c970ecaa2416518756431e1c8ed8b286f1d83bcc7de326a8005aaaf0",
+    "municipality_estimates_2022.parquet": "efd320c453f4436b6141ca7798ecf6a75dd97a807f0a19bd6c0bde407a843112",
+    "schema.json": "decd2e1fb880cd401f5bb2f942fcf7f7b309a6a2b80b0d51ca51976061c6bf70",
+    "ward_estimates_2022.csv": "6096a74126db40d262ae69c7e03814fc14823f2b954f89b469edf9f4c1cf7f80",
+    "ward_estimates_2022.parquet": "8d63d2ffae5fdc6acdf3a375c9b40c317cfc519be0159d282d8199687c468da6"
+  },
+  "municipal_published": true,
+  "metrics": {
+    "scheme": "district_5fold",
+    "interval_coverage": [
+      {
+        "level": 0.9,
+        "wards": 12,
+        "covered": 10,
+        "below": 1,
+        "above": 1,
+        "coverage": 0.8333333333333334,
+        "median_width_pct": 1
+      }
+    ],
+    "municipal_summary": {
+      "municipalities": 9,
+      "inside": 8,
+      "below": 1,
+      "above": 0,
+      "coverage": 0.8888888888888888,
+      "median_width_pct": 0.7
+    }
+  }
+}
