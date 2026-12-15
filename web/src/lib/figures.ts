@@ -16,6 +16,11 @@ export const FIGURES = {
   tail1Percent: 996,
   /** The widest interval, as a multiple of its own estimate. */
   widestTimes: 34.8,
+  /** How Stats SA's ward figures were made, as docs/results.md states it (counts of wards). */
+  statsSa: { pesAdjusted: 4349, raked: 119, unresolved: 287 },
+  /** The coverage target for the 90% interval (decision M11), in percent. */
+  targetLow: 88,
+  targetHigh: 92,
   pooled: {
     wards: 33,
     medianWidthPercent: 978,

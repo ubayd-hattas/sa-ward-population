@@ -97,7 +97,7 @@ export function checkOut(outDir) {
       errors.push(`${relative}: a release file is not hosted here`)
     }
     if (/ward_residuals/i.test(relative)) errors.push(`${relative}: file name says ward_residuals`)
-    if (relative.split('/').some((part) => part.toLowerCase() === 'private')) {
+    if (relative.split('/').some((part) => ['private', 'release-private'].includes(part.toLowerCase()))) {
       errors.push(`${relative}: path has a private part`)
     }
     for (const part of relative.split('/')) {
@@ -120,6 +120,7 @@ export function checkOut(outDir) {
       if (key) errors.push(`${relative}: has a ${key[1]} key`)
       if (PRIVATE_WARD_TABLE.test(text)) errors.push(`${relative}: mentions ward_estimates`)
       if (CONSTRAINED.test(text)) errors.push(`${relative}: mentions constrained`)
+      if (/release-private/i.test(text)) errors.push(`${relative}: mentions release-private`)
       if (/ward_residuals/i.test(text)) errors.push(`${relative}: mentions ward_residuals`)
       for (const [pattern, why] of PRIVATE_MAP_TEXT) {
         if (pattern.test(text)) errors.push(`${relative}: ${why}`)

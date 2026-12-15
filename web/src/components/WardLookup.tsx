@@ -78,7 +78,7 @@ export function WardLookup() {
   if (load.state === 'ready' && searching) {
     status =
       result.total === 0
-        ? ''
+        ? 'No ward matches. Check the spelling, try the first digits of the ward code, or search for the municipality name alone.'
         : result.total > MAX_LISTED
           ? `${result.total} wards match. Showing the first ${MAX_LISTED}, in ward-code order.`
           : `${result.total} ${result.total === 1 ? 'ward matches' : 'wards match'}.`
@@ -94,7 +94,7 @@ export function WardLookup() {
       >
         <div>
           <label htmlFor="ward-query" className="block font-semibold">
-            Ward code, municipality or place name
+            Ward code or municipality name
           </label>
           <input
             id="ward-query"
@@ -107,8 +107,9 @@ export function WardLookup() {
             className="mt-1 min-h-[44px] w-full rounded border border-ink bg-paper px-3 disabled:opacity-60"
           />
           <p id="ward-query-help" className="mt-1 text-caption text-muted">
-            For example 10101001, Matzikama or Cape Town. The release names municipalities, not
-            suburbs or towns, so a place name matches the municipality it sits in.
+            For example 10101001, Matzikama or Cape Town. Town and suburb names are not in the
+            release, so a search for Soweto or Sandton finds nothing. Search for the municipality
+            instead.
           </p>
         </div>
         <div>
@@ -170,13 +171,6 @@ export function WardLookup() {
         <p className="mt-6 rounded border border-rule bg-subtle px-4 py-3 text-small">
           Type a ward code or a municipality name, or pick a province, to list wards. The list
           shows who and where. The figures open when you choose a ward.
-        </p>
-      )}
-
-      {load.state === 'ready' && searching && result.total === 0 && (
-        <p className="mt-6 rounded border border-rule bg-subtle px-4 py-3 text-small">
-          No ward matches. Check the spelling, try the first digits of the ward code, or search
-          for the municipality name alone.
         </p>
       )}
 

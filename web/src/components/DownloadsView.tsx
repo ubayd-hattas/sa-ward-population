@@ -65,7 +65,7 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
                     {hash ? (
                       <code className="break-all font-mono text-caption">{hash}</code>
                     ) : (
-                      'Listed in the manifest'
+                      file.name === 'manifest.json' ? 'Lists the hashes of the other files' : 'Not listed in the manifest'
                     )}
                   </td>
                 </tr>
@@ -86,8 +86,8 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
         describes them.
       </p>
       <p className="text-caption text-muted">
-        The files are hosted on GitHub, not on this site, and the links work once release {version}{' '}
-        is published there.
+        The files are hosted on GitHub, not on this site, and the links work once the repository and release {version}{' '}
+        are public.
       </p>
     </div>
   )

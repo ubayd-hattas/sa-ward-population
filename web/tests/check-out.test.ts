@@ -97,6 +97,14 @@ describe('checkOut', () => {
     expect(checkOut(out).join('\n')).toContain('no JSON file is allowed')
   })
 
+  it('refuses a release-private path part and any mention of it', () => {
+    put('release-private/v0.9.0/x.txt', 'x')
+    expect(checkOut(out).join('\n')).toContain('path has a private part')
+    fs.rmSync(path.join(out, 'release-private'), { recursive: true })
+    put('about/index.html', '<p>data/release-private/v0.9.0</p>')
+    expect(checkOut(out).join('\n')).toContain('mentions release-private')
+  })
+
   it('finds a mention of the private map ward table', () => {
     put('page.html', '<p>private-map/ward_estimates.json</p>')
     expect(checkOut(out).join('\n')).toContain('mentions ward_estimates')

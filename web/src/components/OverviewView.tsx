@@ -38,8 +38,8 @@ export function OverviewView({ manifest, wards }: { manifest: SiteManifest; ward
       <h2>Start here</h2>
       <ul>
         <li>
-          <Link href="/wards/" className="link">Find a ward</Link> by ward code, municipality or
-          place name.
+          <Link href="/wards/" className="link">Find a ward</Link> by ward code or municipality
+          name.
         </li>
         <li>
           <Link href="/municipalities/" className="link">See the municipalities</Link>, each

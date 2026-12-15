@@ -2,6 +2,7 @@
 //   NATIONAL_RELEASE_DIR  release folder to read (default ../data/release/v0.9.0)
 //   PILOT_USE_FIXTURE     set to 1 to use the synthetic fixture in web/fixtures/national-synthetic
 //                         (CI sets this name, so it stays the switch)
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_RELEASE_DIR, PrepareDataError, prepareSiteData } from './prepare-site-data-lib.mjs'
@@ -15,7 +16,8 @@ try {
     destDir: path.join(webDir, 'public', 'data'),
     useFixture: process.env.PILOT_USE_FIXTURE === '1',
   })
-  console.log(`prepare-data: wrote manifest.json, wards.json and municipalities.json from ${used}`)
+  const written = fs.readdirSync(path.join(webDir, 'public', 'data')).sort().join(', ')
+  console.log(`prepare-data: wrote ${written} from ${used}`)
 } catch (error) {
   if (error instanceof PrepareDataError) {
     console.error(`prepare-data: ${error.message}`)

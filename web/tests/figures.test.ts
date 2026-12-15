@@ -60,6 +60,15 @@ describe('figures.ts against docs/results.md (district_5fold block)', () => {
     expect(RESULTS).toContain(`(${FIGURES.pooled.medianDifferencePercent}% at the median)`)
   })
 
+  it('has the Stats SA ward figure counts and the coverage target', () => {
+    const s = FIGURES.statsSa
+    const flat = RESULTS.replace(/\s+/g, ' ')
+    expect(flat).toContain(`For ${s.pesAdjusted.toLocaleString('en-US')} wards the Stats SA figures are PES-adjusted Census 2022 figures`)
+    expect(flat).toContain(`For ${s.raked} wards they are raked from the Census 2011 distribution, and ${s.unresolved} wards had an unresolved collection status`)
+    expect(primary).toContain('inside the 88 to 92% target')
+    expect(`${FIGURES.targetLow} to ${FIGURES.targetHigh}%`).toBe('88 to 92%')
+  })
+
   it('has the interval note sentence', () => {
     expect(primary.replace(/\s+/g, ' ')).toContain(INTERVAL_NOTE)
   })

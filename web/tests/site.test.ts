@@ -7,6 +7,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { DownloadsView } from '../src/components/DownloadsView'
+import { AboutView } from '../src/components/AboutView'
+import { MethodView } from '../src/components/MethodView'
 import { MunicipalitiesView } from '../src/components/MunicipalitiesView'
 import { OverviewView } from '../src/components/OverviewView'
 import { DOWNLOAD_FILES } from '../src/lib/downloads'
@@ -224,7 +226,7 @@ describe('ward lookup page', () => {
   const html = () => page('wards/index.html')?.html ?? ''
 
   it('has a labelled search box and a province list with all nine provinces', () => {
-    expect(html()).toMatch(/<label[^>]*for="ward-query"[^>]*>Ward code, municipality or place name<\/label>/)
+    expect(html()).toMatch(/<label[^>]*for="ward-query"[^>]*>Ward code or municipality name<\/label>/)
     expect(html()).toMatch(/<label[^>]*for="ward-province"/)
     expect(html().match(/<option value="[A-Z]+">/g)?.length).toBe(9)
     expect(html()).toContain('All nine provinces')
@@ -233,6 +235,12 @@ describe('ward lookup page', () => {
   it('starts in the loading state, with a no-script fallback to the downloads', () => {
     expect(page('wards/index.html')?.text).toContain('Loading the ward list.')
     expect(html()).toContain('needs JavaScript')
+  })
+
+  it('says town and suburb names are not searchable, and never calls a municipality a place name', () => {
+    const text = page('wards/index.html')?.text ?? ''
+    expect(text).toContain('Town and suburb names are not in the release')
+    expect(text).not.toContain('place name')
   })
 
   it('shows no ward figure before a ward is chosen', () => {
@@ -284,6 +292,8 @@ describe('downloads page', () => {
       expect(html()).toContain(`/releases/download/vsynthetic-0.0.0/${file.name}"`)
     }
     expect(html()).toContain(fixtureManifest.files['ward_estimates_2022.csv'] ?? 'missing')
+    expect(html()).not.toContain('Listed in the manifest')
+    expect(html()).toContain('once the repository and release')
   })
 
   it('links nothing from the private folder and adds no file', () => {
@@ -339,6 +349,21 @@ describe('withheld municipal figures (W17)', () => {
     expect(html).not.toContain('municipality_estimates_2022')
     expect(html).toContain('withheld')
     expect(html).toContain('ward_estimates_2022.csv')
+  })
+
+  it('does not describe or link the municipal table on the method and about pages', () => {
+    const method = renderToStaticMarkup(createElement(MethodView, { municipal: false }))
+    const about = renderToStaticMarkup(createElement(AboutView, { manifest: withheld }))
+    for (const html of [method, about]) {
+      // A rendered Link has no trailing slash, so match the path alone.
+      expect(html).not.toContain('/municipalities')
+      expect(html).not.toMatch(/municipal (table|estimate|totals)/i)
+    }
+    expect(method).not.toContain('Municipal totals')
+    expect(method).toContain('href="/wards"')
+    const published = renderToStaticMarkup(createElement(MethodView, { municipal: true }))
+    expect(published).toContain('Municipal totals')
+    expect(published).toContain('href="/municipalities"')
   })
 
   it('says so in the overview summary', () => {

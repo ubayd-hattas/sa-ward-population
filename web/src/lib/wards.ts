@@ -86,8 +86,8 @@ function haystack(w: Ward): string {
 }
 
 /**
- * Wards matching every word of the query, in ward-code order. The place name is the
- * municipality name: the release carries no finer place field. A search with no words and no
+ * Wards matching every word of the query, in ward-code order. Only the
+ * municipality name is searched: the release carries no town or suburb names. A search with no words and no
  * province matches nothing, so the page starts empty.
  */
 export function searchWards(wards: Ward[], query: string, province: string): SearchResult {
