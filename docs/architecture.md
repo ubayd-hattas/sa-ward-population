@@ -187,8 +187,7 @@ Read-only, small, and replaceable by static files.
 ## Frontend
 
 - **Next.js (App Router), TypeScript, Tailwind**, in `web/`. Use the current Next.js major at build time. SA Data Hub is moving to Next 16, so match it.
-- **MapLibre GL JS** with a **PMTiles** file served as a static asset. No tile server and no map API key. Basemap: a free vector style that needs no key, chosen and licence-checked in T5.4.
-- **Tiles are built in GitHub Actions** with tippecanoe on Ubuntu, because tippecanoe does not run natively on Windows. The workflow takes the release GeoJSON and uploads `wards.pmtiles` to the GitHub Release.
+- **MapLibre GL JS** (6.17.0, BSD-3-Clause, `docs/data-sources.md`) reading one static simplified-outline file per province, written by `uv run python -m wardpop.ingest.outlines` (decisions W12, P24). No tiles, no tile server, no map API key and no basemap: the map draws on a plain background. It exists only in the private build on localhost until MDB's reply is filed and its terms are recorded (L2, W12); see `docs/private-map.md`.
 - **Pages:** map with ward search, ward detail (estimate, interval, comparison figure, settlement type, plain-language caveats), municipality table, method, downloads, about.
 - **Accessibility:** the map is never the only route to a number. Every figure is reachable through search and a table. Colour scale chosen for colour-blind readers, with a text legend.
 - **Design tokens** live in one file, `web/src/styles/tokens.css`, copied from SA Data Hub with its commit hash recorded. See `sa-data-hub-integration.md`.
