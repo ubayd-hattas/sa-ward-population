@@ -191,6 +191,18 @@ All three already rest on census inputs. When we compare against them we say so,
 | Azure for Students | $100 credit, no card. Sources disagree on validity (12 months on older pages, 90 and 180 days on the current student page). Deployed products are decommissioned when the credit ends. | PARTLY | Rejected as the API host. A portfolio link that dies when a credit expires is a bad trade. |
 | GitHub ([Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions), [Actions limits](https://docs.github.com/en/actions/reference/limits), [releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)) | Free plan, private repo: $12 a month of included Actions compute (about 2,000 Linux 2-core minutes at $0.006 a minute, my arithmetic), 500 MB artifact storage, 10 GB cache. Public repos: standard runners free. Jobs up to 6 hours, 20 concurrent jobs. Release files: each under 2 GiB, no limit on total release size or bandwidth. | VERIFIED (read 15 Nov 2026). GitHub Pages limits not checked. | CI runs take about 15 seconds, so private-repo minutes are not a constraint. The PMTiles and release files fit the per-file limit by a wide margin (to be measured). |
 
+## Third-party code and assets on the site
+
+Recorded for R3 should change 9 and checklist E.6 (decision W12). Read on 16 December 2026 from the installed package, after `npm ci` in `web/`.
+
+| Asset | Version | Licence | Where the licence is |
+|---|---|---|---|
+| `maplibre-gl`, the map library behind the map route | 6.17.0, pinned exactly in `web/package.json` | BSD-3-Clause (the `license` field of the package) | `web/node_modules/maplibre-gl/LICENSE.txt` after `npm ci`; upstream, [`LICENSE.txt` in maplibre/maplibre-gl-js](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt); the package page is [npmjs.com/package/maplibre-gl/v/6.17.0](https://www.npmjs.com/package/maplibre-gl/v/6.17.0) |
+
+- The licence file holds MapLibre's own notice (copyright 2023, MapLibre contributors) and a second BSD-3-Clause notice for code taken from mapbox-gl-js v1.13 and earlier (copyright 2020, Mapbox).
+- BSD-3-Clause lets us use and redistribute the library, source or built, if we keep its copyright notice, the conditions and the disclaimer with any redistribution, and do not use MapLibre's name to endorse the site. If the map is ever served publicly, the licence text has to ship with it (for example on the about page). Today the map is built only on the laptop, so nothing is redistributed.
+- The map draws on a plain background. It loads no basemap tiles, no fonts and no sprites, so there is no other third-party asset to record. Its drawing worker is copied from `node_modules` next to the build, and nothing is fetched from a CDN.
+
 ## Still open
 
 Left after T0.4 (Sonnet, done 15 Nov 2026) and for T0.7 (Ubayd):
