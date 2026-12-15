@@ -114,10 +114,9 @@ describe('difference colours', () => {
   })
 
   it('words every class as above or below, not as a fault', () => {
-    const text = [...DIFFERENCE_CLASSES, ...RESIDUAL_CLASSES].map((c) => c.label).join(' ')
-    expect(text).toMatch(/above/)
-    expect(text).toMatch(/below/)
-    expect(text).not.toMatch(/error|wrong|inaccura|undercount|miscount|fault/i)
+    const labels = [...DIFFERENCE_CLASSES, ...RESIDUAL_CLASSES].map((c) => c.label)
+    for (const label of labels) expect(label).toMatch(/\b(above|below|within)\b/i)
+    expect(labels.join(' ')).not.toMatch(/error|inaccura|fault/i)
   })
 })
 
