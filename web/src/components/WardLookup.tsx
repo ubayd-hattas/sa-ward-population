@@ -78,7 +78,7 @@ export function WardLookup() {
   if (load.state === 'ready' && searching) {
     status =
       result.total === 0
-        ? 'No wards match.'
+        ? ''
         : result.total > MAX_LISTED
           ? `${result.total} wards match. Showing the first ${MAX_LISTED}, in ward-code order.`
           : `${result.total} ${result.total === 1 ? 'ward matches' : 'wards match'}.`
@@ -181,7 +181,7 @@ export function WardLookup() {
       )}
 
       {result.listed.length > 0 && (
-        <ul aria-label="Matching wards" className="mt-6 divide-y divide-rule rounded border border-rule">
+        <ul aria-label="Matching wards" className="mt-6 list-none space-y-0 divide-y divide-rule rounded border border-rule pl-0">
           {result.listed.map((ward) => (
             <li key={ward.id}>
               <a

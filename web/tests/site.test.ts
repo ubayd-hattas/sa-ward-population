@@ -316,7 +316,7 @@ describe('method page: caveats and the width tail, from results.md figures', () 
 
   it('does not quote the leave-one-province-out tail figures or name the pooled types', () => {
     const t = text()
-    for (const wrong of ['207%', '682%', '23.3 times', '110%']) expect(t).not.toContain(wrong)
+    for (const figure of ['207%', '682%', '23.3 times', '110%']) expect(t).not.toContain(figure)
     expect(t).not.toMatch(/high.rise|sparse/i)
   })
 })

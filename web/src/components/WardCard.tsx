@@ -11,7 +11,7 @@ import { differenceSentence, type Ward } from '@/lib/wards'
 export function WardCard({ ward }: { ward: Ward }) {
   return (
     <article aria-labelledby="ward-heading" className="rounded border border-rule p-4 sm:p-6">
-      <h2 id="ward-heading" tabIndex={-1} className="font-display text-h2 outline-none">
+      <h2 id="ward-heading" tabIndex={-1} className="!mt-0 font-display text-h2 outline-none">
         Ward {ward.number}, {ward.municipalityName}
       </h2>
       <p className="text-small text-muted">
@@ -23,7 +23,7 @@ export function WardCard({ ward }: { ward: Ward }) {
         <div className="rounded bg-brand-50 p-4">
           <dt className="text-small font-semibold">Model estimate, 2022</dt>
           <dd className="mt-1">
-            <span className="block font-display text-h2 tabular-nums">{count(ward.estimate)} people</span>
+            <span className="block font-display text-h2 tabular-nums lining-nums">{count(ward.estimate)} people</span>
             <span className="block text-small tabular-nums">
               90% interval: {count(ward.low)} to {count(ward.high)}
             </span>
@@ -34,7 +34,7 @@ export function WardCard({ ward }: { ward: Ward }) {
             Stats SA ward-level estimate, 2022 (reference figure)
           </dt>
           <dd className="mt-1">
-            <span className="block font-display text-h2 tabular-nums">
+            <span className="block font-display text-h2 tabular-nums lining-nums">
               {count(ward.reference)} people
             </span>
             <span className="block text-small">
