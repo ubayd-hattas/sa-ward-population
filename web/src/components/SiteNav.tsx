@@ -3,8 +3,11 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-const LINKS = [
-  { href: '/', label: 'Results' },
+export const NAV_LINKS = [
+  { href: '/', label: 'Overview' },
+  { href: '/wards/', label: 'Find a ward' },
+  { href: '/municipalities/', label: 'Municipalities' },
+  { href: '/downloads/', label: 'Downloads' },
   { href: '/method/', label: 'Method and limits' },
   { href: '/about/', label: 'About' },
 ]
@@ -13,8 +16,8 @@ export function SiteNav() {
   const pathname = usePathname()
   return (
     <nav aria-label="Main" className="mt-2">
-      <ul className="flex flex-wrap gap-x-6 gap-y-1">
-        {LINKS.map((link) => {
+      <ul className="flex flex-wrap gap-x-5 gap-y-0">
+        {NAV_LINKS.map((link) => {
           const current = pathname === link.href
           return (
             <li key={link.href}>

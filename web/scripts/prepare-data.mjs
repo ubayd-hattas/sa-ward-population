@@ -1,20 +1,23 @@
 // Runs before `next build`. Environment:
-//   PILOT_RELEASE_DIR   release folder to read (default ../data/release/pilot-0.2.0)
-//   PILOT_USE_FIXTURE   set to 1 to use the synthetic fixture in web/fixtures/pilot-synthetic
+//   NATIONAL_RELEASE_DIR  release folder to read (default ../data/release/v0.9.0)
+//   PILOT_USE_FIXTURE     set to 1 to use the synthetic fixture in web/fixtures/national-synthetic
+//                         (CI sets this name, so it stays the switch)
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_RELEASE_DIR, PrepareDataError, prepareData } from './prepare-data-lib.mjs'
+import { DEFAULT_RELEASE_DIR, PrepareDataError, prepareSiteData } from './prepare-site-data-lib.mjs'
 
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 try {
-  const used = prepareData({
-    sourceDir: path.resolve(webDir, process.env.PILOT_RELEASE_DIR || DEFAULT_RELEASE_DIR),
-    fixtureDir: path.join(webDir, 'fixtures', 'pilot-synthetic'),
+  const used = prepareSiteData({
+    sourceDir: path.resolve(webDir, process.env.NATIONAL_RELEASE_DIR || DEFAULT_RELEASE_DIR),
+    fixtureDir: path.join(webDir, 'fixtures', 'national-synthetic'),
     destDir: path.join(webDir, 'public', 'data'),
     useFixture: process.env.PILOT_USE_FIXTURE === '1',
   })
-  console.log(`prepare-data: copied results.json and manifest.json from ${used}`)
+  const written = fs.readdirSync(path.join(webDir, 'public', 'data')).sort().join(', ')
+  console.log(`prepare-data: wrote ${written} from ${used}`)
 } catch (error) {
   if (error instanceof PrepareDataError) {
     console.error(`prepare-data: ${error.message}`)

@@ -1,0 +1,13 @@
+ward_id,boundary_year,ward_number,municipality_code,municipality_name,district_code,province_code,estimate_year,estimate,interval_low,interval_high,reference_population,difference_pct,settlement_type,model_version,kind
+99900001,2020,1,SYN1,Synthetic Municipality 1,DC1,WC,2022,1137,625,2047,1057,0.0757,rural_village,synthetic,model_estimate
+99900002,2020,2,SYN1,Synthetic Municipality 1,DC1,WC,2022,1274,700,2294,1223,0.0417,rural_village,synthetic,model_estimate
+99900003,2020,3,SYN1,Synthetic Municipality 1,DC1,WC,2022,1411,776,2540,1397,0.0100,rural_village,synthetic,model_estimate
+99900004,2020,4,SYN1,Synthetic Municipality 1,DC1,WC,2022,1548,851,2787,0,,rural_village,synthetic,model_estimate
+99900005,2020,1,SYN2,Synthetic Municipality 2,DC10,EC,2022,2137,1175,3847,1987,0.0755,rural_village,synthetic,model_estimate
+99900006,2020,1,SYN3,"Synthetic, Quoted Municipality",DC6,NC,2022,3137,1725,5647,2917,0.0754,rural_village,synthetic,model_estimate
+99900007,2020,1,SYN4,Synthetic Municipality 4,DC16,FS,2022,4137,2275,7447,3847,0.0754,rural_village,synthetic,model_estimate
+99900008,2020,1,SYN5,Synthetic Municipality 5,DC21,KZN,2022,5137,2825,9247,4777,0.0754,rural_village,synthetic,model_estimate
+99900009,2020,1,SYN6,Synthetic Municipality 6,DC37,NW,2022,6137,3375,11047,5707,,rural_village,synthetic,model_estimate
+99900010,2020,1,SYN7,Synthetic Municipality 7,DC42,GT,2022,7137,3925,12847,6637,0.0753,rural_village,synthetic,model_estimate
+99900011,2020,1,SYN8,Synthetic Municipality 8,DC30,MP,2022,8137,4475,14647,7567,0.0753,rural_village,synthetic,model_estimate
+99900012,2020,1,SYN9,Synthetic Municipality 9,DC33,LIM,2022,9137,5025,16447,8497,0.0753,rural_village,synthetic,model_estimate
