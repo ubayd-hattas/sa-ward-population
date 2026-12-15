@@ -325,7 +325,70 @@ export function PrivateMap() {
       </div>
 
       <div className="mt-6 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
-        <div className="lg:col-start-2 lg:row-start-1">
+        <div className="lg:sticky lg:top-4 lg:col-start-1 lg:row-start-1 lg:self-start">
+          <div
+            ref={container}
+            role="img"
+            aria-label="Map of South Africa's wards, coloured by the model estimate compared with Stats SA's ward-level estimate. The search beside it reaches every ward and its figures."
+            className="h-[420px] w-full rounded border border-rule sm:h-[540px] lg:h-[520px]"
+          />
+          {mapProblem && (
+            <p role="alert" className="mt-2 text-small text-bad">
+              The map could not draw ({mapProblem}). The search still works.
+            </p>
+          )}
+          {loaded.failed.length > 0 && (
+            <p role="alert" className="mt-2 text-small text-bad">
+              The outline file for {loaded.failed.map(provinceName).join(', ')} did not load, so those
+              wards are listed but not drawn.{' '}
+              <button type="button" onClick={retry} className="underline">
+                Try again
+              </button>
+            </p>
+          )}
+          {loaded.failed.length === 0 && notDrawn > 0 && (
+            <p role="alert" className="mt-2 text-small text-bad">
+              {notDrawn} listed wards have no outline and are not drawn.
+            </p>
+          )}
+
+          <section aria-label="Colour key" className="mt-4">
+            <h2 className="text-small font-semibold">
+              {mode === 'residual'
+                ? "Held-out estimate compared with Stats SA's ward-level estimate"
+                : "Model estimate compared with Stats SA's ward-level estimate"}
+            </h2>
+            <ul className="mt-2 space-y-1">
+              {scale?.classes.map((item) => (
+                <li key={item.label} className="flex items-center gap-2 text-caption">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-4 w-6 border border-ink"
+                    style={{ backgroundColor: item.colour }}
+                  />
+                  {item.label}
+                </li>
+              ))}
+              <li className="flex items-center gap-2 text-caption">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-4 w-6 border border-ink"
+                  style={{ backgroundColor: NO_DATA_COLOUR }}
+                />
+                No figure to compare
+              </li>
+            </ul>
+            <p className="mt-2 text-caption text-muted">
+              A difference shows two methods disagree. It does not show which figure is closer. The
+              interval covers model error only.
+            </p>
+            {/* Provisional credit: see MDB_CREDIT_PROVISIONAL in lib/privateMap.ts. */}
+            <p data-map-credit className="mt-2 text-caption text-muted">
+              {MDB_CREDIT_PROVISIONAL}. Outlines are simplified and are not a boundary product.
+            </p>
+          </section>
+        </div>
+        <div className="mt-6 lg:col-start-2 lg:row-start-1 lg:mt-0">
           <fieldset>
             <legend className="mb-2 text-small font-semibold">Colour the wards by</legend>
             <div className="flex flex-col gap-1">
@@ -429,69 +492,6 @@ export function PrivateMap() {
           </div>
         </div>
 
-        <div className="mt-6 lg:col-start-1 lg:row-start-1 lg:mt-0">
-          <div
-            ref={container}
-            role="img"
-            aria-label="Map of South Africa's wards, coloured by the model estimate compared with Stats SA's ward-level estimate. The search beside it reaches every ward and its figures."
-            className="h-[420px] w-full rounded border border-rule sm:h-[540px] lg:h-[640px]"
-          />
-          {mapProblem && (
-            <p role="alert" className="mt-2 text-small text-bad">
-              The map could not draw ({mapProblem}). The search still works.
-            </p>
-          )}
-          {loaded.failed.length > 0 && (
-            <p role="alert" className="mt-2 text-small text-bad">
-              The outline file for {loaded.failed.map(provinceName).join(', ')} did not load, so those
-              wards are listed but not drawn.{' '}
-              <button type="button" onClick={retry} className="underline">
-                Try again
-              </button>
-            </p>
-          )}
-          {loaded.failed.length === 0 && notDrawn > 0 && (
-            <p role="alert" className="mt-2 text-small text-bad">
-              {notDrawn} listed wards have no outline and are not drawn.
-            </p>
-          )}
-
-          <section aria-label="Colour key" className="mt-4">
-            <h2 className="text-small font-semibold">
-              {mode === 'residual'
-                ? "Held-out estimate compared with Stats SA's ward-level estimate"
-                : "Model estimate compared with Stats SA's ward-level estimate"}
-            </h2>
-            <ul className="mt-2 space-y-1">
-              {scale?.classes.map((item) => (
-                <li key={item.label} className="flex items-center gap-2 text-caption">
-                  <span
-                    aria-hidden="true"
-                    className="inline-block h-4 w-6 border border-ink"
-                    style={{ backgroundColor: item.colour }}
-                  />
-                  {item.label}
-                </li>
-              ))}
-              <li className="flex items-center gap-2 text-caption">
-                <span
-                  aria-hidden="true"
-                  className="inline-block h-4 w-6 border border-ink"
-                  style={{ backgroundColor: NO_DATA_COLOUR }}
-                />
-                No figure to compare
-              </li>
-            </ul>
-            <p className="mt-2 text-caption text-muted">
-              A difference shows two methods disagree. It does not show which figure is closer. The
-              interval covers model error only.
-            </p>
-            {/* Provisional credit: see MDB_CREDIT_PROVISIONAL in lib/privateMap.ts. */}
-            <p data-map-credit className="mt-2 text-caption text-muted">
-              {MDB_CREDIT_PROVISIONAL}. Outlines are simplified and are not a boundary product.
-            </p>
-          </section>
-        </div>
       </div>
     </div>
   )
