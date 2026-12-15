@@ -21,8 +21,8 @@ function put(relative: string, text: string): void {
 beforeEach(() => {
   out = fs.mkdtempSync(path.join(os.tmpdir(), 'pilot-out-'))
   put('index.html', '<html><title>2022</title></html>')
-  put('data/results.json', '{"wards": 406}')
-  put('data/manifest.json', '{"files": {}}')
+  put('data/wards.json', '{"rows": []}')
+  put('data/manifest.json', '{"municipal_published": false}')
   put('vercel.json', GOOD_HEADERS)
 })
 
@@ -57,9 +57,49 @@ describe('checkOut', () => {
     expect(checkOut(out).join('\n')).toMatch(/private/)
   })
 
-  it('finds a Western Cape municipality code anywhere in a text file (W11)', () => {
-    put('index.html', '<html><title>2022</title><td>WC011</td></html>')
-    expect(checkOut(out).join('\n')).toContain('municipality code (WC011)')
+  it('allows municipality codes in a page, now that municipal results are public (W13)', () => {
+    put('municipalities/index.html', '<html><title>2022</title><td>WC011</td></html>')
+    expect(checkOut(out)).toEqual([])
+  })
+
+  it('allows the public file names in prose, such as the downloads page', () => {
+    put('downloads/index.html', '<a href="https://example.org/ward_estimates_2022.csv">ward_estimates_2022.csv</a>')
+    expect(checkOut(out)).toEqual([])
+  })
+
+  it.each([
+    ['page.html', '<p>estimate_constrained</p>'],
+    ['data/wards.json', '{"columns": ["estimate_constrained"]}'],
+    ['chunk.js', 'var a = "ward_estimates_constrained_2022"'],
+  ])('refuses any mention of the constrained estimate in %s (W14)', (name, text) => {
+    put(name, text)
+    expect(checkOut(out).join('\n')).toContain('mentions constrained')
+  })
+
+  it('refuses a file name that says constrained (W14)', () => {
+    put('data/ward_estimates_constrained_2022.txt', 'x')
+    expect(checkOut(out).join('\n')).toContain('file name says constrained')
+  })
+
+  it.each([
+    'ward_estimates_2022.csv',
+    'data/ward_estimates_2022.parquet',
+    'municipality_estimates_2022.csv',
+    'api-static/v1/wards/10101001.json',
+    'LICENSE-DATA.md',
+  ])('refuses the release file %s: the site links to it and hosts none', (name) => {
+    put(name, 'x')
+    expect(checkOut(out).join('\n')).toMatch(/release file is not hosted here|file type is not allowed|no JSON file is allowed/)
+  })
+
+  it.each(['schema.json', 'manifest.json'])('refuses %s outside out/data', (name) => {
+    put(name, '{}')
+    expect(checkOut(out).join('\n')).toContain('no JSON file is allowed')
+  })
+
+  it('finds a mention of the private map ward table', () => {
+    put('page.html', '<p>private-map/ward_estimates.json</p>')
+    expect(checkOut(out).join('\n')).toContain('mentions ward_estimates')
   })
 
   it.each([
@@ -86,8 +126,25 @@ describe('checkOut', () => {
     expect(checkOut(out)).toEqual([])
   })
 
-  it('wants exactly two data files', () => {
+  it('wants exactly the manifest and the ward index when municipal files are withheld (W17)', () => {
     put('data/schema.json', '{}')
+    expect(checkOut(out).join('\n')).toMatch(/exactly/)
+  })
+
+  it('refuses a municipal index in a withheld release', () => {
+    put('data/municipalities.json', '{}')
+    expect(checkOut(out).join('\n')).toMatch(/exactly data\/manifest\.json and data\/wards\.json/)
+  })
+
+  it('wants the municipal index when the manifest says published', () => {
+    put('data/manifest.json', '{"municipal_published": true}')
+    expect(checkOut(out).join('\n')).toMatch(/exactly/)
+    put('data/municipalities.json', '{"rows": []}')
+    expect(checkOut(out)).toEqual([])
+  })
+
+  it('refuses an out/ with no ward index', () => {
+    fs.rmSync(path.join(out, 'data', 'wards.json'))
     expect(checkOut(out).join('\n')).toMatch(/exactly/)
   })
 

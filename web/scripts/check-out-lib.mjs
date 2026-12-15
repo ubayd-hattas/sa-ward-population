@@ -1,5 +1,8 @@
-// Checks a built out/ folder for anything private (decisions L2, O2, P7). Used by the postbuild
-// step and by the tests, so both run the same rules.
+// Checks a built out/ folder for anything private (decisions L2, W12, W14, P22, P23). Used by the
+// postbuild step and by the tests, so both run the same rules.
+//
+// The national site names the release files on its downloads page and links to them on GitHub.
+// It hosts none of them: no csv, parquet, schema or per-ward file may sit in out/.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,12 +21,19 @@ const PRIVATE_MAP_TEXT = [
   [/MDB ward geometry/, 'holds the private banner text'],
   [/coordinates\s*:\s*\[/, 'has an unquoted coordinates list'],
 ]
-// A Western Cape local municipality code, such as WC011 (decision W11).
-const WC_MUNICIPALITY = /\bWC0\d\d\b/
+// The private constrained estimate (decision W14) appears nowhere: not in a file name, not in text.
+const CONSTRAINED = /constrained/i
+// The private map's own table. `ward_estimates_2022` (the public file name) is allowed in prose.
+const PRIVATE_WARD_TABLE = /ward_estimates(?!_2022)/i
+// Release files the site only links to (a schema.json or manifest.json outside out/data is refused by the JSON rule below). They never sit in out/ (decision P23).
+const RELEASE_FILE_NAME = /(^|\/)(ward_estimates_2022|municipality_estimates_2022)\.|(^|\/)api-static(\/|$)|LICENSE-DATA/i
 // Geometry and table formats never belong in out/, wherever they sit. Charts are inline SVG
 // inside the HTML, so a standalone .svg file is refused too.
 const FORBIDDEN_FILE = /\.(geojson|pmtiles|fgb|csv|parquet|shp|gpkg|svg)$/i
-const EXPECTED_DATA_FILES = ['data/manifest.json', 'data/results.json']
+// The site's own data: a manifest copy and a ward index, plus the municipal index when the
+// manifest says municipal files are published (decision W17).
+const BASE_DATA_FILES = ['data/manifest.json', 'data/wards.json']
+const MUNICIPAL_DATA_FILE = 'data/municipalities.json'
 // The one non-HTML config file out/ may hold: Vercel reads response headers from it.
 const HEADERS_FILE = 'vercel.json'
 // Only headers are allowed in it, so it cannot add a rewrite, redirect or route to data.
@@ -81,7 +91,11 @@ export function checkOut(outDir) {
   const dataFiles = []
   for (const file of files) {
     const relative = path.relative(outDir, file).replaceAll('\\', '/')
-    if (/ward_estimates/i.test(relative)) errors.push(`${relative}: file name says ward_estimates`)
+    if (PRIVATE_WARD_TABLE.test(relative)) errors.push(`${relative}: file name says ward_estimates`)
+    if (CONSTRAINED.test(relative)) errors.push(`${relative}: file name says constrained`)
+    if (RELEASE_FILE_NAME.test(relative)) {
+      errors.push(`${relative}: a release file is not hosted here`)
+    }
     if (/ward_residuals/i.test(relative)) errors.push(`${relative}: file name says ward_residuals`)
     if (relative.split('/').some((part) => part.toLowerCase() === 'private')) {
       errors.push(`${relative}: path has a private part`)
@@ -104,13 +118,12 @@ export function checkOut(outDir) {
       const text = fs.readFileSync(file, 'utf-8')
       const key = text.match(FORBIDDEN_KEY)
       if (key) errors.push(`${relative}: has a ${key[1]} key`)
-      if (/ward_estimates/i.test(text)) errors.push(`${relative}: mentions ward_estimates`)
+      if (PRIVATE_WARD_TABLE.test(text)) errors.push(`${relative}: mentions ward_estimates`)
+      if (CONSTRAINED.test(text)) errors.push(`${relative}: mentions constrained`)
       if (/ward_residuals/i.test(text)) errors.push(`${relative}: mentions ward_residuals`)
       for (const [pattern, why] of PRIVATE_MAP_TEXT) {
         if (pattern.test(text)) errors.push(`${relative}: ${why}`)
       }
-      const code = text.match(WC_MUNICIPALITY)
-      if (code) errors.push(`${relative}: holds a municipality code (${code[0]})`)
     }
   }
   const hasHeadersFile = files.some(
@@ -118,9 +131,21 @@ export function checkOut(outDir) {
   )
   if (!hasHeadersFile) errors.push(`${HEADERS_FILE} is missing from out/ (decision P10)`)
   const sorted = dataFiles.sort()
-  if (JSON.stringify(sorted) !== JSON.stringify(EXPECTED_DATA_FILES)) {
+  const expected = [...BASE_DATA_FILES]
+  const manifestFile = path.join(outDir, 'data', 'manifest.json')
+  let published = false
+  if (fs.existsSync(manifestFile)) {
+    try {
+      published = JSON.parse(fs.readFileSync(manifestFile, 'utf-8')).municipal_published === true
+    } catch {
+      errors.push('data/manifest.json is not valid JSON')
+    }
+  }
+  if (published) expected.push(MUNICIPAL_DATA_FILE)
+  expected.sort()
+  if (JSON.stringify(sorted) !== JSON.stringify(expected)) {
     errors.push(
-      `out/data should hold exactly ${EXPECTED_DATA_FILES.join(' and ')}, found: ` +
+      `out/data should hold exactly ${expected.join(' and ')}, found: ` +
         (sorted.join(', ') || 'nothing'),
     )
   }
