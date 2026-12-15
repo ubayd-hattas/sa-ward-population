@@ -3,182 +3,221 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DIFFERENCE_CLASSES,
+  MDB_CREDIT_PROVISIONAL,
   MapDataError,
   NO_DATA_COLOUR,
+  RESIDUAL_CLASSES,
+  boundsOf,
   buildScale,
   classIndex,
-  collectionBounds,
   colouredCollection,
-  densityClasses,
-  differenceText,
-  intervalText,
-  join,
-  matchesFilter,
-  parseEstimates,
+  parseIndex,
   parseOutlines,
   parseResiduals,
   residualText,
-  RESIDUAL_CLASSES,
-  signedPercent,
+  undrawn,
+  unionBounds,
 } from '../src/lib/privateMap'
+import type { Ward } from '../src/lib/wards'
 
 const FIXTURE = path.join(__dirname, '..', 'fixtures', 'private-synthetic')
 const read = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(FIXTURE, name), 'utf-8'))
 
-const estimates = parseEstimates(read('ward_estimates.json'))
-const outlines = parseOutlines(read('wards_wc_simplified.geojson'))
-const joined = join(outlines, estimates)
+const index = parseIndex(read('outlines/index.json'))
+const collections = index.provinces.map((entry) => parseOutlines(read(`outlines/${entry.file}`)))
+const residuals = parseResiduals(read('ward_residuals.json'))
+
+function ward(id: string, differencePct: number | null): Ward {
+  return {
+    id,
+    number: '1',
+    municipalityCode: 'SYN1',
+    municipalityName: 'Synthetic Municipality 1',
+    district: 'DC1',
+    province: 'WC',
+    estimate: 1000,
+    low: 500,
+    high: 2000,
+    reference: 900,
+    differencePct,
+  }
+}
 
 describe('parsing', () => {
-  it('reads the synthetic files', () => {
-    expect(estimates.wards).toHaveLength(6)
-    expect(outlines.features).toHaveLength(6)
-    expect(joined.unmatched).toBe(0)
+  it('reads the synthetic index, nine province files and the residuals', () => {
+    expect(index.provinces.map((p) => p.province)).toEqual([
+      'WC', 'EC', 'NC', 'FS', 'KZN', 'NW', 'GT', 'MP', 'LIM',
+    ])
+    expect(collections.map((c) => c.features.length)).toEqual(index.provinces.map((p) => p.wards))
+    expect(residuals.wards).toHaveLength(12)
   })
 
-  it('refuses a ward that is not on 2020 boundaries', () => {
-    const bad = JSON.parse(JSON.stringify(read('ward_estimates.json')))
-    bad.wards[0].boundary_year = 2016
-    expect(() => parseEstimates(bad)).toThrow(MapDataError)
+  it('refuses an index that is not on 2020 wards, has no provinces or has a bad entry', () => {
+    expect(() => parseIndex({ ...(read('outlines/index.json') as object), boundary_year: 2016 })).toThrow(MapDataError)
+    expect(() => parseIndex({ boundary_year: 2020, provinces: [] })).toThrow(/no provinces/)
+    expect(() => parseIndex({ boundary_year: 2020, provinces: [{ province: 'WC' }] })).toThrow(/lacks/)
   })
 
-  it('refuses an empty ward list and an empty outline file', () => {
-    expect(() => parseEstimates({ ...(read('ward_estimates.json') as object), wards: [] })).toThrow(MapDataError)
-    expect(() => parseOutlines({ type: 'FeatureCollection', features: [] })).toThrow(MapDataError)
+  it('refuses outlines whose ward_id is a number, or another boundary year, or none', () => {
+    const feature = (properties: object) => ({ type: 'Feature', properties, geometry: {} })
+    const collection = (properties: object) => ({
+      type: 'FeatureCollection',
+      features: [feature(properties)],
+    })
+    expect(() => parseOutlines(collection({ ward_id: 1, boundary_year: 2020 }))).toThrow(MapDataError)
+    expect(() => parseOutlines(collection({ ward_id: '1', boundary_year: 2016 }))).toThrow(MapDataError)
+    expect(() => parseOutlines({ type: 'FeatureCollection', features: [] })).toThrow(/no wards/)
+    expect(() => parseOutlines({ type: 'Topology' })).toThrow(MapDataError)
   })
 
-  it('refuses outlines whose ward_id is a number', () => {
-    const bad = JSON.parse(JSON.stringify(read('wards_wc_simplified.geojson')))
-    bad.features[0].properties.ward_id = 10000001
-    expect(() => parseOutlines(bad)).toThrow(MapDataError)
-  })
-
-  it('counts an outline with no ward record instead of dropping it', () => {
-    const fewer = { ...estimates, wards: estimates.wards.slice(1) }
-    expect(join(outlines, fewer).unmatched).toBe(1)
+  it('refuses a residuals file with a bad record or no wards', () => {
+    const file = read('ward_residuals.json') as { wards: object[] }
+    expect(() => parseResiduals({ ...file, wards: [{ ward_code: 1, boundary_year: 2020, log_error: 0 }] })).toThrow(
+      MapDataError,
+    )
+    expect(() => parseResiduals({ ...file, wards: [] })).toThrow(/no wards/)
   })
 })
 
 describe('difference colours', () => {
-  it('puts the class edges where the legend says', () => {
-    const at = (value: number) => classIndex(value, DIFFERENCE_CLASSES)
-    expect(at(-0.5)).toBe(0)
-    expect(at(-0.25)).toBe(1)
-    expect(at(-0.0999)).toBe(2)
-    expect(at(0)).toBe(2)
-    expect(at(0.1)).toBe(3)
-    expect(at(0.25)).toBe(4)
+  it('puts the class edges where the key says', () => {
+    expect(classIndex(-0.3, DIFFERENCE_CLASSES)).toBe(0)
+    expect(classIndex(-0.25, DIFFERENCE_CLASSES)).toBe(1)
+    expect(classIndex(-0.1, DIFFERENCE_CLASSES)).toBe(2)
+    expect(classIndex(0.09, DIFFERENCE_CLASSES)).toBe(2)
+    expect(classIndex(0.1, DIFFERENCE_CLASSES)).toBe(3)
+    expect(classIndex(0.25, DIFFERENCE_CLASSES)).toBe(4)
   })
 
-  it('colours each synthetic ward by its difference and greys the one with no figure', () => {
-    const scale = buildScale('difference', joined)
-    const colour = (code: string) => scale.colourOf(code, 4)
-    expect(colour('10000001')).toBe(DIFFERENCE_CLASSES[3]?.colour) // +20%
-    expect(colour('10000002')).toBe(DIFFERENCE_CLASSES[0]?.colour) // -27%
-    expect(colour('10000003')).toBe(DIFFERENCE_CLASSES[2]?.colour) // -1%
-    expect(colour('10000004')).toBe(DIFFERENCE_CLASSES[4]?.colour) // +50%
-    expect(colour('10000005')).toBe(DIFFERENCE_CLASSES[1]?.colour) // -14%
-    expect(colour('10000006')).toBe(NO_DATA_COLOUR) // Stats SA figure 0: no percentage
+  it('colours each ward by its difference, and greys one with no figure or no record', () => {
+    const wards = new Map([
+      ['a', ward('a', 0.3)],
+      ['b', ward('b', -0.02)],
+      ['c', ward('c', null)],
+    ])
+    const scale = buildScale('difference', wards, new Map())
+    expect(scale.colourOf('a')).toBe(DIFFERENCE_CLASSES[4]?.colour)
+    expect(scale.colourOf('b')).toBe(DIFFERENCE_CLASSES[2]?.colour)
+    expect(scale.colourOf('c')).toBe(NO_DATA_COLOUR)
+    expect(scale.colourOf('unknown')).toBe(NO_DATA_COLOUR)
   })
 
-  it('writes a fill into every feature', () => {
-    const coloured = colouredCollection(joined, buildScale('difference', joined))
-    expect(coloured.features.every((f) => typeof (f.properties as { fill?: string }).fill === 'string')).toBe(true)
+  it('merges every province into one collection with a fill on each feature', () => {
+    const scale = buildScale('difference', new Map([['99900001', ward('99900001', 0.3)]]), new Map())
+    const merged = colouredCollection(collections, scale)
+    expect(merged.features).toHaveLength(12)
+    expect(merged.features.every((f) => typeof f.properties.ward_id === 'string')).toBe(true)
+    const first = merged.features.find((f) => f.properties.ward_id === '99900001')
+    expect((first?.properties as { fill?: string }).fill).toBe(DIFFERENCE_CLASSES[4]?.colour)
+    const rest = merged.features.filter((f) => f.properties.ward_id !== '99900001')
+    expect(rest.every((f) => (f.properties as { fill?: string }).fill === NO_DATA_COLOUR)).toBe(true)
   })
 
   it('words every class as above or below, not as a fault', () => {
-    for (const item of DIFFERENCE_CLASSES) expect(item.label).toMatch(/above|below|Within/)
+    const text = [...DIFFERENCE_CLASSES, ...RESIDUAL_CLASSES].map((c) => c.label).join(' ')
+    expect(text).toMatch(/above/)
+    expect(text).toMatch(/below/)
+    expect(text).not.toMatch(/error|wrong|inaccura|undercount|miscount|fault/i)
   })
 })
 
 describe('residual colours', () => {
-  const residuals = parseResiduals(read('ward_residuals.json'))
-  const withResiduals = join(outlines, estimates, residuals)
-
-  it('reads the synthetic residuals and refuses a bad file', () => {
-    expect(residuals.wards).toHaveLength(6)
-    expect(withResiduals.residuals.get('10000001')).toBe(0.3)
-    expect(joined.residuals.size).toBe(0)
-    const bad = JSON.parse(JSON.stringify(read('ward_residuals.json')))
-    bad.wards[0].log_error = 'high'
-    expect(() => parseResiduals(bad)).toThrow(MapDataError)
-    expect(() => parseResiduals({ ...bad, wards: [] })).toThrow(MapDataError)
-  })
-
   it('puts the class edges at the 10% and 25% marks of the ratio to the Stats SA figure', () => {
-    const at = (value: number) => classIndex(value, RESIDUAL_CLASSES)
-    expect(at(-0.29)).toBe(0)
-    expect(at(Math.log(0.75))).toBe(1)
-    expect(at(Math.log(0.9))).toBe(2)
-    expect(at(0)).toBe(2)
-    expect(at(Math.log(1.1))).toBe(3)
-    expect(at(Math.log(1.25))).toBe(4)
+    expect(classIndex(Math.log(0.7), RESIDUAL_CLASSES)).toBe(0)
+    expect(classIndex(Math.log(0.8), RESIDUAL_CLASSES)).toBe(1)
+    expect(classIndex(Math.log(0.95), RESIDUAL_CLASSES)).toBe(2)
+    expect(classIndex(Math.log(1.2), RESIDUAL_CLASSES)).toBe(3)
+    expect(classIndex(Math.log(1.3), RESIDUAL_CLASSES)).toBe(4)
   })
 
-  it('colours each synthetic ward by its log error and greys a ward with none', () => {
-    const scale = buildScale('residual', withResiduals)
-    const colour = (code: string) => scale.colourOf(code, 4)
-    expect(colour('10000001')).toBe(RESIDUAL_CLASSES[4]?.colour)
-    expect(colour('10000002')).toBe(RESIDUAL_CLASSES[0]?.colour)
-    expect(colour('10000003')).toBe(RESIDUAL_CLASSES[2]?.colour)
-    expect(colour('10000004')).toBe(RESIDUAL_CLASSES[3]?.colour)
-    expect(colour('10000005')).toBe(RESIDUAL_CLASSES[1]?.colour)
-    expect(buildScale('residual', joined).colourOf('10000001', 4)).toBe(NO_DATA_COLOUR)
+  it('uses the same colours and edges as the difference classes, as ratios', () => {
+    expect(RESIDUAL_CLASSES.map((c) => c.colour)).toEqual(DIFFERENCE_CLASSES.map((c) => c.colour))
+    const ratios = [0.75, 0.9, 1.1, 1.25]
+    expect(RESIDUAL_CLASSES.slice(1).map((c) => Math.exp(c.from))).toEqual(
+      ratios.map((r) => expect.closeTo(r, 10)),
+    )
   })
 
-  it('words every class as above or below, and writes the log error as a ratio too', () => {
-    for (const item of RESIDUAL_CLASSES) expect(item.label).toMatch(/above|below|Within/)
-    expect(residualText(Math.log(1.2))).toBe('+20.0% (log error +0.182)')
+  it('colours each ward by its log error and greys a ward with none', () => {
+    const logErrors = new Map(residuals.wards.map((w) => [w.ward_code, w.log_error]))
+    const scale = buildScale('residual', new Map(), logErrors)
+    // The fixture gives ward 99900004 a log error of 0.3 and ward 99900005 one of -0.4.
+    expect(scale.colourOf('99900004')).toBe(RESIDUAL_CLASSES[4]?.colour)
+    expect(scale.colourOf('99900005')).toBe(RESIDUAL_CLASSES[0]?.colour)
+    expect(scale.colourOf('00000000')).toBe(NO_DATA_COLOUR)
+  })
+
+  it('writes a log error as a ratio too', () => {
+    expect(residualText(Math.log(1.1))).toBe('+10.0% (log error +0.095)')
+    expect(residualText(Math.log(0.8))).toBe('-20.0% (log error -0.223)')
     expect(residualText(undefined)).toBe('not available')
   })
 })
 
-describe('density colours', () => {
-  it('makes five classes with ordered breaks', () => {
-    const classes = densityClasses(Array.from({ length: 100 }, (_, i) => i * 10))
-    expect(classes).toHaveLength(5)
-    const edges = classes.map((c) => c.from)
-    expect(edges.slice(1)).toEqual([...edges.slice(1)].sort((a, b) => a - b))
-  })
-
-  it('has no classes for no data', () => {
-    expect(densityClasses([])).toEqual([])
-  })
-
-  it('colours the densest synthetic ward in the top class', () => {
-    const scale = buildScale('density', joined)
-    const top = scale.classes.at(-1)?.colour
-    // Ward 10000006 has 1000 people in 9 km2; ward 10000001 has 12000 in 4 km2.
-    expect(scale.colourOf('10000001', 4)).toBe(top)
-  })
-})
-
-describe('text', () => {
-  const ward = estimates.wards[0]!
-
-  it('shows the estimate with its interval and a signed difference', () => {
-    expect(intervalText(ward)).toMatch(/9.500 to 15.200/)
-    expect(differenceText(ward)).toMatch(/^\+2.000 \(\+20\.0%\)$/)
-  })
-
-  it('says so when a percentage cannot be worked out', () => {
-    expect(signedPercent(null)).toBe('not available')
-  })
-
-  it('filters by municipality, number and code, ignoring case', () => {
-    expect(matchesFilter(ward, 'synthetic ALPHA')).toBe(true)
-    expect(matchesFilter(ward, '10000001')).toBe(true)
-    expect(matchesFilter(ward, 'beta')).toBe(false)
-    expect(matchesFilter(ward, '')).toBe(true)
+describe('ward counts', () => {
+  it('counts listed wards that no loaded file draws', () => {
+    const all = ['99900001', '99900002', '12345678'].map((id) => ward(id, 0))
+    expect(undrawn(all, collections)).toBe(1)
+    expect(undrawn(all, [])).toBe(3)
   })
 })
 
 describe('bounds', () => {
-  it('covers every outline, including the multipolygon', () => {
-    const [west, south, east, north] = collectionBounds(outlines)
-    expect(west).toBeCloseTo(18.3)
-    expect(south).toBeCloseTo(-34.2)
-    expect(east).toBeGreaterThan(18.4)
-    expect(north).toBeGreaterThan(-34.15)
+  it('covers an outline, and the union covers every province in the index', () => {
+    const first = collections[0]?.features[0]
+    expect(first).toBeDefined()
+    const [west, south, east, north] = boundsOf(first!)
+    expect(west).toBeCloseTo(19.0)
+    expect(south).toBeCloseTo(-33.8)
+    expect(east).toBeCloseTo(19.3)
+    expect(north).toBeCloseTo(-33.5)
+    const [uw, us, ue, un] = unionBounds(index.provinces.map((p) => p.bounds))
+    expect(uw).toBeCloseTo(19.0)
+    expect(us).toBeCloseTo(-33.8)
+    expect(ue).toBeCloseTo(30.8)
+    expect(un).toBeCloseTo(-23.2)
+  })
+})
+
+describe('the credit', () => {
+  it('is the plain provisional line, until MDB\'s own wording is filed (W12, L2)', () => {
+    expect(MDB_CREDIT_PROVISIONAL).toBe('Ward boundaries: Municipal Demarcation Board')
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'privateMap.ts'), 'utf-8')
+    expect(source).toMatch(/PROVISIONAL credit/)
+  })
+})
+
+// The map must stay reachable only from the private route, so a normal build never bundles it.
+describe('what can reach the map code', () => {
+  function walk(dir: string): string[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      return entry.isDirectory() ? walk(full) : [full]
+    })
+  }
+  const SRC = path.join(__dirname, '..', 'src')
+  const files = walk(SRC).filter((f) => /\.(ts|tsx)$/.test(f))
+  const rel = (f: string) => path.relative(SRC, f).replaceAll('\\', '/')
+  const text = (f: string) => fs.readFileSync(f, 'utf-8')
+
+  it('imports maplibre-gl in the map component only', () => {
+    const importers = files.filter((f) => /maplibre-gl/.test(text(f))).map(rel)
+    expect(importers).toEqual(['components/PrivateMap.tsx'])
+  })
+
+  it('imports the map component from the private route only', () => {
+    const importers = files
+      .filter((f) => /components\/PrivateMap['"]|from ['"]\.\/PrivateMap['"]/.test(text(f)))
+      .map(rel)
+    expect(importers).toEqual(['app/map/page.private.tsx'])
+  })
+
+  it('keeps the only route under app/map a private page, so nothing else makes /map', () => {
+    expect(walk(path.join(SRC, 'app', 'map')).map(rel)).toEqual(['app/map/page.private.tsx'])
+  })
+
+  it('links to /map from no page and no navigation', () => {
+    const links = files.filter((f) => /['"`]\/map\/?['"`#]/.test(text(f))).map(rel)
+    expect(links).toEqual([])
   })
 })

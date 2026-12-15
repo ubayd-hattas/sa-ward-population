@@ -6,6 +6,7 @@ import {
   PrivateMapError,
   assertDestination,
   checkData,
+  checkResiduals,
   prepareDataset,
   publishToPrivateOut,
   // @ts-expect-error plain JavaScript module without type declarations
@@ -13,6 +14,8 @@ import {
 
 const FIXTURE = path.join(__dirname, '..', 'fixtures', 'private-synthetic')
 const ON = { NEXT_PUBLIC_PRIVATE_MAP: '1' }
+const PROVINCES = ['WC', 'EC', 'NC', 'FS', 'KZN', 'NW', 'GT', 'MP', 'LIM']
+const WARD_IDS = new Set(Array.from({ length: 12 }, (_, i) => `999000${String(i + 1).padStart(2, '0')}`))
 
 let web: string
 
@@ -26,6 +29,18 @@ afterEach(() => {
 
 function readFixture(name: string): any {
   return JSON.parse(fs.readFileSync(path.join(FIXTURE, name), 'utf-8'))
+}
+
+function fixtureCollections(): Record<string, any> {
+  return Object.fromEntries(
+    PROVINCES.map((code) => [code, readFixture(path.join('outlines', `${code}.geojson`))]),
+  )
+}
+
+/** The site's ward index as prepare-data writes it, holding only the ward ids that matter here. */
+function writeWardIndex(file: string, ids: Iterable<string>): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ rows: [...ids].map((id) => [id]) }))
 }
 
 describe('the flag', () => {
@@ -123,75 +138,82 @@ describe('destinations', () => {
 })
 
 describe('prepareDataset', () => {
-  it('copies the three files into public-private only', () => {
-    const dest = path.join(web, 'public-private')
-    prepareDataset({ sourceDir: FIXTURE, destDir: dest, webDir: web, env: ON })
-    expect(fs.readdirSync(dest).sort()).toEqual([
-      'ward_estimates.json',
-      'ward_residuals.json',
-      'wards_wc_simplified.geojson',
-    ])
+  const dest = () => path.join(web, 'public-private')
+
+  it('copies the nine province files, their index and the residuals into public-private only', () => {
+    prepareDataset({ sourceDir: FIXTURE, destDir: dest(), webDir: web, env: ON })
+    expect(fs.readdirSync(dest()).sort()).toEqual(['outlines', 'ward_residuals.json'])
+    expect(fs.readdirSync(path.join(dest(), 'outlines')).sort()).toEqual(
+      [...PROVINCES.map((p) => `${p}.geojson`), 'index.json'].sort(),
+    )
     expect(fs.existsSync(path.join(web, 'public'))).toBe(false)
     expect(fs.existsSync(path.join(web, 'out'))).toBe(false)
   })
 
-  it('works without the residual layer, which is optional', () => {
-    const release = path.join(web, 'release')
-    fs.mkdirSync(path.join(release, 'private'), { recursive: true })
-    for (const name of ['ward_estimates.json', 'wards_wc_simplified.geojson']) {
-      fs.copyFileSync(path.join(FIXTURE, name), path.join(release, 'private', name))
+  it('refuses to stage into web/public or web/out', () => {
+    for (const folder of ['public', 'out']) {
+      expect(() =>
+        prepareDataset({ sourceDir: FIXTURE, destDir: path.join(web, folder), webDir: web, env: ON }),
+      ).toThrow(/public build|only web/)
+      expect(fs.existsSync(path.join(web, folder))).toBe(false)
     }
-    const dest = path.join(web, 'public-private')
-    prepareDataset({ sourceDir: release, destDir: dest, webDir: web, env: ON })
-    expect(fs.readdirSync(dest).sort()).toEqual(['ward_estimates.json', 'wards_wc_simplified.geojson'])
   })
 
-  it('refuses a residual layer whose wards do not match the ward records', () => {
-    const release = path.join(web, 'release')
-    fs.mkdirSync(path.join(release, 'private'), { recursive: true })
-    for (const name of ['ward_estimates.json', 'wards_wc_simplified.geojson']) {
-      fs.copyFileSync(path.join(FIXTURE, name), path.join(release, 'private', name))
-    }
+  it('works without the residual layer, which is optional', () => {
+    const source = path.join(web, 'source')
+    fs.cpSync(FIXTURE, source, { recursive: true })
+    fs.rmSync(path.join(source, 'ward_residuals.json'))
+    prepareDataset({ sourceDir: source, destDir: dest(), webDir: web, env: ON })
+    expect(fs.readdirSync(dest())).toEqual(['outlines'])
+  })
+
+  it('checks the outlines and residuals against the site ward index when it exists', () => {
+    const wardsFile = path.join(web, 'public', 'data', 'wards.json')
+    writeWardIndex(wardsFile, WARD_IDS)
+    expect(() =>
+      prepareDataset({ sourceDir: FIXTURE, destDir: dest(), webDir: web, env: ON, wardsFile }),
+    ).not.toThrow()
+    writeWardIndex(wardsFile, [...WARD_IDS, '99900099'])
+    expect(() =>
+      prepareDataset({ sourceDir: FIXTURE, destDir: dest(), webDir: web, env: ON, wardsFile }),
+    ).toThrow(/do not match the site's ward index: 1 wards have no outline/)
+  })
+
+  it('refuses a residual layer that leaves a ward out', () => {
+    const source = path.join(web, 'source')
+    fs.cpSync(FIXTURE, source, { recursive: true })
     const residuals = readFixture('ward_residuals.json')
     residuals.wards.pop()
-    fs.writeFileSync(path.join(release, 'private', 'ward_residuals.json'), JSON.stringify(residuals))
+    fs.writeFileSync(path.join(source, 'ward_residuals.json'), JSON.stringify(residuals))
+    const wardsFile = path.join(web, 'public', 'data', 'wards.json')
+    writeWardIndex(wardsFile, WARD_IDS)
     expect(() =>
-      prepareDataset({
-        sourceDir: release,
-        destDir: path.join(web, 'public-private'),
-        webDir: web,
-        env: ON,
-      }),
-    ).toThrow(/residuals do not match/)
+      prepareDataset({ sourceDir: source, destDir: dest(), webDir: web, env: ON, wardsFile }),
+    ).toThrow(/residuals do not cover the wards/)
   })
 
-  it('reads a release folder that keeps the files in private/', () => {
-    const release = path.join(web, 'release')
-    fs.mkdirSync(path.join(release, 'private'), { recursive: true })
-    for (const name of ['ward_estimates.json', 'wards_wc_simplified.geojson']) {
-      fs.copyFileSync(path.join(FIXTURE, name), path.join(release, 'private', name))
-    }
-    const dest = path.join(web, 'public-private')
-    prepareDataset({ sourceDir: release, destDir: dest, webDir: web, env: ON })
-    expect(fs.readdirSync(dest)).toHaveLength(2)
+  it('refuses an index that names a file outside the outlines folder', () => {
+    const source = path.join(web, 'source')
+    fs.cpSync(FIXTURE, source, { recursive: true })
+    const index = readFixture(path.join('outlines', 'index.json'))
+    index.provinces[0].file = '../ward_residuals.json'
+    fs.writeFileSync(path.join(source, 'outlines', 'index.json'), JSON.stringify(index))
+    expect(() =>
+      prepareDataset({ sourceDir: source, destDir: dest(), webDir: web, env: ON }),
+    ).toThrow(/not a plain file name/)
   })
 
   it('says how to make the files when one is missing', () => {
     expect(() =>
-      prepareDataset({
-        sourceDir: web,
-        destDir: path.join(web, 'public-private'),
-        webDir: web,
-        env: ON,
-      }),
-    ).toThrow(/--with-private-map/)
+      prepareDataset({ sourceDir: web, destDir: dest(), webDir: web, env: ON }),
+    ).toThrow(/wardpop\.ingest\.outlines/)
   })
 
   it('names a missing folder', () => {
     expect(() =>
       prepareDataset({
         sourceDir: path.join(web, 'nope'),
-        destDir: path.join(web, 'public-private'),
+        destDir: dest(),
         webDir: web,
         env: ON,
       }),
@@ -200,30 +222,71 @@ describe('prepareDataset', () => {
 })
 
 describe('checkData', () => {
-  it('passes the synthetic fixture', () => {
-    expect(checkData(readFixture('wards_wc_simplified.geojson'), readFixture('ward_estimates.json'))).toEqual([])
+  const index = () => readFixture(path.join('outlines', 'index.json'))
+
+  it('passes the synthetic fixture, with and without the ward ids', () => {
+    expect(checkData(index(), fixtureCollections(), undefined)).toEqual([])
+    expect(checkData(index(), fixtureCollections(), WARD_IDS)).toEqual([])
   })
 
-  it('refuses ward ids that do not match', () => {
-    const collection = readFixture('wards_wc_simplified.geojson')
-    collection.features[0].properties.ward_id = '99999999'
-    expect(checkData(collection, readFixture('ward_estimates.json')).join()).toMatch(/do not match/)
+  it('refuses an index that does not list the nine provinces in order', () => {
+    const broken = index()
+    broken.provinces.pop()
+    expect(checkData(broken, fixtureCollections(), undefined).join()).toMatch(/nine provinces/)
+    const swapped = index()
+    swapped.provinces.reverse()
+    expect(checkData(swapped, fixtureCollections(), undefined).join()).toMatch(/nine provinces/)
   })
 
-  it('refuses a number where the ward id should be text', () => {
-    const collection = readFixture('wards_wc_simplified.geojson')
-    collection.features[0].properties.ward_id = 10000001
-    expect(checkData(collection, readFixture('ward_estimates.json')).join()).toMatch(/string ward_id/)
+  it('refuses a ward in two province files', () => {
+    const collections = fixtureCollections()
+    collections.EC.features.push(collections.WC.features[0])
+    expect(checkData(index(), collections, undefined).join()).toMatch(/also in WC|the index says/)
   })
 
-  it('refuses another boundary year', () => {
-    const estimates = readFixture('ward_estimates.json')
-    estimates.wards[0].boundary_year = 2016
-    expect(checkData(readFixture('wards_wc_simplified.geojson'), estimates).join()).toMatch(/2020/)
+  it('refuses a ward count that disagrees with the index', () => {
+    const broken = index()
+    broken.provinces[0].wards = 5
+    expect(checkData(broken, fixtureCollections(), undefined).join()).toMatch(/the index says 5/)
   })
 
-  it('refuses empty files', () => {
-    expect(checkData({ type: 'FeatureCollection', features: [] }, { wards: [] })).not.toEqual([])
+  it('refuses ward ids the site does not list, and wards with no outline', () => {
+    const collections = fixtureCollections()
+    collections.EC.features[0].properties.ward_id = '99999999'
+    expect(checkData(index(), collections, WARD_IDS).join()).toMatch(
+      /1 wards have no outline.*1 outlines are not wards/,
+    )
+  })
+
+  it('refuses a number where the ward id should be text, and another boundary year', () => {
+    const numbered = fixtureCollections()
+    numbered.WC.features[0].properties.ward_id = 99900001
+    expect(checkData(index(), numbered, undefined).join()).toMatch(/string ward_id/)
+    const older = fixtureCollections()
+    older.WC.features[0].properties.boundary_year = 2016
+    expect(checkData(index(), older, undefined).join()).toMatch(/2020/)
+  })
+
+  it('refuses a missing or empty province file', () => {
+    const collections = fixtureCollections()
+    delete collections.GT
+    expect(checkData(index(), collections, undefined).join()).toMatch(/GT: the outline file is not/)
+    const empty = fixtureCollections()
+    empty.GT = { type: 'FeatureCollection', features: [] }
+    expect(checkData(index(), empty, undefined)).not.toEqual([])
+  })
+})
+
+describe('checkResiduals', () => {
+  it('passes the synthetic fixture and refuses a bad one', () => {
+    expect(checkResiduals(readFixture('ward_residuals.json'), WARD_IDS)).toEqual([])
+    const nan = readFixture('ward_residuals.json')
+    nan.wards[0].log_error = null
+    expect(checkResiduals(nan, WARD_IDS).join()).toMatch(/log_error/)
+    const twice = readFixture('ward_residuals.json')
+    twice.wards.push(twice.wards[0])
+    expect(checkResiduals(twice, WARD_IDS).join()).toMatch(/twice/)
+    expect(checkResiduals({ wards: [] }, WARD_IDS)).not.toEqual([])
   })
 })
 
@@ -241,8 +304,10 @@ describe('publishToPrivateOut', () => {
     const staging = stage()
     fs.mkdirSync(path.join(web, 'out-private'))
     publishToPrivateOut({ stagingDir: staging, webDir: web, env: ON })
-    expect(fs.existsSync(path.join(web, 'out-private', 'private-map', 'wards_wc_simplified.geojson'))).toBe(true)
-    expect(fs.existsSync(path.join(web, 'out-private', 'private-map', 'ward_residuals.json'))).toBe(true)
+    const base = path.join(web, 'out-private', 'private-map')
+    expect(fs.existsSync(path.join(base, 'outlines', 'WC.geojson'))).toBe(true)
+    expect(fs.existsSync(path.join(base, 'outlines', 'index.json'))).toBe(true)
+    expect(fs.existsSync(path.join(base, 'ward_residuals.json'))).toBe(true)
     expect(fs.existsSync(path.join(web, 'out-private', 'map-worker', 'maplibre-gl-worker.mjs'))).toBe(true)
     expect(fs.existsSync(path.join(web, 'out'))).toBe(false)
   })
@@ -250,5 +315,13 @@ describe('publishToPrivateOut', () => {
   it('stops when the private build did not run', () => {
     const staging = stage()
     expect(() => publishToPrivateOut({ stagingDir: staging, webDir: web, env: ON })).toThrow(/did not run/)
+  })
+
+  it('stops when the outlines were not staged', () => {
+    stage()
+    fs.mkdirSync(path.join(web, 'out-private'))
+    expect(() =>
+      publishToPrivateOut({ stagingDir: path.join(web, 'empty'), webDir: web, env: ON }),
+    ).toThrow(/prepare-private-map first/)
   })
 })

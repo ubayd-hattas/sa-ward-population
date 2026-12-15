@@ -1,89 +1,126 @@
 'use client'
 
-// The private ward map (task T5.4m, decision P11). It exists only in the private build and
-// reads two files from the same origin: nothing else is requested. There is no basemap, no
-// tile server and no font or sprite fetch: the style below has one background layer and the
-// ward outlines are the only drawing.
+// The private ward map (tasks T5.4m and G9, decisions L2, W12, P11). It exists only in the
+// private build. It reads files from the same origin and nothing else: the site's own ward
+// index, one outline file per province, and the residuals. There is no basemap, no tile server
+// and no font or sprite fetch: the style below has one background layer and the ward outlines
+// are the only drawing.
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent } from 'maplibre-gl'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  INTERVAL_LABEL,
+  MDB_CREDIT_PROVISIONAL,
   MapDataError,
   NO_DATA_COLOUR,
-  buildScale,
-  collectionBounds,
-  colouredCollection,
-  differenceText,
-  estimateText,
-  intervalText,
-  join,
-  matchesFilter,
   boundsOf,
-  parseEstimates,
+  buildScale,
+  colouredCollection,
+  parseIndex,
   parseOutlines,
   parseResiduals,
   residualText,
-  statssaText,
+  undrawn,
+  unionBounds,
+  type Bounds,
   type ColourMode,
-  type EstimatesFile,
-  type Joined,
-  type WardRecord,
+  type OutlineCollection,
+  type OutlineFeature,
+  type OutlineIndex,
 } from '@/lib/privateMap'
+import { PROVINCES, provinceName } from '@/lib/provinces'
+import { MAX_LISTED, isWardIndex, searchWards, toWards, type Ward } from '@/lib/wards'
+import { WardCard } from './WardCard'
 
 const DATA_FOLDER = '/private-map'
 // Copied beside the build by scripts/private-map-lib.mjs: MapLibre's drawing worker, same origin.
 const WORKER_URL = '/map-worker/maplibre-gl-worker.mjs'
 const BANNER = 'Private view: contains MDB ward geometry, do not publish or share'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'failed'; message: string }
-  | { state: 'ready'; estimates: EstimatesFile; joined: Joined }
+interface Loaded {
+  wards: Ward[]
+  byId: Map<string, Ward>
+  index: OutlineIndex
+  /** The province files that loaded, in the index's order. */
+  collections: OutlineCollection[]
+  featureById: Map<string, OutlineFeature>
+  /** Provinces whose file did not load. Their wards are listed but not drawn. */
+  failed: string[]
+  /** Log error per ward id. Empty when the residuals file was not built. */
+  residuals: Map<string, number>
+}
 
-// The residual layer is optional: it exists only when `wardpop evaluate` ran before the export.
-async function fetchOptionalJson(name: string): Promise<unknown> {
-  const response = await fetch(`${DATA_FOLDER}/${name}`, { cache: 'no-store' })
-  if (response.status === 404) return null
-  if (!response.ok) throw new MapDataError(`${name} answered ${response.status}`)
+type Load = { state: 'loading' } | { state: 'failed'; message: string } | { state: 'ready'; data: Loaded }
+
+async function fetchJson(url: string): Promise<unknown> {
+  const response = await fetch(url, { cache: 'no-store' })
+  if (!response.ok) throw new MapDataError(`${url} answered ${response.status}`)
   return response.json()
 }
 
-async function fetchJson(name: string): Promise<unknown> {
-  const response = await fetch(`${DATA_FOLDER}/${name}`, { cache: 'no-store' })
-  if (!response.ok) throw new MapDataError(`${name} answered ${response.status}`)
+// The residual layer is optional: it exists only when the outline script found the errors.
+async function fetchOptionalJson(url: string): Promise<unknown> {
+  const response = await fetch(url, { cache: 'no-store' })
+  if (response.status === 404) return null
+  if (!response.ok) throw new MapDataError(`${url} answered ${response.status}`)
   return response.json()
+}
+
+async function loadAll(): Promise<Loaded> {
+  const [wardJson, indexJson, residualJson] = await Promise.all([
+    fetchJson('/data/wards.json'),
+    fetchJson(`${DATA_FOLDER}/outlines/index.json`),
+    fetchOptionalJson(`${DATA_FOLDER}/ward_residuals.json`),
+  ])
+  if (!isWardIndex(wardJson)) throw new MapDataError('the ward index is not in the expected shape')
+  const wards = toWards(wardJson)
+  const index = parseIndex(indexJson)
+  // One static file per province, all fetched at once.
+  const settled = await Promise.allSettled(
+    index.provinces.map((entry) =>
+      fetchJson(`${DATA_FOLDER}/outlines/${entry.file}`).then(parseOutlines),
+    ),
+  )
+  const collections: OutlineCollection[] = []
+  const failed: string[] = []
+  settled.forEach((result, i) => {
+    const code = index.provinces[i]?.province ?? '?'
+    if (result.status === 'fulfilled') collections.push(result.value)
+    else failed.push(code)
+  })
+  if (collections.length === 0) throw new MapDataError('no province outline file could be read')
+  const residuals = new Map(
+    residualJson === null ? [] : parseResiduals(residualJson).wards.map((w) => [w.ward_code, w.log_error]),
+  )
+  return {
+    wards,
+    byId: new Map(wards.map((ward) => [ward.id, ward])),
+    index,
+    collections,
+    featureById: new Map(
+      collections.flatMap((c) => c.features.map((f): [string, OutlineFeature] => [f.properties.ward_id, f])),
+    ),
+    failed,
+    residuals,
+  }
 }
 
 export function PrivateMap() {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   const [mode, setMode] = useState<ColourMode>('difference')
   const [selected, setSelected] = useState<string | null>(null)
-  const [hovered, setHovered] = useState<{ code: string; x: number; y: number } | null>(null)
   const [mapProblem, setMapProblem] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [province, setProvince] = useState('')
   const container = useRef<HTMLDivElement | null>(null)
+  const panel = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([
-      fetchJson('wards_wc_simplified.geojson'),
-      fetchJson('ward_estimates.json'),
-      fetchOptionalJson('ward_residuals.json'),
-    ])
-      .then(([outlines, estimates, residuals]) => {
-        if (cancelled) return
-        const parsedEstimates = parseEstimates(estimates)
-        setLoad({
-          state: 'ready',
-          estimates: parsedEstimates,
-          joined: join(
-            parseOutlines(outlines),
-            parsedEstimates,
-            residuals === null ? null : parseResiduals(residuals),
-          ),
-        })
+    loadAll()
+      .then((data) => {
+        if (!cancelled) setLoad({ state: 'ready', data })
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -93,13 +130,21 @@ export function PrivateMap() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
 
-  const joined = load.state === 'ready' ? load.joined : null
-  const scale = useMemo(() => (joined ? buildScale(mode, joined) : null), [joined, mode])
+  const retry = () => {
+    setLoad({ state: 'loading' })
+    setAttempt((n) => n + 1)
+  }
+
+  const data = load.state === 'ready' ? load.data : null
+  const scale = useMemo(
+    () => (data ? buildScale(mode, data.byId, data.residuals) : null),
+    [data, mode],
+  )
   const coloured = useMemo(
-    () => (joined && scale ? colouredCollection(joined, scale) : null),
-    [joined, scale],
+    () => (data && scale ? colouredCollection(data.collections, scale) : null),
+    [data, scale],
   )
   const colouredRef = useRef(coloured)
   const selectedRef = useRef(selected)
@@ -118,12 +163,24 @@ export function PrivateMap() {
     }
   }, [selected])
 
+  // Move keyboard focus to the ward heading when a ward is chosen, so the panel is announced
+  // and, on a phone where it sits below the map, brought into view.
+  useEffect(() => {
+    if (selected) panel.current?.querySelector<HTMLElement>('h2')?.focus()
+  }, [selected])
+
+  const allBounds = useMemo(
+    () => (data ? unionBounds(data.index.provinces.map((p) => p.bounds)) : null),
+    [data],
+  )
+
   // Start the map once, when the data has arrived.
-  const ready = joined !== null
+  const ready = data !== null
   useEffect(() => {
     const start = colouredRef.current
     const element = container.current
-    if (!ready || !start || !element) return
+    const bounds = allBounds
+    if (!ready || !start || !element || !bounds) return
     let cancelled = false
     let map: MapLibreMap | null = null
     void import('maplibre-gl')
@@ -137,7 +194,7 @@ export function PrivateMap() {
             sources: {},
             layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#f2f0ea' } }],
           },
-          bounds: collectionBounds(start),
+          bounds,
           fitBoundsOptions: { padding: 24 },
           attributionControl: false,
           dragRotate: false,
@@ -161,7 +218,7 @@ export function PrivateMap() {
             id: 'wards-line',
             type: 'line',
             source: 'wards',
-            paint: { 'line-color': '#595853', 'line-width': 0.6 },
+            paint: { 'line-color': '#595853', 'line-width': 0.4 },
           })
           map.addLayer({
             id: 'ward-selected',
@@ -171,11 +228,12 @@ export function PrivateMap() {
             paint: { 'line-color': '#1b1b19', 'line-width': 3 },
           })
         })
-        map.on('mousemove', 'wards-fill', (event: MapLayerMouseEvent) => {
-          const code = event.features?.[0]?.properties?.ward_id
-          if (typeof code === 'string') setHovered({ code, x: event.point.x, y: event.point.y })
+        map.on('mouseenter', 'wards-fill', () => {
+          if (map) map.getCanvas().style.cursor = 'pointer'
         })
-        map.on('mouseleave', 'wards-fill', () => setHovered(null))
+        map.on('mouseleave', 'wards-fill', () => {
+          if (map) map.getCanvas().style.cursor = ''
+        })
         map.on('click', 'wards-fill', (event: MapLayerMouseEvent) => {
           const code = event.features?.[0]?.properties?.ward_id
           if (typeof code === 'string') setSelected(code)
@@ -192,16 +250,29 @@ export function PrivateMap() {
       map?.remove()
       mapRef.current = null
     }
-  }, [ready])
+  }, [ready, allBounds])
 
-  const selectWard = (code: string) => {
-    setSelected(code)
-    const feature = joined?.collection.features.find((f) => f.properties.ward_id === code)
-    if (feature && mapRef.current) {
-      const [west, south, east, north] = boundsOf(feature)
-      mapRef.current.fitBounds([west, south, east, north], { padding: 60, maxZoom: 13, animate: false })
-    }
+  const fit = (box: Bounds, padding: number, maxZoom?: number) => {
+    mapRef.current?.fitBounds(box, { padding, animate: false, ...(maxZoom ? { maxZoom } : {}) })
   }
+
+  const chooseProvince = (code: string) => {
+    setProvince(code)
+    const entry = data?.index.provinces.find((p) => p.province === code)
+    const box = entry?.bounds ?? allBounds
+    if (box) fit(box, 24)
+  }
+
+  const selectWard = (id: string) => {
+    setSelected(id)
+    const feature = data?.featureById.get(id)
+    if (feature) fit(boundsOf(feature), 60, 13)
+  }
+
+  const result = useMemo(
+    () => (data ? searchWards(data.wards, query, province) : { listed: [], total: 0 }),
+    [data, query, province],
+  )
 
   if (load.state === 'loading') {
     return (
@@ -218,215 +289,210 @@ export function PrivateMap() {
       <div>
         <Banner />
         <p role="alert" className="mt-6 rounded border-2 border-bad px-4 py-3 text-bad">
-          The map data could not be loaded ({load.message}). Build it with{' '}
-          <code>npm run build:private</code> after{' '}
-          <code>uv run wardpop export --pilot --with-private-map</code>, and open it with{' '}
-          <code>npm run serve:private</code>.
+          The map data could not be loaded ({load.message}). Make the outline files with{' '}
+          <code>uv run python -m wardpop.ingest.outlines</code>, build with{' '}
+          <code>npm run build:private</code> and open it with <code>npm run serve:private</code>.
         </p>
+        <button
+          type="button"
+          onClick={retry}
+          className="mt-3 min-h-[44px] rounded border border-ink px-4"
+        >
+          Try again
+        </button>
       </div>
     )
   }
 
-  const { estimates, joined: data } = load
-  const hasResiduals = data.residuals.size > 0
-  const wards = estimates.wards.filter((ward) => matchesFilter(ward, query))
-  const shown = selected ? data.byCode.get(selected) : undefined
-  const hover = hovered ? data.byCode.get(hovered.code) : undefined
+  const { data: loaded } = load
+  const hasResiduals = loaded.residuals.size > 0
+  const shown = selected ? loaded.byId.get(selected) : undefined
+  const notDrawn = undrawn(loaded.wards, loaded.collections)
 
   return (
     <div>
       <Banner />
       <div className="mt-4 space-y-2">
-        <p className="text-small">{estimates.pilot_notice}</p>
-        <p className="text-small font-semibold">{estimates.disclaimer}</p>
+        <p className="text-small">
+          Model estimates of 2022 population for {loaded.wards.length.toLocaleString('en-ZA')} wards on
+          the 2020 boundaries, coloured by how each estimate compares with Stats SA&apos;s ward-level
+          estimate. Choose a ward on the map, or search for it, to see its estimate with its 90% interval.
+        </p>
+        <p className="text-small">
+          Wards are listed in ward code order. Nothing on this page is ranked, and the colour key shows
+          no counts.
+        </p>
       </div>
 
-      <fieldset className="mt-6">
-        <legend className="mb-2 text-small font-semibold">Colour the wards by</legend>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <label className="inline-flex min-h-[44px] items-center gap-2 text-small">
-            <input
-              type="radio"
-              name="colour-mode"
-              checked={mode === 'difference'}
-              onChange={() => setMode('difference')}
-            />
-            Model estimate compared with the Stats SA figure
-          </label>
-          <label className="inline-flex min-h-[44px] items-center gap-2 text-small">
-            <input
-              type="radio"
-              name="colour-mode"
-              checked={mode === 'density'}
-              onChange={() => setMode('density')}
-            />
-            Model estimate per km2
-          </label>
-          {hasResiduals && (
-            <label className="inline-flex min-h-[44px] items-center gap-2 text-small">
-              <input
-                type="radio"
-                name="colour-mode"
-                checked={mode === 'residual'}
-                onChange={() => setMode('residual')}
-              />
-              National model, held-out log error
-            </label>
-          )}
-        </div>
-      </fieldset>
-
-      <div className="relative mt-4">
-        <div
-          ref={container}
-          role="img"
-          aria-label="Choropleth map of the pilot wards. The ward table below holds the same figures."
-          className="h-[420px] w-full rounded border border-rule sm:h-[540px]"
-        />
-        {mapProblem && (
-          <p role="alert" className="mt-2 text-small text-bad">
-            The map could not draw ({mapProblem}). The table below still works.
-          </p>
-        )}
-        {hover && hovered && (
-          <div
-            aria-hidden="true"
-            data-ward-tooltip
-            className="pointer-events-none absolute z-10 max-w-xs rounded border border-ink bg-paper p-3 text-caption shadow"
-            style={{ left: Math.min(hovered.x + 12, 520), top: hovered.y + 12 }}
-          >
-            <WardFigures ward={hover} logError={data.residuals.get(hover.ward_code)} />
-          </div>
-        )}
-      </div>
-
-      <section aria-label="Legend" className="mt-4">
-        <h2 className="text-small font-semibold">
-          {mode === 'difference'
-            ? "Model estimate compared with Stats SA's ward-level estimate"
-            : mode === 'residual'
-              ? "National model, held-out estimate compared with Stats SA's ward-level estimate"
-              : 'Model estimate per km2 (five groups of equal size)'}
-        </h2>
-        <ul className="mt-2 space-y-1">
-          {scale?.classes.map((item) => (
-            <li key={item.label} className="flex items-center gap-2 text-caption">
-              <span
-                aria-hidden="true"
-                className="inline-block h-4 w-6 border border-ink"
-                style={{ backgroundColor: item.colour }}
-              />
-              {item.label}
-            </li>
-          ))}
-          <li className="flex items-center gap-2 text-caption">
-            <span
-              aria-hidden="true"
-              className="inline-block h-4 w-6 border border-ink"
-              style={{ backgroundColor: NO_DATA_COLOUR }}
-            />
-            No figure to compare
-          </li>
-        </ul>
-        {data.unmatched > 0 && (
-          <p className="mt-2 text-caption text-bad">
-            {data.unmatched} outlines have no ward record and are drawn grey.
-          </p>
-        )}
-        <p className="mt-2 text-caption text-muted">
-          A difference shows two methods disagree. It does not show which figure is closer. Outlines
-          are simplified and are not a boundary product.
-        </p>
-      </section>
-
-      <section aria-live="polite" aria-label="Selected ward" className="mt-6 rounded border border-rule bg-subtle p-4">
-        {shown ? (
-          <>
-            <h2 className="font-display text-h3">Selected ward</h2>
-            <WardFigures ward={shown} logError={data.residuals.get(shown.ward_code)} />
-          </>
-        ) : (
-          <p className="text-small">
-            Select a ward on the map, or choose one from the table below, to see its figures.
-          </p>
-        )}
-      </section>
-
-      <section aria-labelledby="ward-table-heading" className="mt-8">
-        <h2 id="ward-table-heading" className="font-display text-h2">
-          All pilot wards
-        </h2>
-        <p className="mt-1 text-small text-muted">
-          The same figures as the map, in ward code order. The list is not ranked.{' '}
-          {estimates.statssa_source}
-        </p>
-        <label className="mt-3 block text-small">
-          <span className="font-semibold">Filter by municipality, ward number or ward code</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="mt-1 block min-h-[44px] w-full max-w-sm rounded border border-ink bg-paper px-3"
-          />
-        </label>
-        <p role="status" className="mt-2 text-caption text-muted">
-          Showing {wards.length} of {estimates.wards.length} wards.
-        </p>
-        <div
-          tabIndex={0}
-          role="region"
-          aria-label="Ward table, scrolls sideways on a small screen"
-          className="mt-2 max-h-[480px] overflow-auto rounded border border-rule"
-        >
-          <table className="w-full min-w-[720px] border-collapse text-caption">
-            <caption className="sr-only">
-              Pilot wards with the model estimate, its {INTERVAL_LABEL}, the Stats SA figure and the
-              difference
-            </caption>
-            <thead className="sticky top-0 bg-subtle">
-              <tr>
-                <th scope="col" className="px-2 py-2 text-left">Ward</th>
-                <th scope="col" className="px-2 py-2 text-left">Ward code</th>
-                <th scope="col" className="px-2 py-2 text-right">Model estimate</th>
-                <th scope="col" className="px-2 py-2 text-right">{INTERVAL_LABEL}</th>
-                <th scope="col" className="px-2 py-2 text-right">Stats SA figure</th>
-                <th scope="col" className="px-2 py-2 text-right">Estimate minus Stats SA figure</th>
-              </tr>
-            </thead>
-            <tbody>
-              {wards.map((ward) => (
-                <tr
-                  key={ward.ward_code}
-                  className={`border-t border-rule ${ward.ward_code === selected ? 'bg-subtle' : ''}`}
-                >
-                  <th scope="row" className="px-2 py-1 text-left font-normal">
-                    <button
-                      type="button"
-                      onClick={() => selectWard(ward.ward_code)}
-                      aria-pressed={ward.ward_code === selected}
-                      className="min-h-[44px] text-left underline underline-offset-2"
-                    >
-                      Ward {ward.ward_number}, {ward.municipality_name}
-                    </button>
-                  </th>
-                  <td className="px-2 py-1">{ward.ward_code}</td>
-                  <td className="px-2 py-1 text-right">{estimateText(ward)}</td>
-                  <td className="px-2 py-1 text-right">{intervalText(ward)}</td>
-                  <td className="px-2 py-1 text-right">{statssaText(ward)}</td>
-                  <td className="px-2 py-1 text-right">{differenceText(ward)}</td>
-                </tr>
-              ))}
-              {wards.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-2 py-4">
-                    No ward matches that filter.
-                  </td>
-                </tr>
+      <div className="mt-6 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
+        <div className="lg:col-start-2 lg:row-start-1">
+          <fieldset>
+            <legend className="mb-2 text-small font-semibold">Colour the wards by</legend>
+            <div className="flex flex-col gap-1">
+              <label className="inline-flex min-h-[44px] items-center gap-2 text-small">
+                <input
+                  type="radio"
+                  name="colour-mode"
+                  checked={mode === 'difference'}
+                  onChange={() => setMode('difference')}
+                />
+                Model estimate compared with the Stats SA figure
+              </label>
+              {hasResiduals && (
+                <label className="inline-flex min-h-[44px] items-center gap-2 text-small">
+                  <input
+                    type="radio"
+                    name="colour-mode"
+                    checked={mode === 'residual'}
+                    onChange={() => setMode('residual')}
+                  />
+                  Held-out log error of the national model (private)
+                </label>
               )}
-            </tbody>
-          </table>
+            </div>
+          </fieldset>
+
+          <div className="mt-4 space-y-3">
+            <label className="block text-small">
+              <span className="font-semibold">Province</span>
+              <select
+                value={province}
+                onChange={(event) => chooseProvince(event.target.value)}
+                className="mt-1 block min-h-[44px] w-full rounded border border-ink bg-paper px-3"
+              >
+                <option value="">All provinces</option>
+                {PROVINCES.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-small">
+              <span className="font-semibold">Search by municipality, ward number or ward code</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="mt-1 block min-h-[44px] w-full rounded border border-ink bg-paper px-3"
+              />
+            </label>
+          </div>
+
+          <p role="status" className="mt-2 text-caption text-muted">
+            {query.trim() === '' && province === ''
+              ? 'Type a municipality name, or choose a province, to list wards.'
+              : result.total === 0
+                ? 'No ward matches that search.'
+                : `${result.total.toLocaleString('en-ZA')} ${result.total === 1 ? 'ward matches' : 'wards match'}.` +
+                  (result.total > MAX_LISTED ? ` Showing the first ${MAX_LISTED}, in ward code order.` : '')}
+          </p>
+          {result.listed.length > 0 && (
+            <ul className="mt-2 max-h-[280px] divide-y divide-rule overflow-auto rounded border border-rule">
+              {result.listed.map((ward) => (
+                <li key={ward.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectWard(ward.id)}
+                    aria-pressed={ward.id === selected}
+                    className={`block min-h-[44px] w-full px-3 py-2 text-left text-small underline-offset-2 hover:underline ${
+                      ward.id === selected ? 'bg-subtle' : ''
+                    }`}
+                  >
+                    Ward {ward.number}, {ward.municipalityName}
+                    <span className="block text-caption text-muted">
+                      {provinceName(ward.province)}, ward code {ward.id}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div ref={panel} aria-live="polite" className="mt-6">
+            {shown ? (
+              <>
+                <WardCard ward={shown} />
+                {mode === 'residual' && (
+                  <p className="mt-2 text-small">
+                    Held-out log error of the national model for this ward:{' '}
+                    {residualText(loaded.residuals.get(shown.id))}. It describes the same
+                    comparison as the colour, and does not show which figure is closer.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="rounded border border-rule bg-subtle p-4 text-small">
+                Select a ward on the map, or from the list, to see its figures.
+              </p>
+            )}
+          </div>
         </div>
-      </section>
+
+        <div className="mt-6 lg:col-start-1 lg:row-start-1 lg:mt-0">
+          <div
+            ref={container}
+            role="img"
+            aria-label="Map of South Africa's wards, coloured by the model estimate compared with Stats SA's ward-level estimate. The search beside it reaches every ward and its figures."
+            className="h-[420px] w-full rounded border border-rule sm:h-[540px] lg:h-[640px]"
+          />
+          {mapProblem && (
+            <p role="alert" className="mt-2 text-small text-bad">
+              The map could not draw ({mapProblem}). The search still works.
+            </p>
+          )}
+          {loaded.failed.length > 0 && (
+            <p role="alert" className="mt-2 text-small text-bad">
+              The outline file for {loaded.failed.map(provinceName).join(', ')} did not load, so those
+              wards are listed but not drawn.{' '}
+              <button type="button" onClick={retry} className="underline">
+                Try again
+              </button>
+            </p>
+          )}
+          {loaded.failed.length === 0 && notDrawn > 0 && (
+            <p role="alert" className="mt-2 text-small text-bad">
+              {notDrawn} listed wards have no outline and are not drawn.
+            </p>
+          )}
+
+          <section aria-label="Colour key" className="mt-4">
+            <h2 className="text-small font-semibold">
+              {mode === 'residual'
+                ? "Held-out estimate compared with Stats SA's ward-level estimate"
+                : "Model estimate compared with Stats SA's ward-level estimate"}
+            </h2>
+            <ul className="mt-2 space-y-1">
+              {scale?.classes.map((item) => (
+                <li key={item.label} className="flex items-center gap-2 text-caption">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-4 w-6 border border-ink"
+                    style={{ backgroundColor: item.colour }}
+                  />
+                  {item.label}
+                </li>
+              ))}
+              <li className="flex items-center gap-2 text-caption">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-4 w-6 border border-ink"
+                  style={{ backgroundColor: NO_DATA_COLOUR }}
+                />
+                No figure to compare
+              </li>
+            </ul>
+            <p className="mt-2 text-caption text-muted">
+              A difference shows two methods disagree. It does not show which figure is closer. The
+              interval covers model error only.
+            </p>
+            {/* Provisional credit: see MDB_CREDIT_PROVISIONAL in lib/privateMap.ts. */}
+            <p data-map-credit className="mt-2 text-caption text-muted">
+              {MDB_CREDIT_PROVISIONAL}. Outlines are simplified and are not a boundary product.
+            </p>
+          </section>
+        </div>
+      </div>
     </div>
   )
 }
@@ -440,39 +506,5 @@ function Banner() {
     >
       {BANNER}
     </p>
-  )
-}
-
-/** One ward's figures. The estimate and the Stats SA figure are labelled apart (W1, W2). */
-function WardFigures({ ward, logError }: { ward: WardRecord; logError?: number }) {
-  return (
-    <dl className="space-y-1 text-caption">
-      <div>
-        <dt className="font-semibold">
-          Ward {ward.ward_number}, {ward.municipality_name} (code {ward.ward_code})
-        </dt>
-      </div>
-      <div>
-        <dt className="inline font-semibold">Model estimate, 2022: </dt>
-        <dd className="inline">
-          {estimateText(ward)} ({INTERVAL_LABEL} {intervalText(ward)})
-        </dd>
-      </div>
-      <div>
-        <dt className="inline font-semibold">Stats SA ward-level estimate, 2022: </dt>
-        <dd className="inline">{statssaText(ward)}</dd>
-      </div>
-      <div>
-        <dt className="inline font-semibold">Estimate minus Stats SA figure: </dt>
-        <dd className="inline">{differenceText(ward)}</dd>
-      </div>
-      {logError !== undefined && (
-        <div>
-          <dt className="inline font-semibold">National model, held out, minus Stats SA figure: </dt>
-          <dd className="inline">{residualText(logError)}</dd>
-        </div>
-      )}
-      <div className="text-muted">Two methods differ here. This does not show which is closer.</div>
-    </dl>
   )
 }

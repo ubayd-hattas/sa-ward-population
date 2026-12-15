@@ -1,32 +1,51 @@
-// Pure helpers for the private ward map (task T5.4m, decision P11): reading the two private
-// files, joining them on ward_id, and colouring wards. Nothing here touches the network or the
-// DOM, so the tests can run it in plain Node.
+// Pure helpers for the private ward map (tasks T5.4m and G9, decisions L2, W12, P11): reading
+// the outline files, joining them to the site's ward index on ward_id, and colouring wards.
+// Nothing here touches the network or the DOM, so the tests can run it in plain Node.
 //
 // Wording follows docs/responsible-ai.md: a difference shows two methods disagree. It does not
-// show which one is closer, so the colours say "above" and "below", never fault.
+// show which one is closer, so the classes say "above" and "below", never fault. Wards are
+// never ranked (W3): the colour key lists classes of difference with no counts, and every list
+// of wards is in ward code order.
 
-export const INTERVAL_LABEL = '90% interval' // the level the export rounds outward from
+import type { Ward } from './wards'
 
-export interface WardRecord {
-  ward_code: string
-  boundary_year: number
-  ward_number: number
-  municipality_name: string
-  district_code: string
-  estimate: number
-  interval_low: number
-  interval_high: number
-  statssa_figure: number
-  difference: number
-  difference_pct: number | null
+// PROVISIONAL credit (decisions W12, L2). MDB's reply is not filed, so the wording MDB asked
+// for is unknown. This plain line stands in until the reply is quoted in docs/data-sources.md
+// and its terms are recorded. Replace it with MDB's own wording then. Do not invent terms.
+export const MDB_CREDIT_PROVISIONAL = 'Ward boundaries: Municipal Demarcation Board'
+
+export const INTERVAL_LABEL = '90% interval'
+
+export type Bounds = [number, number, number, number]
+
+export interface ProvinceEntry {
+  province: string
+  file: string
+  wards: number
+  bytes: number
+  bounds: Bounds
 }
 
-export interface EstimatesFile {
-  title: string
-  pilot_notice: string
-  disclaimer: string
-  statssa_source: string
-  wards: WardRecord[]
+export interface OutlineIndex {
+  boundary_year: number
+  tolerance_m: number
+  provinces: ProvinceEntry[]
+}
+
+export interface OutlineProperties {
+  ward_id: string
+  boundary_year: number
+}
+
+export interface OutlineFeature {
+  type: 'Feature'
+  properties: OutlineProperties
+  geometry: { type: 'Polygon' | 'MultiPolygon'; coordinates: unknown }
+}
+
+export interface OutlineCollection {
+  type: 'FeatureCollection'
+  features: OutlineFeature[]
 }
 
 /** One ward's out-of-fold log error: ln(model estimate) minus ln(Stats SA figure). */
@@ -43,24 +62,7 @@ export interface ResidualsFile {
   wards: ResidualRecord[]
 }
 
-export interface OutlineProperties {
-  ward_id: string
-  boundary_year: number
-  area_km2: number
-}
-
-export interface OutlineFeature {
-  type: 'Feature'
-  properties: OutlineProperties
-  geometry: { type: 'Polygon' | 'MultiPolygon'; coordinates: unknown }
-}
-
-export interface OutlineCollection {
-  type: 'FeatureCollection'
-  features: OutlineFeature[]
-}
-
-export type ColourMode = 'difference' | 'density' | 'residual'
+export type ColourMode = 'difference' | 'residual'
 
 export class MapDataError extends Error {
   constructor(message: string) {
@@ -76,41 +78,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const isNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 
-function parseWard(value: unknown, index: number): WardRecord {
-  if (!isRecord(value)) throw new MapDataError(`wards[${index}] is not an object`)
-  const text = ['ward_code', 'municipality_name', 'district_code']
-  const numbers = [
-    'boundary_year',
-    'ward_number',
-    'estimate',
-    'interval_low',
-    'interval_high',
-    'statssa_figure',
-    'difference',
-  ]
-  for (const key of text) {
-    if (typeof value[key] !== 'string') throw new MapDataError(`wards[${index}].${key} is not text`)
+export function parseIndex(value: unknown): OutlineIndex {
+  if (!isRecord(value) || !Array.isArray(value.provinces) || value.boundary_year !== 2020) {
+    throw new MapDataError('the outline index has no provinces list or is not on 2020 wards')
   }
-  for (const key of numbers) {
-    if (!isNumber(value[key])) throw new MapDataError(`wards[${index}].${key} is not a number`)
+  for (const [i, entry] of value.provinces.entries()) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.province !== 'string' ||
+      typeof entry.file !== 'string' ||
+      !isNumber(entry.wards) ||
+      !isNumber(entry.bytes) ||
+      !Array.isArray(entry.bounds) ||
+      entry.bounds.length !== 4 ||
+      !entry.bounds.every(isNumber)
+    ) {
+      throw new MapDataError(`provinces[${i}] lacks a province, file, ward count, size or bounds`)
+    }
   }
-  if (value.difference_pct !== null && !isNumber(value.difference_pct)) {
-    throw new MapDataError(`wards[${index}].difference_pct is not a number or null`)
-  }
-  if (value.boundary_year !== 2020) throw new MapDataError(`wards[${index}] is not on 2020 wards`)
-  return value as unknown as WardRecord
-}
-
-export function parseEstimates(value: unknown): EstimatesFile {
-  if (!isRecord(value) || !Array.isArray(value.wards)) {
-    throw new MapDataError('the ward estimates file has no wards list')
-  }
-  for (const key of ['title', 'pilot_notice', 'disclaimer', 'statssa_source']) {
-    if (typeof value[key] !== 'string') throw new MapDataError(`the ward estimates file has no ${key}`)
-  }
-  const wards = value.wards.map(parseWard)
-  if (wards.length === 0) throw new MapDataError('the ward estimates file has no wards')
-  return { ...(value as unknown as EstimatesFile), wards }
+  if (value.provinces.length === 0) throw new MapDataError('the outline index lists no provinces')
+  return value as unknown as OutlineIndex
 }
 
 export function parseOutlines(value: unknown): OutlineCollection {
@@ -120,13 +107,8 @@ export function parseOutlines(value: unknown): OutlineCollection {
   if (value.features.length === 0) throw new MapDataError('the outline file has no wards')
   for (const [i, feature] of value.features.entries()) {
     const props: unknown = isRecord(feature) ? feature.properties : null
-    if (
-      !isRecord(props) ||
-      typeof props.ward_id !== 'string' ||
-      props.boundary_year !== 2020 ||
-      !isNumber(props.area_km2)
-    ) {
-      throw new MapDataError(`outline ${i} lacks a string ward_id, boundary_year 2020 or area_km2`)
+    if (!isRecord(props) || typeof props.ward_id !== 'string' || props.boundary_year !== 2020) {
+      throw new MapDataError(`outline ${i} lacks a string ward_id or boundary_year 2020`)
     }
   }
   return value as unknown as OutlineCollection
@@ -153,26 +135,6 @@ export function parseResiduals(value: unknown): ResidualsFile {
   }
   if (value.wards.length === 0) throw new MapDataError('the residuals file has no wards')
   return value as unknown as ResidualsFile
-}
-
-export interface Joined {
-  collection: OutlineCollection
-  byCode: Map<string, WardRecord>
-  /** Log error per ward code. Empty when the residuals file was not built. */
-  residuals: Map<string, number>
-  /** Outlines with no ward record. They are drawn grey and counted, never dropped silently. */
-  unmatched: number
-}
-
-export function join(
-  collection: OutlineCollection,
-  estimates: EstimatesFile,
-  residuals?: ResidualsFile | null,
-): Joined {
-  const byCode = new Map(estimates.wards.map((ward) => [ward.ward_code, ward]))
-  const unmatched = collection.features.filter((f) => !byCode.has(f.properties.ward_id)).length
-  const logErrors = new Map((residuals?.wards ?? []).map((ward) => [ward.ward_code, ward.log_error]))
-  return { collection, byCode, residuals: logErrors, unmatched }
 }
 
 // Colour scales -----------------------------------------------------------------------------
@@ -207,8 +169,6 @@ export const RESIDUAL_CLASSES: Class[] = [
   { from: Math.log(1.25), colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
 ]
 
-const DENSITY_COLOURS = ['#edf8fb', '#b3cde3', '#8c96c6', '#8856a7', '#810f7c']
-
 export function classIndex(value: number, classes: readonly Class[]): number {
   let found = 0
   for (const [i, item] of classes.entries()) {
@@ -217,114 +177,63 @@ export function classIndex(value: number, classes: readonly Class[]): number {
   return found
 }
 
-function roundedLabel(value: number): string {
-  const magnitude = value >= 1000 ? 100 : value >= 100 ? 10 : 1
-  return (Math.round(value / magnitude) * magnitude).toLocaleString('en-ZA')
-}
-
-/** Five equal-count classes of people per km2, with the breaks written in the labels. */
-export function densityClasses(densities: readonly number[]): Class[] {
-  const sorted = [...densities].filter(isNumber).sort((a, b) => a - b)
-  if (sorted.length === 0) return []
-  const at = (fraction: number): number =>
-    sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))] ?? 0
-  const breaks = [0.2, 0.4, 0.6, 0.8].map(at)
-  const names = breaks.map(roundedLabel)
-  return DENSITY_COLOURS.map((colour, i) => ({
-    from: i === 0 ? -Infinity : (breaks[i - 1] ?? 0),
-    colour,
-    label:
-      i === 0
-        ? `Fewer than ${names[0]} people per km2`
-        : i === DENSITY_COLOURS.length - 1
-          ? `${names[i - 1]} or more people per km2`
-          : `${names[i - 1]} to ${names[i]} people per km2`,
-  }))
-}
-
-export function densityOf(ward: WardRecord, areaKm2: number): number {
-  return areaKm2 > 0 ? ward.estimate / areaKm2 : 0
-}
-
 export interface Scale {
   classes: Class[]
-  colourOf: (code: string, areaKm2: number) => string
+  /** The colour of one ward. A ward with nothing to compare gets NO_DATA_COLOUR. */
+  colourOf: (wardId: string) => string
 }
 
-export function buildScale(mode: ColourMode, joined: Joined): Scale {
+export function buildScale(
+  mode: ColourMode,
+  wards: ReadonlyMap<string, Ward>,
+  residuals: ReadonlyMap<string, number>,
+): Scale {
   if (mode === 'residual') {
     return {
       classes: RESIDUAL_CLASSES,
-      colourOf: (code) => {
-        const logError = joined.residuals.get(code)
+      colourOf: (id) => {
+        const logError = residuals.get(id)
         if (logError === undefined) return NO_DATA_COLOUR
         return RESIDUAL_CLASSES[classIndex(logError, RESIDUAL_CLASSES)]?.colour ?? NO_DATA_COLOUR
       },
     }
   }
-  if (mode === 'difference') {
-    return {
-      classes: DIFFERENCE_CLASSES,
-      colourOf: (code) => {
-        const ward = joined.byCode.get(code)
-        if (!ward || ward.difference_pct === null) return NO_DATA_COLOUR
-        return DIFFERENCE_CLASSES[classIndex(ward.difference_pct, DIFFERENCE_CLASSES)]?.colour ?? NO_DATA_COLOUR
-      },
-    }
-  }
-  const densities = joined.collection.features.flatMap((f) => {
-    const ward = joined.byCode.get(f.properties.ward_id)
-    return ward ? [densityOf(ward, f.properties.area_km2)] : []
-  })
-  const classes = densityClasses(densities)
   return {
-    classes,
-    colourOf: (code, areaKm2) => {
-      const ward = joined.byCode.get(code)
-      if (!ward) return NO_DATA_COLOUR
-      return classes[classIndex(densityOf(ward, areaKm2), classes)]?.colour ?? NO_DATA_COLOUR
+    classes: DIFFERENCE_CLASSES,
+    colourOf: (id) => {
+      const ward = wards.get(id)
+      if (!ward || ward.differencePct === null) return NO_DATA_COLOUR
+      return (
+        DIFFERENCE_CLASSES[classIndex(ward.differencePct, DIFFERENCE_CLASSES)]?.colour ??
+        NO_DATA_COLOUR
+      )
     },
   }
 }
 
-/** The outlines with a `fill` property added, for the map's paint expression. */
-export function colouredCollection(joined: Joined, scale: Scale): OutlineCollection {
+/** All the provinces' outlines in one collection, each with a `fill` property for the paint. */
+export function colouredCollection(
+  collections: readonly OutlineCollection[],
+  scale: Scale,
+): OutlineCollection {
   return {
     type: 'FeatureCollection',
-    features: joined.collection.features.map((feature) => ({
-      ...feature,
-      properties: {
-        ...feature.properties,
-        fill: scale.colourOf(feature.properties.ward_id, feature.properties.area_km2),
-      },
-    })),
+    features: collections.flatMap((collection) =>
+      collection.features.map((feature) => ({
+        ...feature,
+        properties: { ...feature.properties, fill: scale.colourOf(feature.properties.ward_id) },
+      })),
+    ),
   }
 }
 
+/** How many wards the site lists that no loaded outline file draws. Counted, never dropped. */
+export function undrawn(wards: readonly Ward[], collections: readonly OutlineCollection[]): number {
+  const drawn = new Set(collections.flatMap((c) => c.features.map((f) => f.properties.ward_id)))
+  return wards.filter((ward) => !drawn.has(ward.id)).length
+}
+
 // Text --------------------------------------------------------------------------------------
-
-const people = (value: number): string => value.toLocaleString('en-ZA')
-
-export function signedPeople(value: number): string {
-  return value > 0 ? `+${people(value)}` : people(value)
-}
-
-export function signedPercent(fraction: number | null): string {
-  if (fraction === null) return 'not available'
-  const text = `${(fraction * 100).toFixed(1)}%`
-  return fraction > 0 ? `+${text}` : text
-}
-
-export const estimateText = (ward: WardRecord): string => people(ward.estimate)
-
-export const intervalText = (ward: WardRecord): string =>
-  `${people(ward.interval_low)} to ${people(ward.interval_high)}`
-
-export const statssaText = (ward: WardRecord): string => people(ward.statssa_figure)
-
-export function differenceText(ward: WardRecord): string {
-  return `${signedPeople(ward.difference)} (${signedPercent(ward.difference_pct)})`
-}
 
 /** A log error as a ratio to the Stats SA figure, with the log error itself. */
 export function residualText(logError: number | undefined): string {
@@ -335,16 +244,9 @@ export function residualText(logError: number | undefined): string {
   return `${ratio > 0 ? '+' : ''}${percent} (log error ${log})`
 }
 
-/** Case-insensitive match on municipality name, ward code, ward number or district. */
-export function matchesFilter(ward: WardRecord, query: string): boolean {
-  const needle = query.trim().toLowerCase()
-  if (needle === '') return true
-  return [ward.municipality_name, ward.ward_code, String(ward.ward_number), ward.district_code].some(
-    (field) => field.toLowerCase().includes(needle),
-  )
-}
+// Bounds ------------------------------------------------------------------------------------
 
-export function boundsOf(feature: OutlineFeature): [number, number, number, number] {
+export function boundsOf(feature: OutlineFeature): Bounds {
   let west = Infinity
   let south = Infinity
   let east = -Infinity
@@ -363,8 +265,7 @@ export function boundsOf(feature: OutlineFeature): [number, number, number, numb
   return [west, south, east, north]
 }
 
-export function collectionBounds(collection: OutlineCollection): [number, number, number, number] {
-  const boxes = collection.features.map(boundsOf)
+export function unionBounds(boxes: readonly Bounds[]): Bounds {
   return [
     Math.min(...boxes.map((b) => b[0])),
     Math.min(...boxes.map((b) => b[1])),

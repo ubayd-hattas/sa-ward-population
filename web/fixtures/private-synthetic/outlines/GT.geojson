@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","name":"synthetic_ward_outlines_2020_GT","private_notice":"SYNTHETIC TEST FIXTURE: invented squares, not real wards.","province":"GT","tolerance_m":250,"features":[{"type":"Feature","properties":{"ward_id":"99900010","boundary_year":2020},"geometry":{"type":"Polygon","coordinates":[[[28.0,-26.2],[28.3,-26.2],[28.3,-25.9],[28.0,-25.9],[28.0,-26.2]]]}}]}
