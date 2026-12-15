@@ -45,7 +45,7 @@ describe('figures.ts against docs/results.md (district_5fold block)', () => {
     const cells = pooledRow(primary)
     expect(cells[2]).toBe(String(FIGURES.pooled.wards))
     expect(cells[5]).toContain(`${FIGURES.pooled.coveragePercent}%`)
-    expect(cells[7].endsWith(`/ ${FIGURES.pooled.medianWidthPercent}%`)).toBe(true)
+    expect(cells[7]?.endsWith(`/ ${FIGURES.pooled.medianWidthPercent}%`)).toBe(true)
   })
 
   it('has the pooled leave-one-province-out coverage, and no other leave-one-province figure is used', () => {

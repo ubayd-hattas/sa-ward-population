@@ -99,7 +99,7 @@ describe('municipal sorting and filtering', () => {
   it('sorts by code or name and leaves the input alone', () => {
     expect(sortMunicipalities(rows, 'code').map((r) => r.code)).toEqual(['A', 'B'])
     expect(sortMunicipalities(rows, 'name').map((r) => r.name)).toEqual(['Alpha', 'Zulu'])
-    expect(rows[0].code).toBe('B')
+    expect(rows[0]?.code).toBe('B')
   })
   it('filters by name or code', () => {
     expect(filterMunicipalities(rows, 'zul')).toHaveLength(1)

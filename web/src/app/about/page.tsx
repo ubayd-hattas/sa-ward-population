@@ -1,14 +1,14 @@
 import type { Metadata } from 'next'
-import { loadManifest, loadResults } from '@/lib/results'
+import Link from 'next/link'
+import { loadManifest } from '@/lib/site'
 
 export const metadata: Metadata = {
-  title: 'About: 2022 ward population model estimates, Western Cape pilot',
+  title: 'About: 2022 ward population model estimates, South Africa',
 }
 
 export default function AboutPage() {
-  const results = loadResults()
   const manifest = loadManifest()
-  const resultsHash = manifest.files['results.json']
+  const wardHash = manifest.files['ward_estimates_2022.csv']
 
   return (
     <div className="prose-page">
@@ -24,20 +24,19 @@ export default function AboutPage() {
         <li>It is not an official statistic and not a Stats SA product.</li>
         <li>It is not a current population figure. Everything here describes 2022.</li>
         <li>
-          Its pilot figures are not the project&rsquo;s accuracy. See the pilot notice at the top
-          of each page.
+          It does not say which figure is closer. Where the model and Stats SA differ, two
+          methods disagree.
         </li>
       </ul>
 
       <h2>Status</h2>
       <p>
-        This is a preview of the Western Cape pilot. It is not indexed by search engines and is
-        not announced or linked from other sites. The release shown is {manifest.model_version},
-        written {manifest.written}.
-        {resultsHash ? (
+        This site is not indexed by search engines and is not announced or linked from other
+        sites. The release shown is {manifest.release_version}, written {manifest.written}.
+        {wardHash ? (
           <>
-            {' '}The SHA-256 of its results file is{' '}
-            <code className="break-all font-mono text-caption">{resultsHash}</code>.
+            {' '}The SHA-256 of its ward table (CSV) is{' '}
+            <code className="break-all font-mono text-caption">{wardHash}</code>.
           </>
         ) : null}
       </p>
@@ -93,8 +92,9 @@ export default function AboutPage() {
 
       <h2>Data this site reads</h2>
       <p>
-        The site is built from two public release files, a results file and a manifest. It
-        carries no ward table and no boundary data.
+        The site is built from the public release files: the ward and municipal tables and the
+        manifest. It carries no boundary data. The files are on the{' '}
+        <Link href="/downloads/" className="link">downloads page</Link>.
       </p>
 
       <h2>Author and contact</h2>
@@ -113,9 +113,9 @@ export default function AboutPage() {
         >
           uhattas@gmail.com
         </a>
-        . The pilot is quiet and not for general sharing yet.
+        . The site is quiet and not for general sharing yet.
       </p>
-      <p className="text-caption text-muted">{results.disclaimer}</p>
+      <p className="text-caption text-muted">{manifest.disclaimer}</p>
     </div>
   )
 }

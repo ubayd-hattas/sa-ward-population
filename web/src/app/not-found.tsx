@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 export const metadata: Metadata = {
-  title: 'Page not found: 2022 ward population model estimates, Western Cape pilot',
+  title: 'Page not found: 2022 ward population model estimates, South Africa',
 }
 
 export default function NotFound() {
@@ -12,7 +12,11 @@ export default function NotFound() {
       <p className="mt-4">
         There is no such page. Go to the{' '}
         <Link href="/" className="link">
-          results
+          overview
+        </Link>{' '}
+        or{' '}
+        <Link href="/wards/" className="link">
+          find a ward
         </Link>
         .
       </p>
