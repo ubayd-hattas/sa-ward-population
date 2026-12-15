@@ -639,6 +639,8 @@ Each level has its own quantile models and its own adjustment, so a ward's narro
 
 Wards whose band a negative adjustment emptied, set to its midpoint (50% / 80% / 90%): 0 / 0 / 0. Wards with an end moved out to the estimate (50% / 80% / 90%): 277 / 9 / 2. Coverage before widening counts a ward inside the adjusted band alone, before either step, with an emptied band covering no ward. Both steps only widen an interval, so the published coverage is never below it.
 
+Width of the 90% intervals, as a share of the model estimate, over all 4468 wards: median 100%. For 10% of wards the interval is wider than 185% of the estimate, and for 1% wider than 996%. The widest interval is 34.8 times as wide as its estimate. The percentiles are interpolated between wards.
+
 The interval covers model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself. A difference between a model estimate and Stats SA's figure shows that two methods disagree. It does not show which is closer.
 <!-- national_intervals:district_5fold:end -->
 
@@ -699,6 +701,8 @@ Each level has its own quantile models and its own adjustment, so a ward's narro
 Wards whose band a negative adjustment emptied, set to its midpoint (50% / 80% / 90%): 0 / 0 / 0. Wards with an end moved out to the estimate (50% / 80% / 90%): 223 / 18 / 2. Coverage before widening counts a ward inside the adjusted band alone, before either step, with an emptied band covering no ward. Both steps only widen an interval, so the published coverage is never below it.
 
 Each fold here is one province, so the fold rows repeat the province rows.
+
+Width of the 90% intervals, as a share of the model estimate, over all 4468 wards: median 110%. For 10% of wards the interval is wider than 207% of the estimate, and for 1% wider than 682%. The widest interval is 23.3 times as wide as its estimate. The percentiles are interpolated between wards.
 
 The interval covers model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself. A difference between a model estimate and Stats SA's figure shows that two methods disagree. It does not show which is closer.
 <!-- national_intervals:province_lopo:end -->
