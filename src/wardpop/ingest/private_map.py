@@ -68,7 +68,7 @@ def read_ward_geometry(wards_path: Path, ward_ids: Collection[str]) -> pl.DataFr
     missing = sorted(set(wanted) - set(validated["ward_id"].to_list()))
     if missing:
         raise PrivateMapError(
-            f"{len(missing)} pilot wards have no 2020 geometry, for example {missing[0]}"
+            f"{len(missing)} wards have no 2020 geometry, for example {missing[0]}"
         )
     return validated
 
@@ -189,7 +189,7 @@ def read_residuals(errors_dir: Path, ward_ids: Collection[str], scheme: str) -> 
     missing = sorted(set(wanted) - set(frame["ward_id"].to_list()))
     if missing or frame["ward_id"].n_unique() != frame.height:
         raise PrivateMapError(
-            f"{len(missing)} pilot wards have no log error in {path.name}"
+            f"{len(missing)} wards have no log error in {path.name}"
             + (f", for example {missing[0]}" if missing else "")
         )
     if not all(math.isfinite(v) for v in frame["log_error"].to_list()):
