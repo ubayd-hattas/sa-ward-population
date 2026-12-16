@@ -345,6 +345,27 @@ WARD_RESIDUALS = pa.DataFrameSchema(
     name="ward_residuals",
 )
 
+# Point errors of the national model per held-out province, leave one province out, beside the
+# same province's error on district folds (G10a, R2 item 1). Written into docs/results.md by
+# `evaluate.province_lopo`. One row per province, in province code order (W3).
+PROVINCE_LOPO_ERRORS = pa.DataFrameSchema(
+    {
+        "province_code": pa.Column(pl.String, pa.Check.str_length(min_value=1), unique=True),
+        "province": pa.Column(pl.String, pa.Check.str_length(min_value=1), unique=True),
+        "wards": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "median_abs_pct_error": pa.Column(pl.Float64, pa.Check.in_range(0, float("inf"))),
+        "mean_signed_log_error": pa.Column(
+            pl.Float64, [pa.Check.gt(float("-inf")), pa.Check.lt(float("inf"))]
+        ),
+        "municipalities": pa.Column(pl.Int64, pa.Check.ge(1)),
+        "median_abs_municipal_error": pa.Column(pl.Float64, pa.Check.in_range(0, float("inf"))),
+        "district_median_abs_pct_error": pa.Column(pl.Float64, pa.Check.in_range(0, float("inf"))),
+    },
+    strict=True,
+    ordered=True,
+    name="province_lopo_errors",
+)
+
 # Ward metrics of the national model per group (task T3.5). `grouping` is the settlement type,
 # the province, or the settlement type as published (types under the minimum pooled, M25).
 ERROR_GROUPS = pa.DataFrameSchema(

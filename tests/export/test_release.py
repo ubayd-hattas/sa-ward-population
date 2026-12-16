@@ -959,6 +959,7 @@ def test_schema_text_for_r3_should_change_4_5_and_8(
     columns = {c["name"]: c for c in schema["tables"]["ward_estimates"]["columns"]}
     for name in ("interval_low", "interval_high"):
         assert "do not add up to a municipal interval" in columns[name]["description"]
+        assert release.INTERVAL_NOTE in columns[name]["description"]  # G10a, R3 recheck
     manifest = schema["files"]["manifest.json"]["properties"]
     coverage = manifest["metrics"]["properties"]["interval_coverage"]["items"]
     assert "unrounded" in coverage["description"]

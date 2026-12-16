@@ -238,8 +238,9 @@ COLUMNS: tuple[Column, ...] = (
         "interval_low",
         "integer",
         "people",
-        "Low end of the 90% prediction interval for estimate, rounded down. Covers model "
-        "uncertainty only. At least 1: a ward's interval never reaches 0 people. Ward "
+        "Low end of the 90% prediction interval for estimate, rounded down. "
+        + INTERVAL_NOTE
+        + " At least 1: a ward's interval never reaches 0 people. Ward "
         "interval ends do not add up to a municipal interval: summed over a municipality's "
         "wards they give a far wider range.",
         extra=(("minimum", 1),),
@@ -248,9 +249,10 @@ COLUMNS: tuple[Column, ...] = (
         "interval_high",
         "integer",
         "people",
-        "High end of the 90% prediction interval for estimate, rounded up. Ward interval "
-        "ends do not add up to a municipal interval: summed over a municipality's wards they "
-        "give a far wider range.",
+        "High end of the 90% prediction interval for estimate, rounded up. "
+        + INTERVAL_NOTE
+        + " Ward interval ends do not add up to a municipal interval: summed over a "
+        "municipality's wards they give a far wider range.",
         extra=(("minimum", 0),),
     ),
     Column(
