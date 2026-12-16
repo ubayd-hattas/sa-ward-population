@@ -693,6 +693,82 @@ def test_the_results_section_states_the_width_tail(district_run: quantile.Interv
     assert text in quantile.coverage_markdown(district_run)
 
 
+# The per-province table for leave one province out (G10a, R2 item 1) ------------------------
+
+
+def _province_coverage() -> pl.DataFrame:
+    """Province rows in code order. Names run against the alphabet and coverage and width are
+    in no order, so a sort by either would move the rows."""
+    provinces = [
+        ("Western Cape", 600, 0.95, 0.80),  # code 1
+        ("Northern Cape", 100, 0.70, 2.50),  # code 2
+        ("Free State", 300, 0.88, 1.10),  # code 3
+        ("Eastern Cape", 400, 0.91, 0.60),  # code 4
+    ]
+    rows = []
+    for name, wards, coverage, width in provinces:
+        for level in (0.5, 0.8, 0.9):
+            rows.append(
+                {
+                    "scheme": "province_lopo",
+                    "grouping": "province",
+                    "group": name,
+                    "level": level,
+                    "wards": wards,
+                    "covered": round(wards * coverage) if level == 0.9 else wards // 2,
+                    "below": 0,
+                    "above": wards - (round(wards * coverage) if level == 0.9 else wards // 2),
+                    "coverage": coverage if level == 0.9 else 0.5,
+                    "coverage_before_widening": 0.4,
+                    "median_width_pct": width if level == 0.9 else 0.1,
+                    "calibration_wards": None,
+                    "adjustment_log": None,
+                }
+            )
+    return pl.DataFrame(rows, schema=quantile.COVERAGE_COLUMNS)
+
+
+def test_the_province_table_keeps_code_order_and_the_90_level() -> None:
+    table = quantile.province_table(_province_coverage())
+    assert table.columns == ["province", "wards", "coverage", "median_width_pct"]
+    assert table["province"].to_list() == [
+        "Western Cape",
+        "Northern Cape",
+        "Free State",
+        "Eastern Cape",
+    ]  # code order: not alphabetical, not by coverage, not by width (W3)
+    assert table["wards"].to_list() == [600, 100, 300, 400]
+    assert table["coverage"].to_list() == [0.95, 0.70, 0.88, 0.91]
+    assert table["median_width_pct"].to_list() == [0.80, 2.50, 1.10, 0.60]
+
+
+def test_the_province_table_markdown_has_one_row_per_province_unranked() -> None:
+    run = quantile.IntervalRun(_province_coverage(), {}, Path("unused"))
+    lines = quantile.province_markdown(run).splitlines()
+    assert lines[0].startswith("| Held-out province | Wards |")
+    assert lines[2:] == [
+        "| Western Cape | 600 | 95.0% | 80% |",
+        "| Northern Cape | 100 | 70.0% | 250% |",
+        "| Free State | 300 | 88.0% | 110% |",
+        "| Eastern Cape | 400 | 91.0% | 60% |",
+    ]
+
+
+def test_the_province_table_refuses_missing_rows_and_bad_figures() -> None:
+    with pytest.raises(quantile.IntervalError, match="no province rows"):
+        quantile.province_table(_province_coverage().filter(pl.col("grouping") != "province"))
+    good = quantile.province_table(_province_coverage())
+    schemas.NATIONAL_PROVINCE_TABLE.validate(good)
+    with pytest.raises(pandera.errors.SchemaError):
+        schemas.NATIONAL_PROVINCE_TABLE.validate(good.with_columns(pl.lit(1.2).alias("coverage")))
+    with pytest.raises(pandera.errors.SchemaError):
+        schemas.NATIONAL_PROVINCE_TABLE.validate(
+            good.with_columns(pl.lit("Free State").alias("province"))
+        )
+    with pytest.raises(pandera.errors.SchemaError):
+        schemas.NATIONAL_PROVINCE_TABLE.validate(good.with_columns(pl.lit(0).alias("wards")))
+
+
 # The method is pinned -----------------------------------------------------------------------
 
 
@@ -967,6 +1043,10 @@ def test_train_national_intervals_writes_the_results_sections(national_files: pl
     assert "| Western Cape |" in district
     assert "| High-rise or apartment |" in district
     assert "fold rows repeat the province rows" in province
+    assert "| Held-out province | Wards |" in province
+    assert "| Held-out province | Wards |" not in district
+    for name in PROVINCE_NAMES.values():
+        assert f"| {name} | " in province
     for text in (district, province):
         assert "model error only" in text
         assert "guarantee" not in text.lower()  # review checklist C6
