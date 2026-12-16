@@ -35,6 +35,9 @@ const DATA_FOLDER = '/private-map'
 // Copied beside the build by scripts/private-map-lib.mjs: MapLibre's drawing worker, same origin.
 const WORKER_URL = '/map-worker/maplibre-gl-worker.mjs'
 const BANNER = 'Private view: contains MDB ward geometry, do not publish or share'
+const ZOOM_BUTTON_CSS = '.maplibregl-ctrl-group button{width:44px;height:44px}'
+const MAP_LABEL =
+  "Map of South Africa's wards, coloured by the model estimate compared with Stats SA's ward-level estimate. The ward search beside it reaches every ward and its figures."
 
 interface Loaded {
   wards: Ward[]
@@ -184,7 +187,7 @@ export function PrivateMap() {
     let cancelled = false
     let map: MapLibreMap | null = null
     void import('maplibre-gl')
-      .then(({ Map: MapClass, setWorkerUrl }) => {
+      .then(({ Map: MapClass, NavigationControl, setWorkerUrl }) => {
         if (cancelled) return
         setWorkerUrl(WORKER_URL)
         map = new MapClass({
@@ -192,7 +195,8 @@ export function PrivateMap() {
           style: {
             version: 8,
             sources: {},
-            layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#f2f0ea' } }],
+            // A blue-grey, so the near-white "within 10%" and grey "no data" classes both stand out from it.
+            layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#bccbd5' } }],
           },
           bounds,
           fitBoundsOptions: { padding: 24 },
@@ -200,7 +204,10 @@ export function PrivateMap() {
           dragRotate: false,
           pitchWithRotate: false,
           fadeDuration: 0,
+          // MapLibre labels its canvas with this text, so it is the map's accessible name.
+          locale: { 'Map.Title': MAP_LABEL },
         })
+        map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
         map.touchZoomRotate.disableRotation()
         map.on('load', () => {
           if (!map) return
@@ -218,7 +225,10 @@ export function PrivateMap() {
             id: 'wards-line',
             type: 'line',
             source: 'wards',
-            paint: { 'line-color': '#595853', 'line-width': 0.4 },
+            paint: {
+              'line-color': '#4a4944',
+              'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 10, 1],
+            },
           })
           map.addLayer({
             id: 'ward-selected',
@@ -326,10 +336,10 @@ export function PrivateMap() {
 
       <div className="mt-6 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
         <div className="lg:sticky lg:top-4 lg:col-start-1 lg:row-start-1 lg:self-start">
+          {/* Zoom buttons at a 44px touch size; kept here so the public build carries no map CSS. */}
+          <style>{ZOOM_BUTTON_CSS}</style>
           <div
             ref={container}
-            role="img"
-            aria-label="Map of South Africa's wards, coloured by the model estimate compared with Stats SA's ward-level estimate. The search beside it reaches every ward and its figures."
             className="h-[420px] w-full rounded border border-rule sm:h-[540px] lg:h-[520px]"
           />
           {mapProblem && (
@@ -341,7 +351,11 @@ export function PrivateMap() {
             <p role="alert" className="mt-2 text-small text-bad">
               The outline file for {loaded.failed.map(provinceName).join(', ')} did not load, so those
               wards are listed but not drawn.{' '}
-              <button type="button" onClick={retry} className="underline">
+              <button
+                type="button"
+                onClick={retry}
+                className="inline-flex min-h-[44px] items-center px-2 underline"
+              >
                 Try again
               </button>
             </p>
@@ -355,7 +369,7 @@ export function PrivateMap() {
           <section aria-label="Colour key" className="mt-4">
             <h2 className="text-small font-semibold">
               {mode === 'residual'
-                ? "Held-out estimate compared with Stats SA's ward-level estimate"
+                ? "Held-out (out-of-fold) model estimate compared with Stats SA's ward-level estimate"
                 : "Model estimate compared with Stats SA's ward-level estimate"}
             </h2>
             <ul className="mt-2 space-y-1">
@@ -378,6 +392,12 @@ export function PrivateMap() {
                 No figure to compare
               </li>
             </ul>
+            {hasResiduals && (
+              <p className="mt-2 text-caption text-muted">
+                Every published model estimate is a held-out (out-of-fold) prediction, made by a model
+                that was not trained on that ward. The two colour modes therefore match.
+              </p>
+            )}
             <p className="mt-2 text-caption text-muted">
               A difference shows two methods disagree. It does not show which figure is closer. The
               interval covers model error only.

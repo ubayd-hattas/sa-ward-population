@@ -20,6 +20,8 @@ const PRIVATE_MAP_TEXT = [
   [/NEXT_PUBLIC_PRIVATE_MAP/, 'mentions the private-map flag'],
   [/MDB ward geometry/, 'holds the private banner text'],
   [/coordinates\s*:\s*\[/, 'has an unquoted coordinates list'],
+  [/\/private-map\//, 'mentions the private-map data folder'],
+  [/outlines\/index/, 'mentions the outline index'],
 ]
 // The private constrained estimate (decision W14) appears nowhere: not in a file name, not in text.
 const CONSTRAINED = /constrained/i

@@ -139,7 +139,7 @@ export function parseResiduals(value: unknown): ResidualsFile {
 
 // Colour scales -----------------------------------------------------------------------------
 
-export const NO_DATA_COLOUR = '#c9c7c0'
+export const NO_DATA_COLOUR = '#a3a199'
 
 export interface Class {
   /** Lower bound, inclusive. The first class has no lower bound. */
@@ -153,7 +153,7 @@ export interface Class {
 export const DIFFERENCE_CLASSES: Class[] = [
   { from: -Infinity, colour: '#5e3c99', label: 'Estimate more than 25% below the Stats SA figure' },
   { from: -0.25, colour: '#b2abd2', label: 'Estimate 10% to 25% below' },
-  { from: -0.1, colour: '#f1efe9', label: 'Within 10% of the Stats SA figure' },
+  { from: -0.1, colour: '#f7f7f7', label: 'Within 10% of the Stats SA figure' },
   { from: 0.1, colour: '#fdb863', label: 'Estimate 10% to 25% above' },
   { from: 0.25, colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
 ]
@@ -164,7 +164,7 @@ export const DIFFERENCE_CLASSES: Class[] = [
 export const RESIDUAL_CLASSES: Class[] = [
   { from: -Infinity, colour: '#5e3c99', label: 'Estimate more than 25% below the Stats SA figure' },
   { from: Math.log(0.75), colour: '#b2abd2', label: 'Estimate 10% to 25% below' },
-  { from: Math.log(0.9), colour: '#f1efe9', label: 'Within 10% of the Stats SA figure' },
+  { from: Math.log(0.9), colour: '#f7f7f7', label: 'Within 10% of the Stats SA figure' },
   { from: Math.log(1.1), colour: '#fdb863', label: 'Estimate 10% to 25% above' },
   { from: Math.log(1.25), colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
 ]

@@ -243,6 +243,8 @@ describe('checkOut', () => {
     ['page.txt', 'Private view: contains MDB ward geometry, do not publish', 'private banner text'],
     ['chunk.js', 'var g={type:"Polygon",coordinates:[[[1,2]]]}', 'unquoted coordinates list'],
     ['chunk.js', 'var g={coordinates : [1]}', 'unquoted coordinates list'],
+    ['page.html', '<p>fetch /private-map/outlines/WC</p>', 'private-map data folder'],
+    ['chunk.js', 'fetch("x/outlines/index.json")', 'outline index'],
   ])('refuses %s holding %s', (name, text, why) => {
     put(name, text)
     expect(checkOut(out).join('\n')).toContain(why)

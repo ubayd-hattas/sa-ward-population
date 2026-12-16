@@ -219,4 +219,18 @@ describe('what can reach the map code', () => {
     const links = files.filter((f) => /['"`]\/map\/?['"`#]/.test(text(f))).map(rel)
     expect(links).toEqual([])
   })
+
+  it('keeps the near-white class and the no-data grey off the map background colour', () => {
+    const component = text(path.join(SRC, 'components', 'PrivateMap.tsx'))
+    const background = /'background-color': '(#[0-9a-f]{6})'/i.exec(component)?.[1]
+    expect(background).toBeDefined()
+    const colours = [...DIFFERENCE_CLASSES.map((c) => c.colour), NO_DATA_COLOUR]
+    expect(colours).not.toContain(background)
+  })
+
+  it('does not put an image role over the focusable map canvas, and adds zoom buttons', () => {
+    const component = text(path.join(SRC, 'components', 'PrivateMap.tsx'))
+    expect(component).not.toMatch(/role="img"/)
+    expect(component).toMatch(/new NavigationControl\(/)
+  })
 })
