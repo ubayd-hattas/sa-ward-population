@@ -876,6 +876,15 @@ def train(
             meta, path = run.meta, run.path
             label = NATIONAL_LABELS.get(scheme, scheme)
             key, table = results_key(scheme), national_markdown(run)
+            if scheme == "province_lopo":
+                # Per-province point errors beside the district-fold ones (G10a, R2 item 1).
+                from wardpop.evaluate.errors import ErrorsError
+                from wardpop.evaluate.province_lopo import province_lopo_markdown
+
+                try:
+                    table = "\n\n".join([table, province_lopo_markdown()])
+                except ErrorsError as err:
+                    raise BaselineError(str(err)) from err
         else:
             from wardpop.models.gbm import ModelError, run_model, shuffled_check_line
 

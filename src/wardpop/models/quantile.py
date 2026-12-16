@@ -943,40 +943,6 @@ def width_tail_markdown(run: IntervalRun) -> str:
     )
 
 
-def province_table(coverage: pl.DataFrame) -> pl.DataFrame:
-    """One row per held-out province for the 90% interval: wards, coverage, median width.
-
-    Rows keep the order of `coverage_table`'s province rows, which is province code order
-    (decision W3). Nothing here sorts by coverage or width. `median_width_pct` is a fraction
-    of the estimate, as in `coverage_table`.
-    """
-    rows = coverage.filter((pl.col("grouping") == "province") & (pl.col("level") == HEADLINE_LEVEL))
-    if rows.is_empty():
-        raise IntervalError("the stored coverage has no province rows at the 90% level")
-    table = rows.select(pl.col("group").alias("province"), "wards", "coverage", "median_width_pct")
-    validated: pl.DataFrame = schemas.NATIONAL_PROVINCE_TABLE.validate(table)
-    return validated
-
-
-def province_markdown(run: IntervalRun) -> str:
-    """The leave one province out table for results.md (G10a, R2 item 1).
-
-    Not part of `method_document`: it reads the stored coverage and changes no interval. Only
-    written for the province scheme, where each fold is one held-out province.
-    """
-    table = province_table(run.coverage)
-    lines = [
-        "| Held-out province | Wards | 90% interval: coverage | Median width, % of the estimate |",
-        "|---|---|---|---|",
-    ]
-    for row in table.iter_rows(named=True):
-        lines.append(
-            f"| {row['province']} | {row['wards']} | {_pct(row['coverage'])} | "
-            f"{100 * row['median_width_pct']:.0f}% |"
-        )
-    return "\n".join(lines)
-
-
 def coverage_markdown(run: IntervalRun) -> str:
     """The coverage tables and the sentences that must stand beside them (checklist C6).
 
@@ -1052,14 +1018,6 @@ def coverage_markdown(run: IntervalRun) -> str:
     ]
     if scheme == "province_lopo":
         parts += ["Each fold here is one province, so the fold rows repeat the province rows.", ""]
-        parts += [
-            "Per held-out province, 90% interval only, in province code order. Each row is "
-            "scored with no ward of that province used to train or adjust its intervals. "
-            "The rows are not ranked.",
-            "",
-            province_markdown(run),
-            "",
-        ]
     parts += [width_tail_markdown(run), ""]
     parts += [
         "The interval covers model error only. It does not cover uncertainty in Stats SA's "
