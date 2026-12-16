@@ -14,12 +14,14 @@ const FORBIDDEN_KEY =
 // The private ward map (decision P11) must leave no trace in out/: no route, no worker folder,
 // no data folder, no library, no flag name, no banner text, and no unquoted `coordinates: [`
 // (the prose on /method says "its coordinates", which has no colon and bracket after it).
-const PRIVATE_MAP_FOLDERS = ['map', 'map-worker', 'private-map']
+const PRIVATE_MAP_FOLDERS = ['map', 'map-worker', 'private-map', 'outlines']
 const PRIVATE_MAP_TEXT = [
   [/maplibre/i, 'mentions maplibre'],
   [/NEXT_PUBLIC_PRIVATE_MAP/, 'mentions the private-map flag'],
   [/MDB ward geometry/, 'holds the private banner text'],
   [/coordinates\s*:\s*\[/, 'has an unquoted coordinates list'],
+  [/\/private-map\//, 'mentions the private-map data folder'],
+  [/outlines\/index/, 'mentions the outline index'],
 ]
 // The private constrained estimate (decision W14) appears nowhere: not in a file name, not in text.
 const CONSTRAINED = /constrained/i

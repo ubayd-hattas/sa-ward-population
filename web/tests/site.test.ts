@@ -98,13 +98,13 @@ describe('the normal build has no map (W12, P11)', () => {
 
   it('has no map route and no geometry or private-map data', () => {
     const names = allFiles.map((f) => path.relative(OUT, f).replaceAll('\\', '/').toLowerCase())
-    expect(names.filter((n) => /^(map|map-worker|private-map)\//.test(n))).toEqual([])
+    expect(names.filter((n) => /^(map|map-worker|private-map|outlines)\//.test(n))).toEqual([])
     expect(names.filter((n) => /\.(geojson|pmtiles|fgb|shp|gpkg|svg)$/.test(n))).toEqual([])
-    expect(names.filter((n) => /ward_residuals|wards_wc_simplified/.test(n))).toEqual([])
+    expect(names.filter((n) => /ward_residuals|wards_wc_simplified|outlines/.test(n))).toEqual([])
   })
 
   it('carries no MapLibre code, flag name or banner text in any file', () => {
-    const words = [/maplibre/i, /PRIVATE_MAP/, /private-map/i, /wards_wc_simplified/, /ward_residuals/, /MDB ward geometry/]
+    const words = [/maplibre/i, /PRIVATE_MAP/, /private-map/i, /wards_wc_simplified/, /ward_residuals/, /MDB ward geometry/, /outlines\/index/]
     const hits: string[] = []
     for (const file of allFiles.filter((f) => TEXT.test(f))) {
       const text = fs.readFileSync(file, 'utf-8')

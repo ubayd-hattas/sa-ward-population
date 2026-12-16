@@ -168,6 +168,8 @@ describe('checkOut', () => {
     'deep/er/WARDS.GeoJSON',
     'private-map/wards_wc_simplified.geojson',
     'data/wards_wc_simplified.geojson',
+    'outlines/WC.geojson',
+    'data/WC.geojson',
   ])('refuses %s anywhere in out/', (name) => {
     put(name, 'x')
     expect(checkOut(out).join('\n')).toContain(`${name}: file type is not allowed`)
@@ -217,7 +219,15 @@ describe('checkOut', () => {
     expect(checkOut(out)).toEqual([])
   })
 
-  it.each(['map/index.html', 'map-worker/w.mjs', 'private-map/x.txt', 'a/b/map/c.html', 'a/Private-Map/c.txt'])(
+  it.each([
+    'map/index.html',
+    'map-worker/w.mjs',
+    'private-map/x.txt',
+    'a/b/map/c.html',
+    'a/Private-Map/c.txt',
+    'outlines/index.json',
+    'a/Outlines/WC.txt',
+  ])(
     'refuses the private-map path %s',
     (name) => {
       put(name, 'x')
@@ -233,6 +243,8 @@ describe('checkOut', () => {
     ['page.txt', 'Private view: contains MDB ward geometry, do not publish', 'private banner text'],
     ['chunk.js', 'var g={type:"Polygon",coordinates:[[[1,2]]]}', 'unquoted coordinates list'],
     ['chunk.js', 'var g={coordinates : [1]}', 'unquoted coordinates list'],
+    ['page.html', '<p>fetch /private-map/outlines/WC</p>', 'private-map data folder'],
+    ['chunk.js', 'fetch("x/outlines/index.json")', 'outline index'],
   ])('refuses %s holding %s', (name, text, why) => {
     put(name, text)
     expect(checkOut(out).join('\n')).toContain(why)

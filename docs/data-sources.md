@@ -191,6 +191,43 @@ All three already rest on census inputs. When we compare against them we say so,
 | Azure for Students | $100 credit, no card. Sources disagree on validity (12 months on older pages, 90 and 180 days on the current student page). Deployed products are decommissioned when the credit ends. | PARTLY | Rejected as the API host. A portfolio link that dies when a credit expires is a bad trade. |
 | GitHub ([Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions), [Actions limits](https://docs.github.com/en/actions/reference/limits), [releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)) | Free plan, private repo: $12 a month of included Actions compute (about 2,000 Linux 2-core minutes at $0.006 a minute, my arithmetic), 500 MB artifact storage, 10 GB cache. Public repos: standard runners free. Jobs up to 6 hours, 20 concurrent jobs. Release files: each under 2 GiB, no limit on total release size or bandwidth. | VERIFIED (read 15 Nov 2026). GitHub Pages limits not checked. | CI runs take about 15 seconds, so private-repo minutes are not a constraint. The PMTiles and release files fit the per-file limit by a wide margin (to be measured). |
 
+## Ward outlines for the map (G9, 16 December 2026)
+
+`uv run python -m wardpop.ingest.outlines` reads the stored 2020 ward table (`data/interim/wards_2020.parquet`, which `wardpop ingest` made from the MDB 2020 ward shapefile) and writes one simplified outline file per province to `data/private-map/outlines/<PROVINCE>.geojson`, with an `index.json`, the out-of-fold log errors in `ward_residuals.json` and this table in `outline-sizes.md`. The folder is git-ignored and holds MDB geometry, so it is never committed, published or deployed (L2, W12). `data/raw` is not touched.
+
+The table below is the script's own output (the real run on 16 December 2026), not typed by hand. Sizes are in KB of 1,000 bytes. The area change compares each ward's outline, as written, with its stored `area_km2`.
+
+Simplification tolerance 250 m, coordinates rounded to 0.0001 degrees (about 11 m).
+
+| Province | Wards | File (KB) | Gzipped (KB) | Median area change | 95th percentile area change |
+|---|---|---|---|---|---|
+| WC | 406 | 268 | 55 | 1.5% | 14.9% |
+| EC | 710 | 704 | 153 | 0.5% | 7.8% |
+| NC | 232 | 207 | 47 | 0.4% | 19.4% |
+| FS | 319 | 278 | 61 | 1.6% | 16.9% |
+| KZN | 901 | 681 | 141 | 0.8% | 7.1% |
+| NW | 403 | 238 | 48 | 0.8% | 9.0% |
+| GT | 529 | 209 | 36 | 2.0% | 13.4% |
+| MP | 400 | 236 | 47 | 0.9% | 10.5% |
+| LIM | 568 | 381 | 78 | 0.6% | 4.6% |
+| All nine | 4,468 | 3,202 | 665 | | |
+
+**Why 250 m.** The script refuses any province file above 750 KB, so the largest province (Eastern Cape, 153 KB gzipped) loads in a few seconds on a slow phone connection. Measured on all nine provinces at one coordinate precision: 100 m gives 1.2 MB for the Eastern Cape, 150 m gives 952 KB, 200 m gives 807 KB and 250 m gives 704 KB. 250 m is the smallest of those that meets the budget. A coarser 500 m saves another 28% of the total (2,306 KB) but moves the median Western Cape ward's area by 3.4% and the 95th percentile ward's by 40%, so it was not taken.
+
+**What the outlines are good for.** Finding a ward and seeing roughly where it is. A small urban ward can lose a tenth or more of its area (the 95th percentile column), and neighbours are simplified one by one, so a thin gap or overlap can show along a shared edge. The source wards fail GEOS's coverage check in every province, so a simplifier that keeps shared edges identical cannot be used. They are not a boundary product and nothing should be measured from them.
+
+## Third-party code and assets on the site
+
+Recorded for R3 should change 9 and checklist E.6 (decision W12). Read on 16 December 2026 from the installed package, after `npm ci` in `web/`.
+
+| Asset | Version | Licence | Where the licence is |
+|---|---|---|---|
+| `maplibre-gl`, the map library behind the map route | 6.17.0, pinned exactly in `web/package.json` | BSD-3-Clause (the `license` field of the package) | `web/node_modules/maplibre-gl/LICENSE.txt` after `npm ci`; upstream, [`LICENSE.txt` in maplibre/maplibre-gl-js](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt); the package page is [npmjs.com/package/maplibre-gl/v/6.17.0](https://www.npmjs.com/package/maplibre-gl/v/6.17.0) |
+
+- The licence file holds MapLibre's own notice (copyright 2023, MapLibre contributors) and a second BSD-3-Clause notice for code taken from mapbox-gl-js v1.13 and earlier (copyright 2020, Mapbox).
+- BSD-3-Clause lets us use and redistribute the library, source or built, if we keep its copyright notice, the conditions and the disclaimer with any redistribution, and do not use MapLibre's name to endorse the site. If the map is ever served publicly, the licence text has to ship with it (for example on the about page). Today the map is built only on the laptop, so nothing is redistributed.
+- The map draws on a plain background. It loads no basemap tiles, no fonts and no sprites, so there is no other third-party asset to record. Its drawing worker is copied from `node_modules` next to the build, and nothing is fetched from a CDN.
+
 ## Still open
 
 Left after T0.4 (Sonnet, done 15 Nov 2026) and for T0.7 (Ubayd):
