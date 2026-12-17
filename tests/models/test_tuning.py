@@ -10,6 +10,7 @@ inner folds that ignore districts) each make the audit report a violation, so th
 import hashlib
 import json
 import math
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -751,6 +752,66 @@ def test_a_failed_shuffled_check_is_reported_even_if_results_cannot_be_written(
     assert result.exit_code == 1
     assert "shuffled-target check FAILED" in result.output
     assert "results not written" in result.output
+
+
+@pytest.fixture
+def lopo_files(national_files: pl.DataFrame) -> pl.DataFrame:
+    """The national setup plus stored baselines and a results block for province_lopo."""
+    predictions = config.PROCESSED_DIR / "predictions"
+    stored = baselines.out_of_fold(national_files, "province_lopo")
+    stored.write_parquet(predictions / "baselines_national_province_lopo.parquet")
+    shutil.copy(
+        predictions / "baselines_national_district_5fold.meta.json",
+        predictions / "baselines_national_province_lopo.meta.json",
+    )
+    (config.REPO_ROOT / "docs" / "results.md").write_text(
+        "x\n<!-- national:district_5fold:start -->\n<!-- national:district_5fold:end -->\n"
+        "<!-- national:province_lopo:start -->\n<!-- national:province_lopo:end -->\n",
+        encoding="utf-8",
+    )
+    return national_files
+
+
+def _province_lopo_block(doc: str) -> str:
+    start, end = "<!-- national:province_lopo:start -->", "<!-- national:province_lopo:end -->"
+    return doc.split(start, 1)[1].split(end, 1)[0]
+
+
+def test_train_province_lopo_puts_the_province_table_in_its_own_block(
+    lopo_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wardpop.evaluate import province_lopo
+
+    marker = "PROVINCE-LOPO-TABLE-MARKER"
+    monkeypatch.setattr(province_lopo, "province_lopo_markdown", lambda: marker)
+    result = CliRunner().invoke(
+        app, ["train", "--model", "national", "--scheme", "province_lopo", "--no-track"]
+    )
+    assert result.exit_code == 0, result.output
+    doc = (config.REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert marker in _province_lopo_block(doc)
+    assert doc.count(marker) == 1
+    district_block = doc.split("<!-- national:district_5fold:start -->", 1)[1]
+    assert marker not in district_block.split("<!-- national:district_5fold:end -->", 1)[0]
+
+
+def test_train_province_lopo_stops_with_code_2_when_the_province_table_fails(
+    lopo_files: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wardpop.evaluate import province_lopo
+    from wardpop.evaluate.errors import ErrorsError
+
+    def fail() -> str:
+        raise ErrorsError("province table inputs are missing")
+
+    monkeypatch.setattr(province_lopo, "province_lopo_markdown", fail)
+    result = CliRunner().invoke(
+        app, ["train", "--model", "national", "--scheme", "province_lopo", "--no-track"]
+    )
+    assert result.exit_code == 2
+    assert "train stopped: province table inputs are missing" in result.output
+    doc = (config.REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert _province_lopo_block(doc).strip() == ""
 
 
 def test_train_national_refuses_the_pilot_scheme() -> None:
