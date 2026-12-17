@@ -9,7 +9,7 @@ Draft by an agent under decision P14, written on 17 December 2026. Ubayd reads i
 | | |
 |---|---|
 | Author | Ubayd Hattas, first-year BSc student, University of Cape Town. An independent project, not affiliated with Stats SA, the University of Cape Town or the Municipal Demarcation Board. |
-| Date | Release 0.9.0, files written 17 December 2026. Not public. The national site has one preview deployment (18 December 2026), behind Vercel Authentication so only Ubayd can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). |
+| Date | Release 0.9.0, files written 17 December 2026. Not public. The national site has one preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). |
 | Version | Release 0.9.0. Source commit `396dfd0` (from `manifest.json`). From 1.0.0 the files, columns and types are frozen (decision P23). |
 | Type | LightGBM regression on log population density, one row per 2020 ward, with a 30-setting random search tuned inside the training folds (decision M24). Intervals come from LightGBM quantile models with a conformal adjustment (decision M28). |
 | Output | For each of 4,468 wards: a 2022 population estimate and a 90% prediction interval. For each of 213 municipalities: the sum of its wards' estimates and a 90% interval scored on whole municipalities. |
