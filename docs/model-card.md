@@ -59,7 +59,7 @@ Never a feature: any population product (WorldPop, GHS-POP, Meta), anything deri
 
 The target is Stats SA's Ward Level Small Area Population Estimates, 2022, on the 2020 wards (4,468). Stats SA calls every figure in it an estimate.
 
-- For 4,349 wards (97.3%) the figure is the Post-enumeration-Survey-adjusted Census 2022 figure for the ward.
+- For 4,349 of the 4,468 wards the figure is the Post-enumeration-Survey-adjusted Census 2022 figure for the ward.
 - For 119 wards it is a value raked from the Census 2011 distribution.
 - 287 wards had an unresolved collection status.
 - Stats SA does not say which wards are the 119 or the 287, so this project cannot identify them and builds no flag for them (decision M17).
@@ -135,7 +135,7 @@ The closest baseline depends on the metric: B2 (volume) at ward level, B1 on RMS
 
 B3 here is WorldPop alone, because the GHS-POP sums failed a check (decision C12). WorldPop spreads Census 2022 municipal totals over wards, so its municipal column (0.1%) is not an independent test and is set aside. Agreement with a product built on census inputs is not evidence of accuracy.
 
-**Ablations, district folds.** Removing the 2022 building level group raises the median error by 0.9 points. Removing ward area and the 15 ward totals together (intensive features only, decision F8) gives 18.6% against 18.0%, so 17.2 points of the model's 17.8-point edge over B0b (35.8% against 18.0%) remain without them. Every other group changes the median error by half a point or less. The 2022 building level group carries by far the largest mean absolute contribution (1.562 in log density), about five times the next group. Building count per km2 alone has 1.395.
+**Ablations, district folds.** Removing the 2022 building level group raises the median error by 0.9 points. Removing ward area and the 15 ward totals together (intensive features only, decision F8) gives 18.6% against 18.0%, so the model's edge over B0b (35.8% against 18.0%) is 17.2 points without them (35.8 minus 18.6) against 17.8 with them. Every other group changes the median error by half a point or less. The 2022 building level group carries by far the largest mean absolute contribution (1.562 in log density), about five times the next group. Building count per km2 alone has 1.395.
 
 ## 9. Uncertainty
 
@@ -152,9 +152,9 @@ B3 here is WorldPop alone, because the GHS-POP sums failed a check (decision C12
 | Wards with an interval wider than | 996% (1% of wards) | 682% (1% of wards) |
 | Widest interval, as a multiple of its estimate | 34.8 times | 23.3 times |
 
-Wherever an interval appears in a release file, on the site or in these documents, read it with that tail: the typical ward's 90% interval is as wide as its own estimate, one ward in ten is wider than 1.85 times its estimate, and a few are many times wider.
+Wherever an interval appears in a release file, on the site or in these documents, read it with that tail: the typical ward's 90% interval is as wide as its own estimate, one ward in ten has an interval wider than 185% of its estimate, and a few are many times wider.
 
-**Where coverage falls short of 90%, district folds, as measured:** NC 84.9% (31 below, 4 above), GT 87.3%, suburban wards 87.5%, the pooled small types 63.6%. Leaving one province out: NC 76.7% (50 below, 4 above), GT 85.1% (15 below, 64 above). LIM (94.9% and 97.2%) and FS (95.6% and 95.9%) are above 90%. These are published as measured, with no mark.
+**Groups below the 88% lower end of the target band, as measured.** District folds: NC 84.9% (31 below, 4 above), GT 87.3%, suburban wards 87.5%, the pooled small types 63.6%. Leaving one province out: NC 76.7% (50 below, 4 above), GT 85.1% (15 below, 64 above), the pooled small types 24.2%. Other groups sit between 88% and 98%, a few just under 90% (for example EC 89.9% and MP 89.8% on district folds). LIM (94.9% and 97.2%) and FS (95.6% and 95.9%) are above 90%. These are published as measured, with no mark.
 
 **Municipal intervals.** Stats SA's municipal total falls inside the 90% municipal interval for 199 of 213 municipalities (93.4%) on district folds (10 below, 4 above, median width 68% of the estimate), and 189 of 213 (88.7%) leaving one province out (median width 82%). Municipal intervals are scored on whole municipalities. They are narrower than the sum of the ward interval ends.
 

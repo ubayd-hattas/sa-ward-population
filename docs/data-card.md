@@ -71,7 +71,7 @@ Web facts were read on 15 November 2026 (task T0.4) unless a row says otherwise.
 | `Ward-Product_Locked-spreadsheets.zip` | `d8eae4732557228d08fdf1d2ff2f5077ee55454185d489931213b1896a0a617a` |
 | `Ward-statistical-product-technical-note.pdf` | `1af54aa87826af9ffb6348547559777d1d60eb441c0a68eacf2d0b8acaaf527f` |
 
-How the target was made, from Stats SA's technical note: all 133,364 Census 2022 enumeration areas were assigned to the 4,468 wards by centroid. For 4,349 wards (97.3%) the published figure is the Post-enumeration-Survey-adjusted Census 2022 figure. For 119 wards it is a value raked from the Census 2011 distribution. 287 wards had an unresolved collection status. The files do not say which wards are which.
+How the target was made, from Stats SA's technical note: all 133,364 Census 2022 enumeration areas were assigned to the 4,468 wards by centroid. For 4,349 wards the published figure is the Post-enumeration-Survey-adjusted Census 2022 figure. For 119 wards it is a value raked from the Census 2011 distribution. 287 wards had an unresolved collection status. The files do not say which wards are which.
 
 ## 5. Processing
 

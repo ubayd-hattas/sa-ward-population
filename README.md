@@ -6,7 +6,7 @@ This project estimates the 2022 population of every South African ward (4,468 wa
 
 It is for researchers, journalists and students who want an independent second estimate to read beside Stats SA's ward figures, and for anyone learning how spatial validation and prediction intervals work on real data. It is not for allocating funds, for legal or electoral use, or for anything that needs an official or current figure. The full "not for" list is in the [model card](docs/model-card.md).
 
-**Status on 17 December 2026: release v0.9.0, not yet public.** The national site is a `noindex` preview. The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing here has been posted or launched.
+**Status on 17 December 2026: release v0.9.0, not yet public.** The national site is a `noindex` preview. The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing has been posted about it, and the national site has not been launched.
 
 ## What the release holds
 
@@ -75,7 +75,7 @@ uv run wardpop all               # rebuild everything, skipping unchanged stages
 1. The Stats SA files in `data/raw/`, with their downloaded names, listed with SHA-256 in `data/raw-manifest.json`. Ubayd places them by hand. No code requests statssa.gov.za. The MDB ward shapefiles go in the same folder.
 2. The cached Earth Engine exports in `data/interim/ee/`, for all nine provinces. `all` never runs Earth Engine: if an export is missing it stops and prints the command to run by hand. Making those exports needs a Google account with Earth Engine access, a browser sign-in and a Cloud project, and it ran on the free Community tier (150 EECU-hours a month) over November to December 2026. Setup and the quota guard are in [docs/ee-setup.md](docs/ee-setup.md). Raw building polygons and rasters are never downloaded: Earth Engine reduces them to small per-ward tables.
 
-Without those, you can read the stored results and the release files, and run the tests, which use synthetic data. The full stage list and the skipping rules are in [docs/reproduce.md](docs/reproduce.md).
+Without those you can still run the tests, which use synthetic data, and read the stored results in `docs/results.md`. The release files are made by `wardpop all` and are not committed. The full stage list and the skipping rules are in [docs/reproduce.md](docs/reproduce.md).
 
 Checks:
 
