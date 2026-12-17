@@ -13,7 +13,7 @@ Release 0.9.0 holds two tables and one JSON file per ward:
 - `api-static/v1/wards/<ward_id>.json`: 4,468 files, one per ward, with the same figures plus the interval note and a link to the method page.
 - `schema.json`, `manifest.json` and `LICENSE-DATA.md`.
 
-The release is not public yet. The preview site is `noindex`, and the repository is private. The version stays 0.9.0 until Ubayd's launch decision, and from 1.0.0 the files, columns and types are frozen (decisions P22, P23).
+The release is not public yet. The national site is built and checked locally and has not been deployed. The only deployed site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The version stays 0.9.0 until Ubayd's launch decision, and from 1.0.0 the files, columns and types are frozen (decisions P22, P23).
 
 ## 2. Why it was made, and by whom
 
@@ -50,14 +50,14 @@ Web facts were read on 15 November 2026 (task T0.4) unless a row says otherwise.
 
 | Input | Where | Licence | Used for |
 |---|---|---|---|
-| Stats SA, Ward Level Small Area Population Estimates, 2022 | Spreadsheets and technical note downloaded by Ubayd from the Stats SA product page on 15 November 2026. No code requests statssa.gov.za (decision D2). | Stats SA's reuse condition, below | The target and the comparison figure |
+| Stats SA, Ward Level Small Area Population Estimates, 2022 | Spreadsheets and technical note downloaded by Ubayd from the Stats SA product page (https://www.statssa.gov.za/?p=18967, as recorded in `data/raw-manifest.json`) on 15 November 2026. No code requests statssa.gov.za (decision D2). | Stats SA's reuse condition, below | The target and the comparison figure |
 | Open Buildings 2.5D Temporal v1 | Earth Engine `GOOGLE/Research/open-buildings-temporal/v1`, Google Research | CC BY 4.0 (the user's choice of two) | Building level and growth features |
 | Open Buildings V3 polygons | Earth Engine `GOOGLE/Research/open-buildings/v3/polygons`, Google Research | CC BY 4.0 | Building size features |
 | VIIRS annual night lights V2.2 | Earth Engine `NOAA/VIIRS/DNB/ANNUAL_V22`, Earth Observation Group, Colorado School of Mines | Free for public use per the Earth Engine catalog | Night lights features |
 | ESA WorldCover v200 (2021) | Earth Engine `ESA/WorldCover/v200` | CC BY 4.0 | Land cover features |
 | GHSL built-up surface and volume, R2023A (2020 epoch) | Earth Engine `JRC/GHSL/P2023A/GHS_BUILT_S` and `GHS_BUILT_V`, European Commission JRC | Reuse with acknowledgement | Built-up features |
 | SRTM terrain | Earth Engine `USGS/SRTMGL1_003`, NASA JPL (2013), doi:10.5067/MEASURES/SRTM/SRTMGL1.003 | Openly shared without restriction (NASA LP DAAC) | Terrain features |
-| MDB ward boundaries, 2020 | Municipal Demarcation Board open data portal, downloaded 15 November 2026 | See below: no licence provided | Ward areas, and the mapping of Earth Engine reductions to wards |
+| MDB ward boundaries, 2020 | Municipal Demarcation Board open data portal (https://dataportal-mdb-sa.opendata.arcgis.com/, dataset page "Wards 2021": https://dataportal-mdb-sa.opendata.arcgis.com/datasets/279fbf82a48f46678ddd498627af3f0a/about), downloaded 15 November 2026 | See below: no licence provided | Ward areas, and the mapping of Earth Engine reductions to wards |
 | WorldPop Global2 R2025A, 2022 | Earth Engine `WorldPop/GP/100m/R2025A/v1/pop` | CC BY 4.0 per the Earth Engine catalog | Comparison baseline B3 only, never a feature |
 
 **Stats SA.** The copyright page (https://www.statssa.gov.za/?page_id=425), as Ubayd checked it on 21 November 2026 and again on 8 December 2026, says users may apply the information provided they acknowledge Stats SA as the source of the basic data and say the analysis is their own processing. The ban on selling the data or a reprocessed version without Stats SA's prior written permission comes from Stats SA publications, and is kept as a condition. The figures in the release that stay under Stats SA's terms are `reference_population` and `difference_pct` in the ward file and `reference_population` in the municipal file (decision L9). Stats SA is the source of every official figure shown, with the product name.
@@ -114,7 +114,7 @@ The full text, with the attribution lines, is in `LICENSE-DATA.md`. If Stats SA'
 
 | Version | Date | What |
 |---|---|---|
-| pilot-0.1.0 | 21 November 2026 | Western Cape pilot, 406 wards, results only, behind a quiet preview. Superseded. |
+| pilot-0.1.0 | 21 November 2026 | Western Cape pilot, 406 wards, results only, noindex. Still the only live site. It is replaced at launch. |
 | 0.9.0 | 17 December 2026 | First national release, 4,468 wards and 213 municipalities. Schema frozen for 1.0.0 (decision P23). Not public. |
 
 From 1.0.0 a change to any file, column or type is a major version. Description strings, version constants and licence prose are not frozen.

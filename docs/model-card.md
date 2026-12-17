@@ -9,7 +9,7 @@ Draft by an agent under decision P14, written on 17 December 2026. Ubayd reads i
 | | |
 |---|---|
 | Author | Ubayd Hattas, first-year BSc student, University of Cape Town. An independent project, not affiliated with Stats SA, the University of Cape Town or the Municipal Demarcation Board. |
-| Date | Release 0.9.0, files written 17 December 2026. Not public: the preview site is `noindex`. |
+| Date | Release 0.9.0, files written 17 December 2026. Not public. The national site is built and checked locally and has not been deployed. The only deployed site is the Western Cape pilot (pilot-0.1.0, noindex). |
 | Version | Release 0.9.0. Source commit `396dfd0` (from `manifest.json`). From 1.0.0 the files, columns and types are frozen (decision P23). |
 | Type | LightGBM regression on log population density, one row per 2020 ward, with a 30-setting random search tuned inside the training folds (decision M24). Intervals come from LightGBM quantile models with a conformal adjustment (decision M28). |
 | Output | For each of 4,468 wards: a 2022 population estimate and a 90% prediction interval. For each of 213 municipalities: the sum of its wards' estimates and a 90% interval scored on whole municipalities. |
@@ -86,18 +86,18 @@ Errors are absolute percentage differences from Stats SA's ward-level estimates.
 
 Outside the Western Cape (4,062 wards, decision M15), the median is 17.5% on district folds, 20.5% leaving one province out and 15.0% on random folds. All 4,468 wards are scored in every row. Mean signed log error is +0.023 on district folds, so there is little overall lean. No R² is reported (decision M7b).
 
-**By settlement type, district folds.** Types come from fixed rules on building features, set before any error existed (decision M25). A type with fewer than 30 wards is pooled with the others.
+**By settlement type, district folds.** Types come from fixed rules on building features, set before any error existed (decision M25). A type with fewer than 30 wards is pooled with the others. Types are in the fixed order of `docs/results.md`, not sorted by error. That file has the full per-type table (RMSE, mean signed log error, within 10% and 25%).
 
 | Settlement type | Wards | Median abs. % error | Within 50% |
 |---|---|---|---|
-| Rural village | 2,036 | 15.9% | 92.4% |
 | Dense small-structure | 1,090 | 16.5% | 93.6% |
-| Small town | 460 | 18.8% | 90.0% |
 | Suburban | 360 | 25.2% | 82.5% |
+| Small town | 460 | 18.8% | 90.0% |
+| Rural village | 2,036 | 15.9% | 92.4% |
 | Farmland | 489 | 27.8% | 75.5% |
 | Types with fewer than 30 wards each, pooled | 33 | 94.1% | 18.2% |
 
-**By province, district folds and leave one province out.**
+**By province, district folds and leave one province out.** Provinces are in code order. `docs/results.md` has the full per-province tables.
 
 | Province | Wards | Median abs. % error, district folds | Median abs. % error, province held out | Mean signed log error, province held out |
 |---|---|---|---|---|
@@ -139,7 +139,7 @@ B3 here is WorldPop alone, because the GHS-POP sums failed a check (decision C12
 
 ## 9. Uncertainty
 
-**Method.** Six LightGBM quantile models per training set give a band at 50, 80 and 90%. Each outer fold gets one conformal adjustment per level, calibrated on wards that no model behind the interval has seen, in other districts (decisions M11, M28). Coverage is measured, never guaranteed, because districts are not exchangeable. The rules and the 88 to 92% target for the 90% interval were fixed before any national interval existed, and the result is published as measured (decision M27).
+**Method.** Six LightGBM quantile models per training set give a band at 50, 80 and 90%. Each outer fold gets one conformal adjustment per level, calibrated on wards outside the covered fold, each predicted by models trained on neither the covered fold nor the ward's own fold, so no model behind an adjustment saw the fold it adjusts or the scored ward's district (decisions M11, M28). Coverage is measured, never guaranteed, because districts are not exchangeable. The rules and the 88 to 92% target for the 90% interval were fixed before any national interval existed, and the result is published as measured (decision M27).
 
 **Coverage of the 90% interval.** District folds: 90.9% of all 4,468 wards (232 below, 175 above), inside the target. Leaving one province out: 91.6% (203 below, 174 above). The 50% interval covers 51.9% and the 80% interval 81.0% on district folds.
 
@@ -156,7 +156,7 @@ Wherever an interval appears in a release file, on the site or in these document
 
 **Groups below the 88% lower end of the target band, as measured.** District folds: NC 84.9% (31 below, 4 above), GT 87.3%, suburban wards 87.5%, the pooled small types 63.6%. Leaving one province out: NC 76.7% (50 below, 4 above), GT 85.1% (15 below, 64 above), the pooled small types 24.2%. Other groups sit between 88% and 98%, a few just under 90% (for example EC 89.9% and MP 89.8% on district folds). LIM (94.9% and 97.2%) and FS (95.6% and 95.9%) are above 90%. These are published as measured, with no mark.
 
-**Municipal intervals.** Stats SA's municipal total falls inside the 90% municipal interval for 199 of 213 municipalities (93.4%) on district folds (10 below, 4 above, median width 68% of the estimate), and 189 of 213 (88.7%) leaving one province out (median width 82%). Municipal intervals are scored on whole municipalities. They are narrower than the sum of the ward interval ends.
+**Municipal intervals.** Stats SA's municipal total falls inside the 90% municipal interval for 199 of 213 municipalities (93.4%) on district folds (10 below, 4 above, median width 68% of the estimate), and 189 of 213 (88.7%) leaving one province out (median width 82%). Municipal intervals are scored on whole municipalities.
 
 **What the interval does not cover.** Model error only. It does not cover uncertainty in Stats SA's ward figures or in the census itself.
 
@@ -170,14 +170,14 @@ Wherever an interval appears in a release file, on the site or in these document
 6. **Boundaries are the 2020 wards.** The 2026 elections use different wards. Estimates do not transfer to them.
 7. **One year.** A 2022 snapshot. Not a current figure, and no projection.
 8. **Errors cluster in space.** Moran's I is 0.363. A region where the model is off tends to be off across neighbouring wards.
-9. **Weakest places.** Farmland (27.8% median) and suburban wards (25.2%) differ most from Stats SA's figures among the larger types. By province, NC differs most (32.4% on district folds), and its intervals cover 84.9% of wards, 76.7% when the province is held out. GT's differences grow most when the province is held out (19.5% to 27.9%), and its intervals cover 85.1% then.
+9. **Where estimates differ most.** Farmland (27.8% median) and suburban wards (25.2%) differ most from Stats SA's figures among the larger types. By province, NC differs most (32.4% on district folds), and its intervals cover 84.9% of wards, 76.7% when the province is held out. GT's differences grow most when the province is held out (19.5% to 27.9%), and its intervals cover 85.1% then.
 10. **The pooled small types.** See below.
 
 ### The 33 wards in the pooled small settlement types
 
 Some settlement types hold fewer than 30 wards each. They are pooled into one group of 33 wards, and the pooled form is the only form published here (decision M25). The group is not listed ward by ward in this card and no ward in it carries a marker or a rank on the site (decisions W3, W19).
 
-- **Point differences.** These are areas where independent estimates differ most from Stats SA's figures: 94.1% at the median, and only 18.2% of the group are within 50% of Stats SA's figure. The group's mean signed error is small (+0.083), but that is two large differences in opposite directions averaging out. It does not mean the estimates there are balanced.
+- **Point differences.** These are areas where independent estimates differ most from Stats SA's figures: 94.1% at the median, and only 18.2% of the group are within 50% of Stats SA's figure. The group's mean signed log error is small (+0.083), but that averages large differences in both directions. It does not mean the estimates there are balanced.
 - **Intervals.** The median 90% interval is 978% of the estimate wide on district folds (550% leaving one province out), and it holds Stats SA's figure for 63.6% of the group (24.2% leaving one province out). That is the lowest coverage of any group, against a 90% interval elsewhere.
 - **Per-ward differences.** Each of these wards has a published `difference_pct`, like every other ward. Building footprints may say little about how many people live in a tall building or in a very empty ward. Read any single estimate, interval or difference for a ward of this kind with that in mind.
 - The result describes the estimates. It does not say which figure is closer.
@@ -195,7 +195,7 @@ Some settlement types hold fewer than 30 wards each. They are pooled into one gr
 | Sold or repackaged | CC BY-NC 4.0, and Stats SA's reuse condition (`LICENSE-DATA.md`). |
 | Mistaken for an official product | "Independent model estimate, not an official statistic" on every page and file, and no Stats SA branding. |
 
-The Census 2022 Post-enumeration Survey put the undercount at 31%. Demographers Tom Moultrie and Rob Dorrington argued the results should be used with great care for planning, and Stats SA's position is that the adjusted figures remain valid (Daily Maverick, July 2024; links in `docs/data-sources.md`)). This project takes no side.
+The Census 2022 Post-enumeration Survey put the undercount at 31%. Demographers Tom Moultrie and Rob Dorrington argued the results should be used with great care for planning, and Stats SA's position is that the adjusted figures remain valid (Daily Maverick, July 2024; links in `docs/data-sources.md`). This project takes no side.
 
 Only published, aggregated figures are used. There is no individual-level or household-level data anywhere in the project.
 

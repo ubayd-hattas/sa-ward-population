@@ -4,9 +4,9 @@ Independent model estimate, not an official statistic.
 
 This project estimates the 2022 population of every South African ward (4,468 wards, 2020 boundaries) from open satellite-derived building data, and gives every estimate a 90% interval. It is by a student, it is not affiliated with Stats SA, and it does not replace any official figure.
 
-It is for researchers, journalists and students who want an independent second estimate to read beside Stats SA's ward figures, and for anyone learning how spatial validation and prediction intervals work on real data. It is not for allocating funds, for legal or electoral use, or for anything that needs an official or current figure. The full "not for" list is in the [model card](docs/model-card.md).
+It is for researchers, journalists and students who want an independent second estimate to read beside Stats SA's ward figures (the model is trained on those 2022 ward figures as its target, and uses no census figure as a feature), and for anyone learning how spatial validation and prediction intervals work on real data. It is not for allocating funds, for legal or electoral use, or for anything that needs an official or current figure. The full "not for" list is in the [model card](docs/model-card.md).
 
-**Status on 17 December 2026: release v0.9.0, not yet public.** The national site is a `noindex` preview. The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing has been posted about it, and the national site has not been launched.
+**Status on 17 December 2026: release v0.9.0, not yet public.** The national site is built and checked locally and has not been deployed. The only deployed site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing has been posted about it, and the national site has not been launched.
 
 ## What the release holds
 
