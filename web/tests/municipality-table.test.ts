@@ -28,6 +28,12 @@ describe('MunicipalityTable accessibility (T5.5)', () => {
     expect(html).toMatch(/<div tabindex="0" role="region" aria-label="[^"]+scrollable[^"]*"/)
   })
 
+  it('draws the unpressed sort button border in a colour that reaches 3:1 on the page', () => {
+    // --rule is 1.24:1 on --paper. --muted is 6.8:1.
+    expect(html).toContain('border-muted')
+    expect(html).not.toMatch(/<button[^>]*border-rule/)
+  })
+
   it('has labelled filter, pressed-state sort buttons and column and row headers', () => {
     expect(html).toContain('Filter by name or code')
     expect(html).toContain('aria-pressed="true"')

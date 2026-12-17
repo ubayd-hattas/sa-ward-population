@@ -31,7 +31,7 @@ export function MunicipalityTable({ rows }: { rows: MunicipalityRow[] }) {
       onClick={() => setSort(key)}
       aria-pressed={sort === key}
       className={`min-h-[44px] rounded border px-3 text-small ${
-        sort === key ? 'border-ink bg-ink text-paper' : 'border-rule hover:bg-subtle'
+        sort === key ? 'border-ink bg-ink text-paper' : 'border-muted hover:bg-subtle'
       }`}
     >
       {label}
