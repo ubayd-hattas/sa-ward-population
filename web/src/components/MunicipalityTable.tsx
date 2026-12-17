@@ -20,6 +20,7 @@ export function MunicipalityTable({ rows }: { rows: MunicipalityRow[] }) {
   const [sort, setSort] = useState<SortKey>('code')
   const [query, setQuery] = useState('')
   const queryId = useId()
+  const captionId = useId()
   const shown = useMemo(
     () => sortMunicipalities(filterMunicipalities(rows, query), sort),
     [rows, query, sort],
@@ -30,7 +31,7 @@ export function MunicipalityTable({ rows }: { rows: MunicipalityRow[] }) {
       onClick={() => setSort(key)}
       aria-pressed={sort === key}
       className={`min-h-[44px] rounded border px-3 text-small ${
-        sort === key ? 'border-ink bg-ink text-paper' : 'border-rule hover:bg-subtle'
+        sort === key ? 'border-ink bg-ink text-paper' : 'border-muted hover:bg-subtle'
       }`}
     >
       {label}
@@ -71,17 +72,23 @@ export function MunicipalityTable({ rows }: { rows: MunicipalityRow[] }) {
           No municipality matches. Clear the filter to see all of them.
         </p>
       ) : (
+        <>
+        {/* The caption sits outside the scrolling region: inside it, the caption is as wide as the
+            table and its text runs off the edge of a 375 px screen. */}
+        <p id={captionId} className="mt-4 rounded bg-subtle px-3 py-2 text-small font-semibold">
+          Municipal model estimates for 2022, each with its 90% interval, beside Stats SA&rsquo;s
+          figure
+        </p>
         <div
           tabIndex={0}
           role="region"
           aria-label="Municipal model estimates beside Stats SA figures (scrollable)"
-          className="mt-4 overflow-x-auto rounded border border-rule"
+          className="mt-2 overflow-x-auto rounded border border-rule"
         >
-          <table className="w-full min-w-[44rem] border-collapse text-left text-small">
-            <caption className="bg-subtle px-3 py-2 text-left font-semibold">
-              Municipal model estimates for 2022, each with its 90% interval, beside Stats SA&rsquo;s
-              figure
-            </caption>
+          <table
+            aria-labelledby={captionId}
+            className="w-full min-w-[44rem] border-collapse text-left text-small"
+          >
             <thead>
               <tr>
                 <th scope="col" className={th}>Code</th>
@@ -106,6 +113,7 @@ export function MunicipalityTable({ rows }: { rows: MunicipalityRow[] }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   )
