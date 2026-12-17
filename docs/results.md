@@ -344,6 +344,24 @@ B3_worldpop_2022 is WorldPop Global2 R2025A for 2022: census counts for administ
 Shuffled-target check passes: on shuffled ward populations the model's median error is 35.4% against 34.1% for B0b on the same folds (mark: the model may not be more than 2 points lower).
 
 Settings chosen by the inner folds: fold 0 setting 3, fold 1 setting 22, fold 2 setting 23, fold 3 setting 3, fold 4 setting 29, fold 5 setting 22, fold 6 setting 2, fold 7 setting 29, fold 8 setting 2. Search space SHA-256 `d12ba45a556370f6`, the fixed space.
+
+By held-out province, in province code order, from the same out-of-fold predictions. Each province is scored by a model that trained on no ward of it. The last column is the same province's median on the district-grouped folds. Municipal error sums each municipality's estimates and compares the sum with Stats SA's summed ward figures; only the median over a province's municipalities is shown (decision W11).
+
+| Held-out province | Wards | Median abs. % error | Mean signed log error | Municipalities | Median abs. municipal % error | Median abs. % error, district folds |
+|---|---|---|---|---|---|---|
+| WC | 406 | 24.3% | -0.170 | 25 | 18.2% | 22.5% |
+| EC | 710 | 21.9% | +0.108 | 33 | 19.4% | 19.1% |
+| NC | 232 | 32.0% | +0.401 | 26 | 48.5% | 32.4% |
+| FS | 319 | 18.2% | +0.116 | 19 | 13.8% | 17.3% |
+| KZN | 901 | 19.9% | +0.063 | 44 | 15.7% | 15.2% |
+| NW | 403 | 16.6% | +0.086 | 18 | 9.8% | 17.3% |
+| GT | 529 | 27.9% | -0.294 | 9 | 24.6% | 19.5% |
+| MP | 400 | 17.6% | +0.010 | 17 | 8.2% | 17.7% |
+| LIM | 568 | 16.0% | +0.073 | 22 | 11.1% | 13.6% |
+
+With the province held out, model estimates and Stats SA's figures differ most in NC (median 32.0%, mean signed log error +0.401). The difference grows most against district folds in GT, from 19.5% to 27.9% (+8.4 points).
+
+A difference between a model estimate and Stats SA's figure shows that two methods disagree. It does not show which is closer.
 <!-- national:province_lopo:end -->
 
 ### National model beside the baselines, random 5-fold (reference only)
