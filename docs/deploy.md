@@ -130,3 +130,30 @@ Run with curl against `https://sa-ward-population.vercel.app`:
 - No `X-Robots-Tag` header at that time, as expected. `out/vercel.json` (P10) was added afterwards and has not been seen live.
 
 Not done: a look at the live pages at phone and desktop width.
+
+## National launch order
+
+Added 18 December 2026 from the R4 review ("Should change" 4 and 5). Everything above covers the pilot only. The national site (release v0.9.0 today) is not public: the repository is private, there is no GitHub Release, and the one preview sits behind Vercel login. Every step marked **Ubayd** needs his yes in that session (decisions P4, P14, P15).
+
+The v0.9.0 build the reviewer read is not the build that launches. Cutting v1.0.0 changes `model_version`, the manifest, the SHA-256 values on the downloads page and the link targets, because `web/src/lib/downloads.ts` builds each link from the release version.
+
+Order:
+
+1. **Ubayd:** settle the open decisions R4 lists: how `docs/notes/largest-differences.md` stays out of public view, whether the unpooled `settlement_type` labels stay in the public files, the three-reader read and the courtesy email (launch conditions under P14).
+2. Remove or rewrite `docs/notes/largest-differences.md` before the repository goes public. It ranks named wards by size of difference (W3), shows no intervals (W2) and says national intervals do not exist yet. Deleting it leaves old copies in git history. Whether to rewrite history is Ubayd's decision.
+3. Cut the v1.0.0 release files with the real pipeline.
+4. **Ubayd:** make the repository public.
+5. **Ubayd:** create the GitHub Release and its tag, with every file the downloads page lists. The links on a v1.0.0 build point at v1.0.0 files, so the files must exist before the site that links to them.
+6. Make these three copy changes in the launch build. Each is true today and stops being true at launch, so none is changed before then:
+   - `web/src/components/DownloadsView.tsx`, about line 13: "as published on GitHub under release {version}" is untrue until the Release exists.
+   - `web/src/components/AboutView.tsx`, about line 28: "not indexed by search engines and is not announced or linked from other sites" is untrue once indexing is on.
+   - `web/src/components/AboutView.tsx`, about line 110: "The site is quiet and not for general sharing yet" is untrue at launch.
+
+   Removing `noindex` is a separate decision and needs Ubayd's yes.
+7. Build the site from the v1.0.0 release, then rerun the review's checks on that build before production:
+   - the SHA-256 values on the downloads page against `manifest.json`;
+   - `web/out/data/wards.json` and `municipalities.json` against the release CSV files, row by row;
+   - the banned-phrase scan over `web/out` (the phrase list in `responsible-ai.md`; `tests/test_copy.py` skips `web/out`);
+   - the geometry scan of `web/out` and the release folder (no `.geojson`, `.topojson`, `.pmtiles`, `.shp` or `.fgb`, no coordinate arrays, no maplibre).
+8. **Ubayd:** decide whether a fresh reviewer must recheck the v1.0.0 build before production, or whether the scripted checks in step 7 are enough. R4 left this as his decision.
+9. **Ubayd:** production deploy, with the same `web/out` folder that was checked and no rebuild in between.
