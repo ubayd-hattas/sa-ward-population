@@ -83,6 +83,11 @@ describe('differenceSentence', () => {
       "The model estimate is 50.0% above Stats SA's ward-level estimate.",
     )
   })
+  it('groups thousands above 1,000% and keeps the decimal point', () => {
+    const sentence = differenceSentence(ward('1', { differencePct: 12.3456 })).replace(/\s/g, ' ')
+    expect(sentence).toContain('1 234.6% above')
+    expect(differenceSentence(ward('1', { differencePct: 9.994 }))).toContain('999.4%')
+  })
   it('says about the same for a tiny gap', () => {
     expect(differenceSentence(ward('1', { differencePct: 0.0004 }))).toContain('about the same')
   })
