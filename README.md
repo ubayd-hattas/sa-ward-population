@@ -6,7 +6,7 @@ This project estimates the 2022 population of every South African ward (4,468 wa
 
 It is for researchers, journalists and students who want an independent second estimate to read beside Stats SA's ward figures (the model is trained on those 2022 ward figures as its target, and uses no census figure as a feature), and for anyone learning how spatial validation and prediction intervals work on real data. It is not for allocating funds, for legal or electoral use, or for anything that needs an official or current figure. The full "not for" list is in the [model card](docs/model-card.md).
 
-**Status on 17 December 2026: release v0.9.0, not yet public.** The national site has one preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing has been posted about it, and the national site has not been launched.
+**Status on 18 December 2026: release v0.9.0, not yet public.** The national site has one preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing has been posted about it, and the national site has not been launched.
 
 ## What the release holds
 

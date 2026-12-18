@@ -107,8 +107,11 @@ export function differenceSentence(w: Ward): string {
     return "Stats SA's ward-level estimate for this ward is 0, so no percentage difference is given."
   }
   const pct = Math.abs(w.differencePct * 100)
-  const shown = pct.toFixed(1)
-  if (shown === '0.0') {
+  const fixed = pct.toFixed(1)
+  const [whole = '0', fraction = '0'] = fixed.split('.')
+  // Group thousands like the other figures on the card, and keep the decimal point.
+  const shown = `${Number(whole).toLocaleString('en-ZA')}.${fraction}`
+  if (fixed === '0.0') {
     return "The model estimate is about the same as Stats SA's ward-level estimate."
   }
   const direction = w.differencePct < 0 ? 'below' : 'above'

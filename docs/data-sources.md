@@ -218,12 +218,16 @@ Simplification tolerance 250 m, coordinates rounded to 0.0001 degrees (about 11 
 
 ## Third-party code and assets on the site
 
-Recorded for R3 should change 9 and checklist E.6 (decision W12). Read on 16 December 2026 from the installed package, after `npm ci` in `web/`.
+Recorded for R3 should change 9 and checklist E.6 (decision W12). Read on 16 December 2026 from the installed package, after `npm ci` in `web/`. Next.js and React were added on 18 December 2026 (R4 should change 6), read the same way.
 
 | Asset | Version | Licence | Where the licence is |
 |---|---|---|---|
 | `maplibre-gl`, the map library behind the map route | 6.17.0, pinned exactly in `web/package.json` | BSD-3-Clause (the `license` field of the package) | `web/node_modules/maplibre-gl/LICENSE.txt` after `npm ci`; upstream, [`LICENSE.txt` in maplibre/maplibre-gl-js](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt); the package page is [npmjs.com/package/maplibre-gl/v/6.17.0](https://www.npmjs.com/package/maplibre-gl/v/6.17.0) |
+| `next`, the framework that builds the static site and ships in `web/out` | 16.4.6, read from `web/node_modules/next/package.json` after `npm ci` | MIT (the `license` field of the package) | `web/node_modules/next/license.md` after `npm ci`; the package page is [npmjs.com/package/next/v/16.4.6](https://www.npmjs.com/package/next/v/16.4.6) |
+| `react`, the UI library that ships in `web/out` | 19.3.1, read from `web/node_modules/react/package.json` after `npm ci` | MIT (the `license` field of the package) | `web/node_modules/react/LICENSE` after `npm ci`; the package page is [npmjs.com/package/react/v/19.3.1](https://www.npmjs.com/package/react/v/19.3.1) |
+| `react-dom`, the React renderer that ships in `web/out` | 19.3.1, read from `web/node_modules/react-dom/package.json` after `npm ci` | MIT (the `license` field of the package) | `web/node_modules/react-dom/LICENSE` after `npm ci`; the package page is [npmjs.com/package/react-dom/v/19.3.1](https://www.npmjs.com/package/react-dom/v/19.3.1) |
 
+- `maplibre-gl` is in the private map only (`web/out-private/`, built on the laptop). It is not in the public build `web/out`, so its licence text does not ship with the public site today. `next`, `react` and `react-dom` are in `web/out`. MIT asks that the copyright notice and permission text travel with copies of the code. `web/out` carries no licence notice text (0 licence files, 0 permission texts, 0 `@license` comments, per the R4 recheck). Whether the launch build needs one is Ubayd's licence call before production.
 - The licence file holds MapLibre's own notice (copyright 2023, MapLibre contributors) and a second BSD-3-Clause notice for code taken from mapbox-gl-js v1.13 and earlier (copyright 2020, Mapbox).
 - BSD-3-Clause lets us use and redistribute the library, source or built, if we keep its copyright notice, the conditions and the disclaimer with any redistribution, and do not use MapLibre's name to endorse the site. If the map is ever served publicly, the licence text has to ship with it (for example on the about page). Today the map is built only on the laptop, so nothing is redistributed.
 - The map draws on a plain background. It loads no basemap tiles, no fonts and no sprites, so there is no other third-party asset to record. Its drawing worker is copied from `node_modules` next to the build, and nothing is fetched from a CDN.

@@ -141,7 +141,7 @@ B3 here is WorldPop alone, because the GHS-POP sums failed a check (decision C12
 
 **Method.** Six LightGBM quantile models per training set give a band at 50, 80 and 90%. Each outer fold gets one conformal adjustment per level, calibrated on wards outside the covered fold, each predicted by models trained on neither the covered fold nor the ward's own fold, so no model behind an adjustment saw the fold it adjusts or the scored ward's district (decisions M11, M28). Coverage is measured, never guaranteed, because districts are not exchangeable. The rules and the 88 to 92% target for the 90% interval were fixed before any national interval existed, and the result is published as measured (decision M27).
 
-**Coverage of the 90% interval.** District folds: 90.9% of all 4,468 wards (232 below, 175 above), inside the target. Leaving one province out: 91.6% (203 below, 174 above). The 50% interval covers 51.9% and the 80% interval 81.0% on district folds.
+**Coverage of the 90% interval.** The counts are on unrounded values, and recomputing from the rounded public CSV can move one ward onto an interval end. District folds: 90.9% of all 4,468 wards (232 below, 175 above), inside the target. Leaving one province out: 91.6% (203 below, 174 above). The 50% interval covers 51.9% and the 80% interval 81.0% on district folds.
 
 **Width, which is the first thing to read beside any interval.** These intervals are wide.
 
