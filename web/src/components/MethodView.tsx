@@ -157,8 +157,8 @@ export function MethodView({ municipal }: { /** False when the release withholds
       <h2>Municipal totals</h2>
       <p>
         A municipal estimate is the sum of its wards&rsquo; model estimates. Its 90% interval is
-        made separately, by scoring whole municipalities, so it is not the sum of its wards&rsquo;
-        intervals, which would be far wider. The{' '}
+        made separately, by scoring whole municipalities. The ward interval ends do not add up to
+        a municipal interval. The{' '}
         <Link href="/municipalities/" className="link">municipality table</Link> shows each
         estimate beside Stats SA&rsquo;s figure, and is not ranked.
       </p>
@@ -188,8 +188,21 @@ export function MethodView({ municipal }: { /** False when the release withholds
           figures and do not look forward.
         </li>
         <li>
-          <strong>Unusual wards.</strong> Small wards and unusual wards have the largest
-          percentage differences.
+          <strong>Unusual wards.</strong> Differences are larger for some kinds of ward. The
+          pooled small settlement types described above are one example, and the per-province table
+          in the results file gives the differences by province.
+        </li>
+        <li>
+          <strong>Neighbouring wards have related errors.</strong> The differences between the
+          estimates and Stats SA&rsquo;s figures cluster in space: Moran&rsquo;s I of the log
+          errors is 0.363, so neighbouring wards tend to differ from Stats SA&rsquo;s figures in the
+          same direction.
+        </li>
+        <li>
+          <strong>Coverage varies by province.</strong> Nationally the 90% interval holds
+          Stats SA&rsquo;s figure for 90.9% of wards, against a target of 88 to 92%. Two provinces
+          fall below 88%. In the Northern Cape the share is 84.9% when whole districts are held
+          out and 76.7% when the whole province is held out. In Gauteng it is 87.3% and 85.1%.
         </li>
         <li>
           <strong>No census-informed model.</strong> A planned model that used Census 2011

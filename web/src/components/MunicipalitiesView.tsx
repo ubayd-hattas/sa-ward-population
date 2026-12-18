@@ -39,8 +39,8 @@ export function MunicipalitiesView({
           </p>
           <ul>
             <li>
-              The municipal interval is made for whole municipalities. It is not the sum of its
-              wards&rsquo; intervals, which would be far wider.
+              The municipal interval is made for whole municipalities. The ward interval ends do
+              not add up to a municipal interval.
             </li>
             <li>{INTERVAL_NOTE}</li>
             <li>
