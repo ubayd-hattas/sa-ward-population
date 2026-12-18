@@ -119,6 +119,8 @@ Redeploy to 0.2.0 (about page, municipal summary, response headers): Ubayd's yes
 
 National preview (G11, decision P15): 18 December 2026, from `web/out` built at merge 93e0f24 against release 0.9.0 (4,468 wards), with the exact command in step 3, no `--yes`. The CLI reported `Preview` and environment `preview`, URL `https://sa-ward-population-khuusxssx-ubayd-hattas-projects.vercel.app` (deployment `dpl_hs9TvcZuPbuJtVh8JmuFABrv5Ygf`). Without a login, `/` and `/data/wards.json` both return 302 to Vercel's sign-in. Production is unchanged: still pilot-0.1.0 (`dpl_C49gcfxgge1pPU6nPFtvJ2VACdWQ`). No map or geometry is in the build (W12). Ubayd opens the preview at validation.
 
+Preview redeployed after the R4 change list (PR #108): 18 December 2026, from `web/out` built at merge 77d1d86 against the same release 0.9.0, with the same command. The CLI reported `Preview` and environment `preview`, URL `https://sa-ward-population-7b0xcna5q-ubayd-hattas-projects.vercel.app` (deployment `dpl_2fFU6uQvjZ1dNjmm5fkBwS3LxvQ7`). Without a login, `/`, `/method/` and `/data/wards.json` return 302 to Vercel's sign-in. Production is unchanged. This is the preview Ubayd validates.
+
 ## Live checks (21 November 2026, after the deploy)
 
 Run with curl against `https://sa-ward-population.vercel.app`:

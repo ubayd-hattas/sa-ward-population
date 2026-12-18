@@ -13,7 +13,7 @@ Release 0.9.0 holds two tables and one JSON file per ward:
 - `api-static/v1/wards/<ward_id>.json`: 4,468 files, one per ward, with the same figures plus the interval note and a link to the method page.
 - `schema.json`, `manifest.json` and `LICENSE-DATA.md`.
 
-The release is not public yet. The national site has one preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The version stays 0.9.0 until Ubayd's launch decision, and from 1.0.0 the files, columns and types are frozen (decisions P22, P23).
+The release is not public yet. The national site has a preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The version stays 0.9.0 until Ubayd's launch decision, and from 1.0.0 the files, columns and types are frozen (decisions P22, P23).
 
 ## 2. Why it was made, and by whom
 
