@@ -15,7 +15,8 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
       </p>
       <ul>
         <li>
-          Model columns are under CC BY-NC 4.0. Stats SA&rsquo;s figures (
+          Model columns are under CC BY-NC 4.0: free to use and share with credit, but not
+          commercially. Stats SA&rsquo;s figures (
           <code className="font-mono text-caption">reference_population</code>, and{' '}
           <code className="font-mono text-caption">difference_pct</code>, which is computed from
           it) stay under Stats SA&rsquo;s terms. Read <code className="font-mono text-caption">LICENSE-DATA.md</code>{' '}

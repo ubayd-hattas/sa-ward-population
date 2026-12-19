@@ -49,6 +49,10 @@ export function WardCard({ ward }: { ward: Ward }) {
         A difference shows that two methods disagree. It does not show which is closer. {INTERVAL_NOTE}
       </p>
       <p className="mt-2 text-small">
+        Not for allocating funds or services, or for legal or electoral use. The 2026 elections use
+        different wards, so a ward with the same number there may cover a different area.
+      </p>
+      <p className="mt-2 text-small">
         How the estimate is made and where it falls short:{' '}
         <Link href="/method/" className="link">
           method and limits
