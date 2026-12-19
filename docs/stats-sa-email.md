@@ -18,7 +18,7 @@ Two questions, if someone has time:
 1. Is the product named and described correctly? I describe the figures as adjusted Census 2022 figures for 4,349 wards and as raked from the Census 2011 distribution for 119 wards.
 2. Is there a credit line you prefer? I currently use "Source: Statistics South Africa, Ward Level Small Area Population Estimates 2022", and state that the analysis is my own.
 
-The national site is not public yet. A Western Cape pilot is online at an address I have not shared or linked anywhere. I can send you the link or the method notes before it is, and I will correct anything you find wrong.
+The national site is not public yet. A Western Cape pilot is online at an address I have not shared or linked anywhere. I can send you the link or the method notes before the national site is public, and I will correct anything you find wrong.
 
 Kind regards,
 Ubayd Hattas
