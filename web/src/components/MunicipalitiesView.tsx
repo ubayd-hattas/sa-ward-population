@@ -47,6 +47,10 @@ export function MunicipalitiesView({
               Stats SA&rsquo;s figure is its Ward Level Small Area Population Estimates 2022,
               added up to the municipality. The table is not ranked: sort it by code or by name.
             </li>
+            <li>
+              The model estimates are not scaled to any official total, so adding them up does not
+              give Stats SA&rsquo;s provincial or national figure.
+            </li>
           </ul>
           {summary && (
             <p data-municipal-summary>
@@ -54,6 +58,9 @@ export function MunicipalitiesView({
               falls inside the model&rsquo;s 90% interval for {count(summary.inside)} (
               {percent(summary.coverage)}). The median interval is {percent(summary.median_width_pct, 0)}{' '}
               of the estimate wide. This was measured in held-out districts, not guaranteed.
+              For the other {count(summary.municipalities - summary.inside)}, Stats SA&rsquo;s
+              figure falls outside the interval. That is still a disagreement between two methods,
+              and it does not show which is closer.
             </p>
           )}
           <div className="mt-6">

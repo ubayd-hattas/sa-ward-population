@@ -30,3 +30,23 @@ Kind regards,
 Ubayd Hattas
 First-year BSc, University of Cape Town
 [contact details and project link, once public]
+
+## Follow-up
+
+Drafted 19 December 2026 as a reply in the original thread, which was sent to info@demarcation.org.za on 15 November 2026. No reply was found in the mailbox on 19 December 2026. Not sent: Ubayd sends it. It adds the one-dot-per-ward question, which the sent email did not include.
+
+Dear Municipal Demarcation Board,
+
+I am following up on my email of 15 November 2026, below, about using MDB ward boundaries in a free, non-commercial student project. If you have already replied, I am sorry, I have not found it. Could you please send it again?
+
+The project is nearly ready to publish, and I am holding the map back until I hear from you. Three short answers would settle it:
+
+1. May I publish an interactive map that draws simplified 2020 ward boundaries, credited to the Board? The web page loads the simplified outlines as a data file, so a visitor could technically save that file.
+2. Is this credit acceptable: "Ward boundaries: Municipal Demarcation Board, 2020 delimitation. Simplified for display."? If not, what wording would you like?
+3. If drawing the boundaries is not possible, may I show one dot per ward at its centre instead?
+
+If someone else handles data permissions, please forward this or tell me whom to contact.
+
+Kind regards,
+Ubayd Hattas
+First-year BSc, University of Cape Town

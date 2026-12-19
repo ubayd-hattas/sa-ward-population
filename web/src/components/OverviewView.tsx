@@ -27,13 +27,15 @@ export function OverviewView({ manifest, wards }: { manifest: SiteManifest; ward
         A model estimates how many people lived in each of South Africa&rsquo;s {count(wards.length)}{' '}
         wards in 2022, from satellite-derived data on buildings and land. Every estimate comes
         with a 90% interval and sits beside Stats SA&rsquo;s own ward-level estimate. It is for
-        readers who want a second, independent view alongside the official figures. The model
-        learns from Stats SA&rsquo;s 2022 ward figures, and uses no census figure as an input.
+        readers who want a model-based estimate to read alongside the official figures. The model
+        is trained on Stats SA&rsquo;s 2022 ward figures, most of them adjusted Census 2022
+        figures, so it is not a separate count. No census figure is used as an input.
       </p>
       <p>
         This is a student project. It is not an official statistic, not a Stats SA product and
         not a current population figure. Where the two sets of numbers differ, two methods
-        disagree. That does not show which is closer.
+        disagree. That does not show which is closer, and it is not evidence that people were
+        missed or counted twice.
       </p>
 
       <h2>Start here</h2>

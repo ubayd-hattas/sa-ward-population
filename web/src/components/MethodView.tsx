@@ -19,9 +19,10 @@ export function MethodView({ municipal }: { /** False when the release withholds
       <p>
         For each of the {f.wards.toLocaleString('en-ZA')} 2020 wards, a model estimates how many
         people lived there in 2022. It uses only satellite-derived data about buildings and the
-        land around them, plus the ward&rsquo;s area. No census figure of any year goes into the
-        model, and neither do population products, the ward&rsquo;s name, its province or its
-        coordinates. Every estimate is shown with an interval.
+        land around them, plus the ward&rsquo;s area. No census figure of any year is an
+        input, and neither are population products, the ward&rsquo;s name, its province or its
+        coordinates. The model does learn from Stats SA&rsquo;s 2022 ward figures, which are its
+        training target, so it is not independent of them in that sense. Every estimate is shown with an interval.
       </p>
 
       <h2>How it is made</h2>
@@ -190,7 +191,8 @@ export function MethodView({ municipal }: { /** False when the release withholds
         <li>
           <strong>Unusual wards.</strong> Differences are larger for some kinds of ward. The
           pooled small settlement types described above are one example, and the per-province table
-          in the results file gives the differences by province.
+          in <code className="font-mono text-caption">docs/results.md</code>, in the project
+          repository, gives the differences by province.
         </li>
         <li>
           <strong>Neighbouring wards have related errors.</strong> The differences between the
