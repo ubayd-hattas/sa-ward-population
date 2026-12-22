@@ -1055,7 +1055,7 @@ def export(
         bool,
         typer.Option(
             "--release",
-            help="Write the national release, data/release/v0.9.0/, from the national runs.",
+            help="Write the national release, data/release/v1.0.0/, from the national runs.",
         ),
     ] = False,
     with_private_geometry: Annotated[

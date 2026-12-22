@@ -108,10 +108,10 @@ describe('checkOut', () => {
   })
 
   it('refuses a release-private path part and any mention of it', () => {
-    put('release-private/v0.9.0/x.txt', 'x')
+    put('release-private/v1.0.0/x.txt', 'x')
     expect(checkOut(out).join('\n')).toContain('path has a private part')
     fs.rmSync(path.join(out, 'release-private'), { recursive: true })
-    put('about/index.html', '<p>data/release-private/v0.9.0</p>')
+    put('about/index.html', '<p>data/release-private/v1.0.0</p>')
     expect(checkOut(out).join('\n')).toContain('mentions release-private')
   })
 

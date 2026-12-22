@@ -1,6 +1,6 @@
-"""The national release files, version 0.9.0 (task T4.4, step G7).
+"""The national release files, version 1.0.0 (task T4.4, step G7).
 
-`wardpop export --release` writes the public files to `data/release/v0.9.0/` (the contract is
+`wardpop export --release` writes the public files to `data/release/v1.0.0/` (the contract is
 in `docs/architecture.md`, "Release files", and decision P22):
 
 - `ward_estimates_2022.csv` and `ward_estimates_2022.parquet`: one row per 2020 ward, with its
@@ -22,7 +22,7 @@ in `docs/architecture.md`, "Release files", and decision P22):
 
 Both tables are sorted by code. No rank and no sorted-by-difference field (W3).
 
-What stays out of the public folder, written to `data/release-private/v0.9.0/` instead, a
+What stays out of the public folder, written to `data/release-private/v1.0.0/` instead, a
 sibling folder that is never published or deployed:
 
 - `ward_estimates_constrained_2022.csv`: `estimate_constrained` (M16). Kept private by Ubayd's
@@ -58,7 +58,7 @@ import polars as pl
 from wardpop import config, schemas
 from wardpop.export.pilot import ExportError, round_interval, schema_errors
 
-RELEASE_VERSION = "0.9.0"  # the data release; the package version (config.VERSION) is separate
+RELEASE_VERSION = "1.0.0"  # the data release; the package version (config.VERSION) is separate
 SCHEME = "district_5fold"  # the published estimates (M3) and the primary intervals (M28)
 LEVEL = 0.9  # the published interval level (M11)
 ESTIMATE_YEAR = 2022

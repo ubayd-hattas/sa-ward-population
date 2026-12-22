@@ -93,10 +93,10 @@ The SuperWEB exports need a dedicated reader (semicolon separator, decimal comma
 
 Everything downstream, including SA Data Hub, reads only these. This section lists what `src/wardpop/export/release.py` writes (decision P22). `schema.json` in each release is the full record of every column, with its unit, description and constraints.
 
-**Version.** The release is `v0.9.0` (P19) until Ubayd's launch yes. Then `v1.0.0` is cut, after a fresh reviewer has rechecked R3's should change 1, 2, 3 and 6, and the files, columns and types below are frozen from that version. The release version is a constant in `export/release.py`, separate from the package version, which names the pilot folder (P16).
+**Version.** The release is `v1.0.0`, cut on Ubayd's launch yes of 22 December 2026 (P26). `v0.9.0` (P19) held the same figures. The files, columns and types below are frozen (P23). The release version is a constant in `export/release.py`, separate from the package version, which names the pilot folder (P16).
 
 ```
-data/release/v0.9.0/                        public
+data/release/v1.0.0/                        public
   ward_estimates_2022.csv                   one row per 2020 ward, sorted by ward_id
   ward_estimates_2022.parquet               the same rows and types
   municipality_estimates_2022.csv           one row per municipality, sorted by municipality_code
@@ -109,7 +109,7 @@ data/release/v0.9.0/                        public
                                             file, the runs behind the figures, overall metrics only
   LICENSE-DATA.md                           a copy of the repository file
 
-data/release-private/v0.9.0/                never published or deployed
+data/release-private/v1.0.0/                never published or deployed
   ward_estimates_constrained_2022.csv       estimate_constrained (W14)
   manifest.json                             hashes of the private files
   wards_simplified.geojson                  only with --with-private-geometry (L2, W12)

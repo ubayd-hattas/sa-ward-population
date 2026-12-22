@@ -403,7 +403,7 @@ def default_stages() -> list[Stage]:
     odd ward files included, and the private files it writes, so a missing or edited file reruns
     it. The pilot release folder is never an input or output (P16). Private geometry is never
     written from `all`. A hand run of `export --release --with-private-geometry` rewrites
-    `release-private/v0.9.0/manifest.json`, which is a hashed output here, so the next `all`
+    `release-private/v1.0.0/manifest.json`, which is a hashed output here, so the next `all`
     reruns this stage and deletes the outline file (decision P20).
     """
     # Imported here so that `wardpop --help` stays fast.
@@ -654,7 +654,7 @@ def default_stages() -> list[Stage]:
         ),
         Stage(
             "export",
-            "Write the national release, data/release/v0.9.0/, without private geometry (P19).",
+            "Write the national release, data/release/v1.0.0/, without private geometry (P19).",
             _call(export_runner),
             inputs=(*release_inputs.data_files(), *release_inputs.meta_files(), licence),
             # The whole public folder: the tables, schema, manifest, licence copy and every

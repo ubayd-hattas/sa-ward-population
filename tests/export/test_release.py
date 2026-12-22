@@ -337,8 +337,8 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
 
 def _write(tmp_path: Path, inputs: tuple[Path, Path], **kwargs: Any) -> tuple[Path, Path]:
     return release.write_release(
-        out_dir=tmp_path / "data" / "release" / "v0.9.0",
-        private_out=tmp_path / "data" / "release-private" / "v0.9.0",
+        out_dir=tmp_path / "data" / "release" / "v1.0.0",
+        private_out=tmp_path / "data" / "release-private" / "v1.0.0",
         processed_dir=inputs[0],
         interim_dir=inputs[1],
         today=TODAY,
@@ -443,7 +443,7 @@ def test_ward_rows(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     assert set(table["kind"].to_list()) == {"model_estimate"}
     assert set(table["boundary_year"].to_list()) == {2020}
     assert set(table["estimate_year"].to_list()) == {2022}
-    assert set(table["model_version"].to_list()) == {"0.9.0"}
+    assert set(table["model_version"].to_list()) == {"1.0.0"}
     assert table["province_code"].to_list() == PROVINCES
     assert table["ward_number"].to_list() == [str(i % 4 + 1) for i in range(N)]
     row = table.row(3, named=True)
@@ -485,7 +485,7 @@ def test_the_municipal_file(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     assert set(munis["kind"].to_list()) == {"model_estimate"}
     assert set(munis["boundary_year"].to_list()) == {2020}
     assert set(munis["estimate_year"].to_list()) == {2022}
-    assert set(munis["model_version"].to_list()) == {"0.9.0"}
+    assert set(munis["model_version"].to_list()) == {"1.0.0"}
 
     stored = pl.read_parquet(inputs[0] / MUNICIPAL_PATH).sort("muni_code")
     population = pl.read_parquet(inputs[1] / "ward_population_2022.parquet")
@@ -866,7 +866,7 @@ def test_a_ward_json_that_differs_from_the_table_is_caught(
 def test_the_manifest(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
     out, _ = _write(tmp_path, inputs)
     manifest = _load(out, "manifest.json")
-    assert manifest["release_version"] == "0.9.0"
+    assert manifest["release_version"] == "1.0.0"
     assert manifest["written"] == "2026-12-09"
     assert manifest["git_commit"] == COMMIT
     for name, digest in manifest["files"].items():
@@ -901,11 +901,11 @@ def test_the_manifest(tmp_path: Path, inputs: tuple[Path, Path]) -> None:
 def test_a_manifest_that_breaks_its_schema_stops_before_any_public_file(
     tmp_path: Path, inputs: tuple[Path, Path]
 ) -> None:
-    out = tmp_path / "data" / "release" / "v0.9.0"
+    out = tmp_path / "data" / "release" / "v1.0.0"
     with pytest.raises(ExportError, match=r"manifest.json .*git_commit"):
         release.write_release(
             out_dir=out,
-            private_out=tmp_path / "data" / "release-private" / "v0.9.0",
+            private_out=tmp_path / "data" / "release-private" / "v1.0.0",
             processed_dir=inputs[0],
             interim_dir=inputs[1],
             today=TODAY,
@@ -1278,10 +1278,10 @@ def test_a_wrongly_named_release_folder_is_refused_before_anything_is_written(
     pilot_file = tmp_path / "data" / "release" / "pilot-0.2.0" / "results.json"
     pilot_file.parent.mkdir(parents=True)
     pilot_file.write_text("{}", encoding="utf-8")
-    with pytest.raises(ExportError, match=r"must be named v0.9.0"):
+    with pytest.raises(ExportError, match=r"must be named v1.0.0"):
         release.write_release(
             out_dir=tmp_path / "data" / "release",
-            private_out=tmp_path / "data" / "release-private" / "v0.9.0",
+            private_out=tmp_path / "data" / "release-private" / "v1.0.0",
             processed_dir=inputs[0],
             interim_dir=inputs[1],
             commit=COMMIT,
@@ -1504,7 +1504,7 @@ def test_half_up() -> None:
 
 def test_the_pilot_release_name_is_unchanged() -> None:
     assert pilot.release_name() == f"pilot-{config.VERSION}"
-    assert release.release_name() == "v0.9.0"
+    assert release.release_name() == "v1.0.0"
     assert pilot.release_dir() != release.release_dir()
 
 
@@ -1538,11 +1538,11 @@ def test_export_release_command(
     _install(monkeypatch, tmp_path, inputs)
     result = runner.invoke(app, ["export", "--release"])
     assert result.exit_code == 0, result.output
-    out = tmp_path / "data" / "release" / "v0.9.0"
+    out = tmp_path / "data" / "release" / "v1.0.0"
     assert release.check_release(out) == []
     assert (out / "municipality_estimates_2022.csv").is_file()
     assert (
-        tmp_path / "data" / "release-private" / "v0.9.0" / "ward_estimates_constrained_2022.csv"
+        tmp_path / "data" / "release-private" / "v1.0.0" / "ward_estimates_constrained_2022.csv"
     ).is_file()
 
 

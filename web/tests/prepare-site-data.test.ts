@@ -112,7 +112,7 @@ describe('buildSiteData on the synthetic release', () => {
 describe('buildSiteData refusals', () => {
   it('refuses a folder under private/ or release-private/', () => {
     for (const part of ['private', 'release-private']) {
-      const dir = path.join(work, part, 'v0.9.0')
+      const dir = path.join(work, part, 'v1.0.0')
       fs.cpSync(FIXTURE, dir, { recursive: true })
       expect(() => buildSiteData(dir)).toThrow(/private folder/)
     }
@@ -121,7 +121,7 @@ describe('buildSiteData refusals', () => {
   it('flags private paths in either slash style and any case', () => {
     expect(isPrivatePath('a/release-private/b')).toBe(true)
     expect(isPrivatePath('a\\Private\\b')).toBe(true)
-    expect(isPrivatePath('data/release/v0.9.0')).toBe(false)
+    expect(isPrivatePath('data/release/v1.0.0')).toBe(false)
   })
 
   it('refuses a ward table with a constrained column (W14)', () => {

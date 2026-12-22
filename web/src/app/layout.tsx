@@ -6,14 +6,12 @@ import { HEADER_LINE } from '@/lib/figures'
 import { isSynthetic, loadManifest } from '@/lib/site'
 import './globals.css'
 
-// The site is public but not indexed until launch. robots.txt (public/) does not block
-// crawling, so crawlers can read the noindex tag; public/vercel.json adds the same rule as an
-// X-Robots-Tag header (decisions W5, P10).
+// Search engines may index the site (decision P26 ended W5). Next adds its own noindex tag to the
+// not-found pages.
 export const metadata: Metadata = {
   title: '2022 ward population model estimates, South Africa',
   description:
     'Independent model estimates of 2022 population for South African wards, each with a 90% interval. Not an official statistic.',
-  robots: { index: false, follow: false },
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
