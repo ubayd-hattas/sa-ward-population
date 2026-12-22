@@ -307,8 +307,9 @@ def write_outlines(
         raise OutlineError(f"the outline folder must be named {PUBLIC_FOLDER} (decision P25)")
     if private_dir.name != PRIVATE_FOLDER:
         raise OutlineError(f"the residuals folder must be named {PRIVATE_FOLDER} (decision P25)")
-    if out_dir.resolve() in private_dir.resolve().parents:
-        raise OutlineError("the residuals folder must not be inside the public one (decision P25)")
+    public, private = out_dir.resolve(), private_dir.resolve()
+    if public in private.parents or private in public.parents:
+        raise OutlineError("neither folder may be inside the other (decision P25)")
     release_file = release_dir / "ward_estimates_2022.parquet"
     if not release_file.is_file():
         raise OutlineError(f"missing {release_file}: pass --release-dir")

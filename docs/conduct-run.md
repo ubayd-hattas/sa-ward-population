@@ -75,7 +75,7 @@ For stage G, decision P13 sets the stops. In short:
   another fresh Opus reviewer at xhigh against the same checklist sections, who appends to
   `docs/review-notes/<ID>.md`. A no-go that is not a buildable change list stops the run
   for Ubayd.
-- The run stops for Ubayd for: the MDB reply and its terms (W12), an Earth Engine
+- The run stops for Ubayd for: the MDB reply and its terms (W12; settled by L10 on 22 December), an Earth Engine
   sign-in or quota reading, a production deploy, removing `noindex`, making the repo
   public, work in another repo, posts, and a verdict that needs a standing decision
   changed. Every other stop in `CLAUDE.md` and above still applies (method, licence and

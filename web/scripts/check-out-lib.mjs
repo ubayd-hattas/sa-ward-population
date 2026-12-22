@@ -3,15 +3,17 @@
 //
 // The national site names the release files on its downloads page and links to them on GitHub.
 // It hosts none of them: no csv, parquet, schema or per-ward file may sit in out/. It does hold
-// the map's files: exactly nine simplified outline files, their index and one worker script. Any
-// other geometry, wherever it sits, is refused.
+// the map's files: exactly nine simplified outline files, their index and one worker script. Only
+// the file types a build writes are allowed, and each of them is read.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { INDEX_PATH, OUTLINES_FOLDER, OUTLINE_PATHS, WORKER_FOLDER, WORKER_PATH, checkOutlineFolder } from './map-data-lib.mjs'
 
-const TEXT_FILE = /\.(html|json|txt|js|mjs|css|map)$/
+// The only file types allowed in out/, by exact extension. All of them are read as text. The nine
+// outline files are the one addition, by exact path, and have their own checks.
+const TEXT_FILE = /\.(html|json|txt|js|mjs|css)$/
 // A JSON key, plain or escaped inside a script string (\"geometry\":).
 const FORBIDDEN_KEY =
   /\\?"(geometry|coordinates|ward_code|ward_id|muni_code|muni_name|municipality_code|municipality_name)\\?"\s*:/i
@@ -19,16 +21,22 @@ const FORBIDDEN_KEY =
 // latitude -22 to -35). Both catch an outline pasted into a page or a script.
 const COORDINATE_LIST = /coordinates\\?["']?\s*:\s*\[\s*\[\s*\[?\s*\[?\s*-?\d/i
 const POINT =
-  /\[\s*(?:(?:1[6-9]|2\d|3[0-3])\.\d+\s*,\s*-(?:2[2-9]|3[0-5])\.\d+|-(?:2[2-9]|3[0-5])\.\d+\s*,\s*(?:1[6-9]|2\d|3[0-3])\.\d+)\s*\]/
+  /[[,]\s*(?:(?:1[6-9]|2\d|3[0-3])\.\d{2,}\s*,\s*-(?:2[2-9]|3[0-5])\.\d{2,}|-(?:2[2-9]|3[0-5])\.\d{2,}\s*,\s*(?:1[6-9]|2\d|3[0-3])\.\d{2,})\s*[\],]/
+// The same as well-known text, and as named coordinates.
+const WKT = /\b(?:polygon|linestring|point)\s*(?:z\s*)?\(+\s*-?\d/i
+const NAMED_POINT = /\b(?:lng|lon|longitude)\\?["']?\s*:\s*(?:1[6-9]|2\d|3[0-3])\.\d{2,}/i
 // The private log error view (decision P25) must leave no trace in out/: no route, no data
 // folder, no flag name, no banner text.
-const PRIVATE_FOLDERS = ['private', 'release-private', 'private-map', 'residual-map']
+const PRIVATE_FOLDERS = [
+  'private', 'release-private', 'private-map', 'residual-map', 'residuals', 'out-private', 'public-private',
+]
 const PRIVATE_TEXT = [
   [/NEXT_PUBLIC_PRIVATE_MAP/, 'mentions the private-map flag'],
   [/Private view:/, 'holds the private banner text'],
   [/private-map/, 'mentions the private-map data folder'],
   [/residual-map/, 'mentions the private residual route'],
   [/held-out log error/i, 'mentions the private log error view'],
+  [/log_errors?\b/i, 'has a per-ward log error field'],
 ]
 // The private constrained estimate (decision W14) appears nowhere: not in a file name, not in text.
 const CONSTRAINED = /constrained/i
@@ -42,13 +50,27 @@ const LIBRARY_COPY = /^_next\/static\/media\/(maplibre-gl[a-z-]*)\.[^/]+\.mjs$/
 const PRIVATE_WARD_TABLE = /ward_estimates(?!_2022)/i
 // Release files the site only links to (a schema.json or manifest.json outside out/data is refused by the JSON rule below). They never sit in out/ (decision P23).
 const RELEASE_FILE_NAME = /(^|\/)(ward_estimates_2022|municipality_estimates_2022)\.|(^|\/)api-static(\/|$)|LICENSE-DATA/i
-// Geometry and table formats never belong in out/, except the nine outline files by exact path.
-// Charts are inline SVG inside the HTML, so a standalone .svg file is refused too.
-const FORBIDDEN_FILE = /\.(geojson|topojson|pmtiles|mbtiles|fgb|csv|parquet|shp|shx|dbf|gpkg|kml|kmz|zip|svg)$/i
 // The site's own data: a manifest copy and a ward index, plus the municipal index when the
 // manifest says municipal files are published (decision W17).
 const BASE_DATA_FILES = ['data/manifest.json', 'data/wards.json']
 const MUNICIPAL_DATA_FILE = 'data/municipalities.json'
+// Every key and column the two indexes may have, so no other per-ward figure can ride along.
+const INDEX_SHAPES = {
+  'data/wards.json': {
+    keys: ['release_version', 'columns', 'municipalities', 'rows'],
+    columns: [
+      'ward_id', 'ward_number', 'municipality_code', 'district_code', 'province_code',
+      'estimate', 'interval_low', 'interval_high', 'reference_population', 'difference_pct',
+    ],
+  },
+  [MUNICIPAL_DATA_FILE]: {
+    keys: ['release_version', 'columns', 'rows'],
+    columns: [
+      'municipality_code', 'municipality_name', 'estimate', 'interval_low', 'interval_high',
+      'reference_population',
+    ],
+  },
+}
 // The one non-HTML config file out/ may hold: Vercel reads response headers from it.
 const HEADERS_FILE = 'vercel.json'
 // Only headers are allowed in it, so it cannot add a rewrite, redirect or route to data.
@@ -105,6 +127,27 @@ function checkHeadersFile(file) {
   return errors
 }
 
+/** Faults in one of the site's two index files: its keys, its columns and the width of its rows. */
+function checkIndexFile(file, relative) {
+  const { keys, columns } = INDEX_SHAPES[relative]
+  let parsed
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'))
+  } catch {
+    return [`${relative}: is not valid JSON`]
+  }
+  if (!isObject(parsed) || JSON.stringify(Object.keys(parsed)) !== JSON.stringify(keys)) {
+    return [`${relative}: its keys are not exactly ${keys.join(', ')}`]
+  }
+  if (JSON.stringify(parsed.columns) !== JSON.stringify(columns)) {
+    return [`${relative}: its columns are not exactly ${columns.join(', ')}`]
+  }
+  if (!Array.isArray(parsed.rows) || !parsed.rows.every((row) => Array.isArray(row) && row.length === columns.length)) {
+    return [`${relative}: a row does not have ${columns.length} values`]
+  }
+  return []
+}
+
 /** One line per fault found under `outDir`. An empty list means the folder is clean. */
 export function checkOut(outDir) {
   if (!fs.existsSync(outDir)) return [`${outDir} does not exist. Run the build first.`]
@@ -124,13 +167,14 @@ export function checkOut(outDir) {
       errors.push(`${relative}: path has a private part`)
     }
     const isOutline = OUTLINE_PATHS.includes(relative)
-    if (FORBIDDEN_FILE.test(relative) && !isOutline) {
+    if (!TEXT_FILE.test(relative) && !isOutline) {
       errors.push(`${relative}: file type is not allowed in out/`)
     }
     if (parts[0] === WORKER_FOLDER && relative !== WORKER_PATH) {
       errors.push(`${relative}: only ${WORKER_PATH} is allowed in ${WORKER_FOLDER}/`)
     }
     if (relative.startsWith('data/')) dataFiles.push(relative)
+    if (relative in INDEX_SHAPES) errors.push(...checkIndexFile(file, relative))
     if (/vercel\.json$/i.test(relative)) {
       if (relative !== HEADERS_FILE) errors.push(`${relative}: only out/${HEADERS_FILE} is allowed`)
       else errors.push(...checkHeadersFile(file))
@@ -146,7 +190,9 @@ export function checkOut(outDir) {
       const key = text.match(FORBIDDEN_KEY)
       if (key) errors.push(`${relative}: has a ${key[1]} key`)
       if (COORDINATE_LIST.test(text)) errors.push(`${relative}: has a list of coordinates`)
-      if (POINT.test(text)) errors.push(`${relative}: has a point in South Africa`)
+      if (WKT.test(text) || NAMED_POINT.test(text)) errors.push(`${relative}: has a geometry written as text`)
+      // The index holds each province's bounding box. Its shape is checked with the outline files.
+      if (relative !== INDEX_PATH && POINT.test(text)) errors.push(`${relative}: has a point in South Africa`)
       if (PRIVATE_WARD_TABLE.test(text)) errors.push(`${relative}: mentions ward_estimates`)
       if (CONSTRAINED.test(text.replace(MAPLIBRE_METHOD, ''))) errors.push(`${relative}: mentions constrained`)
       if (/release-private/i.test(text)) errors.push(`${relative}: mentions release-private`)

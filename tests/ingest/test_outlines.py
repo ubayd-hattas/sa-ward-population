@@ -239,7 +239,8 @@ def test_a_second_run_leaves_no_stale_province_file(
     [
         ("release-copy", "private-map", "named public-map"),
         ("public-map", "elsewhere", "named private-map"),
-        ("public-map", "public-map/private-map", "inside the public one"),
+        ("public-map", "public-map/private-map", "inside the other"),
+        ("private-map/public-map", "private-map", "inside the other"),
     ],
 )
 def test_the_two_folders_must_have_their_names_and_stay_apart(

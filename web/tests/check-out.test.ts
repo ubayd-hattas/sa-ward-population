@@ -13,6 +13,12 @@ const OUTLINES = path.join(FIXTURES, 'map-synthetic', 'outlines')
 const LIBRARY = path.join(__dirname, '..', 'node_modules', 'maplibre-gl', 'dist')
 const PROVINCES = ['WC', 'WC', 'WC', 'WC', 'EC', 'NC', 'FS', 'KZN', 'NW', 'GT', 'MP', 'LIM']
 const WARDS = JSON.stringify({
+  release_version: 'synthetic-0.0.0',
+  columns: [
+    'ward_id', 'ward_number', 'municipality_code', 'district_code', 'province_code',
+    'estimate', 'interval_low', 'interval_high', 'reference_population', 'difference_pct',
+  ],
+  municipalities: { SYN1: 'Synthetic Municipality 1' },
   rows: PROVINCES.map((code, i) => [`999000${String(i + 1).padStart(2, '0')}`, '1', 'SYN1', 'DC1', code, 1, 1, 1, 1, 0]),
 })
 
@@ -158,6 +164,12 @@ describe('checkOut', () => {
     put('data/manifest.json', '{"municipal_published": true}')
     expect(checkOut(out).join('\n')).toMatch(/exactly/)
     put('data/municipalities.json', '{"rows": []}')
+    expect(checkOut(out).join('\n')).toMatch(/municipalities\.json: its keys are not exactly/)
+    put('data/municipalities.json', JSON.stringify({
+      release_version: 'synthetic-0.0.0',
+      columns: ['municipality_code', 'municipality_name', 'estimate', 'interval_low', 'interval_high', 'reference_population'],
+      rows: [['SYN1', 'Synthetic Municipality 1', 3, 1, 9, 4]],
+    }))
     expect(checkOut(out)).toEqual([])
   })
 
@@ -239,13 +251,30 @@ describe('checkOut', () => {
     expect(checkOut(out)).toEqual([])
   })
 
-  it.each(['private-map/x.txt', 'a/Private-Map/c.txt', 'residual-map/index.html', 'private/a.html'])(
+  it.each(['private-map/x.txt', 'a/Private-Map/c.txt', 'residual-map/index.html', 'private/a.html', 'out-private/a.html', 'public-private/a.txt', 'residuals/a.txt'])(
     'refuses the private path %s',
     (name) => {
       put(name, 'x')
       expect(checkOut(out).join('\n')).toContain('path has a private part')
     },
   )
+
+  it.each([
+    'a.geojsonl', 'a.ndjson', 'WC.geojson.gz', 'a.xml', 'a.gml', 'a.wkt', 'a.tsv', 'page.HTML', 'noextension', 'a.js.map', 'a.png',
+  ])('refuses the file type of %s', (name) => {
+    put(name, 'x')
+    expect(checkOut(out).join('\n')).toContain(`${name}: file type is not allowed`)
+  })
+
+  it('refuses another field, column or value in the ward index', () => {
+    const index = JSON.parse(WARDS)
+    put('data/wards.json', JSON.stringify({ ...index, errors: [] }))
+    expect(checkOut(out).join('\n')).toContain('wards.json: its keys are not exactly')
+    put('data/wards.json', JSON.stringify({ ...index, columns: [...index.columns, 'x'] }))
+    expect(checkOut(out).join('\n')).toContain('wards.json: its columns are not exactly')
+    put('data/wards.json', JSON.stringify({ ...index, rows: index.rows.map((r: unknown[]) => [...r, 0.2]) }))
+    expect(checkOut(out).join('\n')).toContain('a row does not have 10 values')
+  })
 
   it('refuses a second file beside the worker, and a missing worker', () => {
     put('map-worker/other.mjs', 'x')
@@ -264,6 +293,10 @@ describe('checkOut', () => {
     ['chunk.js', 'var g={coordinates : [[1.5,2]]}', 'list of coordinates'],
     ['chunk.js', 'var ring=[[28.0137,-26.6524],[28.0125,-26.6591]]', 'point in South Africa'],
     ['page.html', '<script>[-33.92, 18.42]</script>', 'point in South Africa'],
+    ['chunk.js', 'var ring=[28.0137,-26.6524,28.0125,-26.6591]', 'point in South Africa'],
+    ['page.html', '<p>POLYGON((28.0137 -26.6524, 28.0125 -26.6591))</p>', 'geometry written as text'],
+    ['chunk.js', 'var p={lng:28.0137,lat:-26.6524}', 'geometry written as text'],
+    ['chunk.js', 'var w={log_error:0.2}', 'log error field'],
   ])('refuses %s holding %s', (name, text, why) => {
     put(name, text)
     expect(checkOut(out).join('\n')).toContain(why)
@@ -313,6 +346,9 @@ describe('checkOut', () => {
     ['an extra top-level key', (d) => (d.private_notice = 'x'), /extra key: private_notice/],
     ['no credit', (d) => (d.credit = 'x'), /does not credit/],
     ['no notice', (d) => delete d.notice, /has no notice/],
+    ['a private note as its notice', (d) => (d.notice = 'PRIVATE. do not publish'), /notice that is not one of the known texts/],
+    ['another source', (d) => (d.source = 'https://example.org/'), /another source link/],
+    ['an object as its name', (d) => (d.name = { log_error: 1 }), /unknown name/],
     ['a finer tolerance', (d) => (d.tolerance_m = 10), /below 250 m/],
     ['unrounded points', (d) => (d.features[0].geometry.coordinates[0][0][0] = 28.01234567), /more than 4 decimals/],
     ['a point outside the country', (d) => (d.features[0].geometry.coordinates[0][0] = [0, 51]), /outside South Africa/],
@@ -324,6 +360,24 @@ describe('checkOut', () => {
   ])('refuses an outline file with %s', (_name, edit, why) => {
     change('GT', edit)
     expect(checkOut(out).join('\n')).toMatch(why)
+  })
+
+  it('accepts bounding boxes with decimals in the index, and nothing more than a box', () => {
+    const file = path.join(out, 'outlines', 'index.json')
+    const index = JSON.parse(fs.readFileSync(file, 'utf-8'))
+    index.provinces[0].bounds = [17.7574, -34.8342, 24.2229, -30.4302]
+    fs.writeFileSync(file, JSON.stringify(index))
+    expect(checkOut(out)).toEqual([])
+    index.provinces[0].bounds = [17.7574, -34.8342, 24.2229, -30.4302, 18.1234, -33.1234]
+    fs.writeFileSync(file, JSON.stringify(index))
+    expect(checkOut(out).join('\n')).toMatch(/bad file name or bounds/)
+  })
+
+  it('refuses a repeated geometry key that hides unrounded points', () => {
+    const text = fs.readFileSync(outlineFile('GT'), 'utf-8')
+    const hidden = text.replace('"geometry":', '"geometry":{"type":"Polygon","coordinates":[[[28.01234567,-26.2]]]},"geometry":')
+    fs.writeFileSync(outlineFile('GT'), hidden)
+    expect(checkOut(out).join('\n')).toMatch(/2 shapes for 1 wards/)
   })
 
   it('refuses an outline file that does not match its index entry, or is too large', () => {
