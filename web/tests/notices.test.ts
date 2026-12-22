@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error plain JavaScript module without type declarations
 import { NOTICES_FILE, bundledInMapLibre, noticesText } from '../scripts/notices-lib.mjs'
 
 const WEB = path.join(__dirname, '..')
