@@ -280,6 +280,8 @@ describe('checkOut', () => {
   it('refuses a build without the licence texts', () => {
     fs.rmSync(path.join(out, 'third-party-notices.txt'))
     expect(checkOut(out).join('\n')).toMatch(/third-party-notices\.txt is missing/)
+    put('third-party-notices.txt', '')
+    expect(checkOut(out).join('\n')).toMatch(/third-party-notices\.txt is missing/)
   })
 
   it('refuses a second file beside the worker, and a missing worker', () => {

@@ -212,8 +212,9 @@ export function checkOut(outDir) {
     (file) => path.relative(outDir, file).replaceAll('\\', '/') === HEADERS_FILE,
   )
   if (!hasHeadersFile) errors.push(`${HEADERS_FILE} is missing from out/ (decision P10)`)
-  if (!fs.existsSync(path.join(outDir, NOTICES_FILE))) {
-    errors.push(`${NOTICES_FILE} is missing from out/, so the libraries' licence texts do not ship`)
+  const notices = path.join(outDir, NOTICES_FILE)
+  if (!fs.existsSync(notices) || fs.statSync(notices).size === 0) {
+    errors.push(`${NOTICES_FILE} is missing from out/ or empty, so the libraries' licence texts do not ship`)
   }
   const sorted = dataFiles.sort()
   const expected = [...BASE_DATA_FILES]
