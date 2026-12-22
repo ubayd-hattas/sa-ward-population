@@ -42,7 +42,12 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
       </p>
       <ul>
         <li>
-          <strong>Code</strong> is under the MIT licence.
+          <strong>Code</strong> is under the MIT licence. The open source libraries this site is
+          built with keep their own licences:{' '}
+          <a className="link" href="/third-party-notices.txt">
+            third-party notices
+          </a>
+          .
         </li>
         <li>
           <strong>Columns this project computes</strong> (model estimates and prediction

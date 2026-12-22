@@ -11,6 +11,7 @@
     "postbuild": "node scripts/check-out.mjs",
     "build:private": "node scripts/build-private-map.mjs",
     "serve:private": "node scripts/serve-private-map.mjs",
+    "notices": "node scripts/make-notices.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
