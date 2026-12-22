@@ -78,17 +78,15 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
 
       <h2>Per-ward files</h2>
       <p>
-        The release folder also holds one small JSON file per ward under{' '}
-        <code className="font-mono text-caption">api-static/v1/wards/</code>, named by ward code.
-        They carry the same figures as the ward table and are not listed above. The{' '}
+        The pipeline also writes one small JSON file per ward. They carry the same figures as the
+        ward table, so they are not published with the files above. The{' '}
         <a className="link" href={RELEASE_REPO}>
           project repository
         </a>{' '}
         describes them.
       </p>
       <p className="text-caption text-muted">
-        The files are hosted on GitHub, not on this site, and the links work once the repository and release {version}{' '}
-        are public.
+        The files are hosted on GitHub, not on this site.
       </p>
     </div>
   )

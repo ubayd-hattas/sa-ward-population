@@ -1,4 +1,4 @@
-// Reads the national release (data/release/v0.9.0) and writes the three small JSON files the
+// Reads the national release (data/release/v1.0.0) and writes the three small JSON files the
 // site is built from into web/public/data/ (decisions P22, P23, W13, W14, W17).
 //
 // It reads only the names in RELEASE_FILES. It refuses any path with a `private` or
@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const DEFAULT_RELEASE_DIR = '../data/release/v0.9.0'
+export const DEFAULT_RELEASE_DIR = '../data/release/v1.0.0'
 
 export const WARD_COLUMNS = [
   'ward_id',
@@ -234,7 +234,7 @@ export function buildSiteData(sourceDir) {
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
     throw new PrepareDataError(
       `No release folder at ${resolved}. Set NATIONAL_RELEASE_DIR to a release folder such as ` +
-        'data/release/v0.9.0, or set PILOT_USE_FIXTURE=1 for the synthetic fixture.',
+        'data/release/v1.0.0, or set PILOT_USE_FIXTURE=1 for the synthetic fixture.',
     )
   }
   assertNotPrivate(fs.realpathSync(resolved), 'The data folder')

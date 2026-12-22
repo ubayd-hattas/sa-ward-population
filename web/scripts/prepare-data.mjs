@@ -1,5 +1,5 @@
 // Runs before `next build`. Environment:
-//   NATIONAL_RELEASE_DIR  release folder to read (default ../data/release/v0.9.0)
+//   NATIONAL_RELEASE_DIR  release folder to read (default ../data/release/v1.0.0)
 //   PUBLIC_MAP_DIR        folder with the simplified ward outlines (default ../data/public-map)
 //   PILOT_USE_FIXTURE     set to 1 to use the synthetic fixtures in web/fixtures/national-synthetic
 //                         and web/fixtures/map-synthetic (CI sets this name, so it stays the switch)

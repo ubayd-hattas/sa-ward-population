@@ -23,10 +23,9 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         </li>
       </ul>
 
-      <h2>Status</h2>
+      <h2>Release</h2>
       <p>
-        This site is not indexed by search engines and is not announced or linked from other
-        sites. The release shown is {manifest.release_version}, written {manifest.written}.
+        The release shown is {manifest.release_version}, written {manifest.written}.
         {wardHash ? (
           <>
             {' '}The SHA-256 of its ward table (CSV) is{' '}
@@ -121,7 +120,7 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         >
           uhattas@gmail.com
         </a>
-        . The site is quiet and not for general sharing yet.
+        .
       </p>
       <p className="text-caption text-muted">{manifest.disclaimer}</p>
     </div>

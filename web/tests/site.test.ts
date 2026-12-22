@@ -135,12 +135,16 @@ describe('every built page', () => {
     expect(pages.map((p) => p.name).sort()).toEqual([...PAGES].sort())
   })
 
-  it('says noindex and nofollow', () => {
+  it('can be indexed, except the not-found pages (P26 ended W5)', () => {
     for (const p of pages) {
       const tags = [...p.html.matchAll(/<meta name="robots" content="([^"]*)"/g)].map((m) => m[1]).join(' ')
-      expect(tags, p.name).toMatch(/noindex/)
-      expect(tags, p.name).toMatch(/nofollow/)
+      if (/404|_not-found/.test(p.name)) expect(tags, p.name).toMatch(/noindex/)
+      else expect(tags, p.name).toBe('')
     }
+  })
+
+  it('no longer says the site is quiet or the release unpublished', () => {
+    for (const p of pages) expect(p.text, p.name).not.toMatch(/not indexed|quiet|general sharing|links work once/i)
   })
 
   it('has no pilot label (W4 is retired for the national release)', () => {
@@ -197,19 +201,18 @@ describe('every built page', () => {
     }
   })
 
-  it('serves a robots.txt that allows crawling, so the noindex tag can be read (W5)', () => {
+  it('serves a robots.txt that allows crawling, on every path', () => {
     const robots = fs.readFileSync(path.join(OUT, 'robots.txt'), 'utf-8')
     expect(robots).toMatch(/User-agent: \*/)
     expect(robots).not.toMatch(/^Disallow:\s*\/\S*/m)
   })
 
-  it('copies vercel.json with the three header rules', () => {
+  it('copies vercel.json with the two header rules, and no X-Robots-Tag', () => {
     const config = JSON.parse(fs.readFileSync(path.join(OUT, 'vercel.json'), 'utf-8'))
     const headers = Object.fromEntries(
       config.headers[0].headers.map((h: { key: string; value: string }) => [h.key, h.value]),
     )
     expect(headers).toEqual({
-      'X-Robots-Tag': 'noindex, nofollow',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
     })
@@ -303,7 +306,7 @@ describe('downloads page', () => {
     }
     expect(html()).toContain(fixtureManifest.files['ward_estimates_2022.csv'] ?? 'missing')
     expect(html()).not.toContain('Listed in the manifest')
-    expect(html()).toContain('once the repository and release')
+    expect(html()).toContain('The files are hosted on GitHub, not on this site.')
   })
 
   it('links nothing from the private folder and adds no file', () => {
