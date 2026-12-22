@@ -37,7 +37,7 @@ const OUTLINES = '/outlines'
 const WORKER_URL = '/map-worker/maplibre-gl-worker.mjs'
 const ZOOM_BUTTON_CSS = '.maplibregl-ctrl-group button{width:44px;height:44px}'
 const MAP_LABEL =
-  "Map of South Africa's wards, coloured by the model's 2022 estimate or by how it compares with Stats SA's ward-level estimate. The ward search reaches every ward and its figures."
+  "Map of South Africa's wards, coloured by the model's 2022 estimate of people per km² or by how it compares with Stats SA's ward-level estimate. The ward search reaches every ward and its figures."
 
 /** One more colour view, passed in by the private build (decision P25). */
 export interface ExtraView {
@@ -133,6 +133,7 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
   }, [attempt])
 
   const retry = () => {
+    setMapProblem(null)
     setLoad({ state: 'loading' })
     setAttempt((n) => n + 1)
   }
@@ -300,7 +301,7 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
       <div role="alert" className="rounded border-2 border-bad px-4 py-3">
         <p className="font-semibold text-bad">The map did not load.</p>
         <p className="text-small">
-          {load.message}. Check your connection and try again. Every figure is also on the{' '}
+          {load.message}. Check your connection and try again. Every ward’s estimate and interval is also on the{' '}
           <Link href="/wards/" className="link">
             ward lookup page
           </Link>
@@ -376,7 +377,7 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
           </p>
           {mapProblem && (
             <p role="alert" className="mt-2 text-small text-bad">
-              The map could not draw ({mapProblem}). The search still works.
+              The map reported a problem ({mapProblem}) and may not be drawn in full. The search still works.
             </p>
           )}
           {loaded.failed.length > 0 && (

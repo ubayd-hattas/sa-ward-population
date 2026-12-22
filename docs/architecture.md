@@ -112,7 +112,7 @@ data/release/v1.0.0/                        public
 data/release-private/v1.0.0/                never published or deployed
   ward_estimates_constrained_2022.csv       estimate_constrained (W14)
   manifest.json                             hashes of the private files
-  wards_simplified.geojson                  only with --with-private-geometry (L2, W12)
+  wards_simplified.geojson                  only with --with-private-geometry (L10)
 ```
 
 "2022" is in every data file name (W7, W15). The table names inside `schema.json` are `ward_estimates` and `municipality_estimates`. Both tables are sorted by code, and neither has a rank or sorted-by-difference field (W3). The private folder is a sibling of `data/release/`, so no copy of the release folder carries it along. `check_release` refuses any file in the public folder that this list does not name, any geometry file, and any column whose name holds "constrained".
