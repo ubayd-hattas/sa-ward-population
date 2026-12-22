@@ -110,9 +110,9 @@ export interface Class {
   label: string
 }
 
-// The model's estimate of people per km2. Within a municipality, wards are drawn to
-// hold similar numbers of voters, so their areas differ by a factor of over 100,000. Colouring by the number of people would let
-// the largest, emptiest wards fill the picture. Dividing by area removes that. The breaks are
+// The model's estimate of people per km2. Wards are drawn to hold similar numbers of voters
+// within a municipality, and across the country their areas differ by a factor of over 100,000.
+// Colouring by the number of people would let the largest, emptiest wards fill the picture. Dividing by area removes that. The breaks are
 // fixed powers of ten, not quantiles, so no ward's colour depends on its rank (W3). One green
 // hue, light to dark.
 export const POPULATION_CLASSES: Class[] = [

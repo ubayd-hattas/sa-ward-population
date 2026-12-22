@@ -225,7 +225,7 @@ export function MethodView({ municipal }: { /** False when the release withholds
       <h2>What this site leaves out</h2>
       <p>
         The <Link href="/map/" className="link">map</Link> has no background map and no boundary
-        download. Every figure is also reachable through the{' '}
+        download. Every ward&rsquo;s estimate and interval is also in the{' '}
         <Link href="/wards/" className="link">ward lookup</Link>
         {municipal && (
           <>

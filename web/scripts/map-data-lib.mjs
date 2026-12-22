@@ -39,6 +39,19 @@ export class MapFilesError extends Error {
   }
 }
 
+// Every text in the files is one of these, so a file cannot carry a private note along.
+const CREDIT = 'Ward boundaries: Municipal Demarcation Board, 2020 delimitation. Simplified for display.'
+const SOURCE = 'https://dataportal-mdb-sa.opendata.arcgis.com/'
+const NOTICES = [
+  'Made from Municipal Demarcation Board (MDB) ward boundaries and changed: simplified, rounded and split by province. Not a product of MDB, which has not endorsed this project. MDB is the producer and custodian of the original data. Not for sale or commercial use. Not for measuring or for deciding which ward a place is in.',
+  'SYNTHETIC TEST FIXTURE: invented squares, not real wards.',
+]
+const TITLES = [
+  'Simplified ward outlines, 2020 wards, one file per province',
+  'SYNTHETIC TEST FIXTURE: invented outlines, one file per province',
+]
+const NAME_STEMS = ['ward_outlines_2020_simplified', 'synthetic_ward_outlines_2020']
+
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The keys `value` has beyond or short of `keys`, as text, or '' when they are the same. */
@@ -52,9 +65,10 @@ function keyFault(value, keys) {
 }
 
 function creditFault(value) {
-  return typeof value.credit === 'string' && value.credit.includes('Municipal Demarcation Board')
-    ? ''
-    : 'does not credit the Municipal Demarcation Board'
+  if (value.credit !== CREDIT) return 'does not credit the Municipal Demarcation Board in the agreed words'
+  if (value.source !== SOURCE) return 'has another source link'
+  if (!NOTICES.includes(value.notice)) return 'has a notice that is not one of the known texts'
+  return ''
 }
 
 const decimals = (n) => (String(n).split('.')[1] ?? '').length
@@ -108,6 +122,8 @@ export function checkOutlines(index, collections, provinceOf) {
   const shape = keyFault(index, INDEX_KEYS)
   if (shape) return [`the outline index ${shape}`]
   if (creditFault(index)) return [`the outline index ${creditFault(index)}`]
+  if (!TITLES.includes(index.title)) return ['the outline index has an unknown title']
+  if (!(index.tolerance_m >= MIN_TOLERANCE_M)) return [`the outline index says ${index.tolerance_m} m, below ${MIN_TOLERANCE_M} m`]
   if (index.boundary_year !== 2020 || !Array.isArray(index.provinces)) {
     return ['the outline index is not on 2020 wards or has no provinces list']
   }
@@ -134,6 +150,9 @@ export function checkOutlines(index, collections, provinceOf) {
     if (data.type !== 'FeatureCollection' || data.province !== code || !Array.isArray(data.features)) {
       faults.push(`${code}: the outline file is not this province's FeatureCollection`)
       continue
+    }
+    if (!NAME_STEMS.some((stem) => data.name === `${stem}_${code}`)) {
+      faults.push(`${code}: the outline file has an unknown name`)
     }
     if (!(data.tolerance_m >= MIN_TOLERANCE_M)) {
       faults.push(`${code}: simplified at ${data.tolerance_m} m, below ${MIN_TOLERANCE_M} m`)
@@ -183,7 +202,13 @@ export function checkOutlineFolder(folder, wardsFile) {
     const collections = Object.fromEntries(
       PROVINCE_CODES.map((code) => {
         const text = read(`${code}.geojson`)
-        return [code, { data: JSON.parse(text), bytes: Buffer.byteLength(text) }]
+        const data = JSON.parse(text)
+        // A repeated key would hide its first value from every check on the parsed file.
+        const shapes = text.match(/"coordinates"/g)?.length ?? 0
+        if (Array.isArray(data?.features) && shapes !== data.features.length) {
+          throw new MapFilesError(`${code}.geojson has ${shapes} shapes for ${data.features.length} wards`)
+        }
+        return [code, { data, bytes: Buffer.byteLength(text) }]
       }),
     )
     return checkOutlines(JSON.parse(read(INDEX_FILE)), collections, readProvinceOf(wardsFile))
