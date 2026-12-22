@@ -10,7 +10,7 @@ It is for researchers, journalists and students who want an independent second e
 
 ## What the release holds
 
-- `ward_estimates_2022`: one row per ward with the model estimate, its 90% interval, and Stats SA's ward-level figure beside it. CSV and Parquet, plus one JSON file per ward.
+- `ward_estimates_2022`: one row per ward with the model estimate, its 90% interval, and Stats SA's ward-level figure beside it. CSV and Parquet.
 - `municipality_estimates_2022`: one row per municipality (213) with the sum of its wards' estimates, a 90% interval, and Stats SA's municipal figure.
 - `schema.json`, `manifest.json` (with a SHA-256 for every file) and `LICENSE-DATA.md`.
 

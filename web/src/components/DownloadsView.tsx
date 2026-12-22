@@ -11,7 +11,8 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
       <h1 className="font-display text-h1">Downloads</h1>
       <p className="mt-4 text-lede">
         The release files, as published on GitHub under release {version}. They hold every
-        figure on this site, with the same intervals.
+        ward and municipal estimate on this site, with the same intervals. The people per km²
+        figures on the map also use ward areas, which are not in the release files.
       </p>
       <ul>
         <li>

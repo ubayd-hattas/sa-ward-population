@@ -2,7 +2,7 @@
   "name": "sa-ward-population-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Static pilot site for the 2022 ward population model estimates. Reads public release files only.",
+  "description": "Static site for the 2022 ward population model estimates. Reads public release files only.",
   "scripts": {
     "prepare-data": "node scripts/prepare-data.mjs",
     "prebuild": "node scripts/clean-out.mjs && node scripts/prepare-data.mjs",
