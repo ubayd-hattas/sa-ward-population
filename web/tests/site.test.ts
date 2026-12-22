@@ -306,7 +306,7 @@ describe('downloads page', () => {
     }
     expect(html()).toContain(fixtureManifest.files['ward_estimates_2022.csv'] ?? 'missing')
     expect(html()).not.toContain('Listed in the manifest')
-    expect(html()).toContain('once the repository and release')
+    expect(html()).toContain('The files are hosted on GitHub, not on this site.')
   })
 
   it('links nothing from the private folder and adds no file', () => {
