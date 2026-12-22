@@ -119,12 +119,15 @@ def run(expect: str | None) -> list[str]:
     )
 
     phrases = banned_phrases((ROOT / "docs" / "responsible-ai.md").read_text(encoding="utf-8"))
+    # Library code uses single words such as "wrong". In scripts only the longer phrases count; the
+    # single words in our own components are covered by tests/test_copy.py, which reads web/src.
     hits = [
         (name, phrase)
         for name, text in texts.items()
         if not name.endswith((".mjs", ".css"))
         for phrase in phrases
-        if re.search(rf"\b{re.escape(phrase)}\b", html.unescape(text), re.I)
+        if (" " in phrase or not name.endswith(".js"))
+        and re.search(rf"\b{re.escape(phrase)}\b", html.unescape(text), re.I)
     ]
     check("no banned phrase", bool(phrases) and not hits, hits[:5] or f"{len(phrases)} phrases")
 
@@ -136,7 +139,7 @@ def run(expect: str | None) -> list[str]:
     drawn = [
         feature["properties"]["ward_id"]
         for name in geometry
-        for feature in json.loads(files[name].read_text(encoding="utf-8"))["features"]
+        for feature in json.loads(files[name].read_text(encoding="utf-8")).get("features", [])
     ]
     check(
         "the outlines cover exactly the released wards",
@@ -156,10 +159,17 @@ def run(expect: str | None) -> list[str]:
 
     private = [name for name, text in texts.items() if PRIVATE.search(name + "\n" + text)]
     check("no trace of the private view or files", not private, private[:5])
-    noindex = [name for name, text in texts.items() if "noindex" in text]
-    check("noindex only on the not-found pages", all("not" in n or "404" in n for n in noindex))
+    # Next's own scripts hold the word for its not-found pages, so pages and headers are what count.
+    noindex = [n for n, t in texts.items() if "noindex" in t.lower() and not n.endswith(".js")]
+    wanted = {"404.html", "404/index.html", "_not-found/index.html"}
+    unexpected = [n for n in noindex if n not in wanted and not n.startswith("_not-found/")]
+    check("noindex only on the not-found pages", not unexpected, unexpected)
     check("no synthetic data", not any("synthetic" in text.lower() for text in pages.values()))
-    stale = [n for n, t in pages.items() if "0.9.0" in t or f"Release {VERSION}." not in t]
+    stale = [
+        n
+        for n, t in pages.items()
+        if "0.9.0" in t or f"Release {VERSION}." not in t.replace("<!-- -->", "")
+    ]
     check(f"every page names release {VERSION}", not stale, stale)
     check("the licence texts ship", "MapLibre contributors" in texts["third-party-notices.txt"])
 
