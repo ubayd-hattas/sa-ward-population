@@ -113,9 +113,9 @@ Rewritten 22 December 2026 (decision L10). Until then the map waited for an MDB 
 | MDB's term | What the project does |
 |---|---|
 | No sale, no commercial use | The site is free and non-commercial. `LICENSE-BOUNDARIES.md` passes the condition on. |
-| Acknowledge MDB as producer and custodian | Credit on the map page, in `LICENSE-BOUNDARIES.md` and in every outline file. |
-| Do not change the data and pass it on as MDB's product | The outlines are simplified, and each place they appear says so and says they are not MDB's product. |
-| Report errors to MDB | Any error found in the boundaries goes to MDB. The source wards fail a shared-edge check in every province (see "Ward outlines for the map"), which has not been reported yet. |
+| Acknowledge MDB as producer and custodian | Credit in `LICENSE-BOUNDARIES.md`, on the map page and in every public outline file (map task, P25). |
+| Do not change the data and pass it on as MDB's product | The outlines are simplified. The licence file, the map page and the outline files say so and say they are not MDB's product. |
+| Report errors to MDB | Any error found in the boundaries goes to MDB. The source wards fail a shared-edge check in every province (see "Ward outlines for the map"), which the redrafted follow-up email tells MDB. |
 
 The raw shapefiles are never committed or published. They stay in `data/raw/`.
 
@@ -146,7 +146,7 @@ Parsing rules for the SuperWEB exports, all confirmed on the files:
 | Census 2022 municipal totals | 213 municipal totals | The municipal sheets in the same spreadsheets | Same | VERIFIED | Equal to the sum of wards. PES-adjusted. |
 | Census 2011 on 2016 wards | Persons and household heads | On disk | Same | VERIFIED (persons). Households: cross-check only, 4.3% above the published total | Stats SA's own realignment of 2011 data to 2016 boundaries. |
 | Census 1996, 2001, 2011 on 2011 wards | Persons and dwellings | On disk | Same | VERIFIED | 234 municipalities, so both ward and municipal boundaries differ from 2020. |
-| 2020 ward boundaries (4,468 wards) | Polygons for the target | On disk, from the MDB open data portal | Licence field empty on this item. See "MDB licence position" | VERIFIED (codes match the tables exactly) | Simplified outlines are public on the site's map (L10). Originals are not republished. Web Mercator, reproject before measuring. |
+| 2020 ward boundaries (4,468 wards) | Polygons for the target | On disk, from the MDB open data portal | Licence field empty on this item. See "MDB licence position" | VERIFIED (codes match the tables exactly) | Simplified outlines may be public on the site's map (L10). Originals are not republished. Web Mercator, reproject before measuring. |
 | 2016 ward boundaries (4,392 wards) | Polygons for the 2011-on-2016 data | On disk, MDB portal | Same | VERIFIED (codes match exactly) | Needed for the crosswalk. |
 | 2011 ward boundaries (4,277 wards) | Polygons for the time series | On disk, MDB portal | Same | VERIFIED after dropping duplicates (8,554 records, 4,277 unique, exact copies) | Needed for the crosswalk. |
 | 2026 ward boundaries | 4,488 wards, handed to the IEC in December 2025 ([SA News](https://www.sanews.gov.za/node/78743)) | MDB | Not checked | VERIFIED that they exist | Out of scope. No population figures exist on them. |

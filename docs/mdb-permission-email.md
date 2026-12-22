@@ -33,7 +33,7 @@ First-year BSc, University of Cape Town
 
 ## Follow-up
 
-Redrafted 22 December 2026, after Ubayd decided that the map may be public with credit (decision L10). It replaces the draft of 19 December, which said the map was being held back. No reply to the 15 November 2026 email (sent to info@demarcation.org.za) was found in Gmail on 22 December 2026. Not sent: sending is optional and up to Ubayd. The older draft in Gmail is out of date and should be replaced with this text or deleted.
+Redrafted 22 December 2026, after Ubayd decided that the map may be public with credit (decision L10). It replaces the draft of 19 December, which said the map was being held back. No reply to the 15 November 2026 email (sent to info@demarcation.org.za) was found in Gmail on 22 December 2026. Not sent: sending is optional and up to Ubayd, and only once the map is live. The older draft in Gmail is out of date and should be replaced with this text or deleted.
 
 Dear Municipal Demarcation Board,
 
@@ -45,6 +45,8 @@ Two questions:
 
 1. Does that licence text also cover the 2020 delimitation ("MDB Wards 2021" on your portal), whose licence field is empty?
 2. Would you like different wording for the credit, or any change to the map? The page loads the simplified outlines as data files, so a visitor could technically save them. If you would rather I did not show the boundaries, tell me and I will take the map down.
+
+One thing I noticed in the data: in the 2020 ward file, neighbouring wards do not share exactly the same edge everywhere, in every province. I can send examples if that helps.
 
 If someone else handles data permissions, please forward this or tell me whom to contact.
 

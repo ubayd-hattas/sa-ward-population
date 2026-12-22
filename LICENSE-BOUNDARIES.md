@@ -14,7 +14,7 @@ The outlines are a changed version of the original: simplified, rounded and spli
 
 ## Terms
 
-The item the outlines were made from ("MDB Wards 2021") has an empty licence field. MDB publishes this text on its "MDB Wards 2026" item, read on 22 December 2026 from [the item's public JSON](https://www.arcgis.com/sharing/rest/content/items/30b6e281a5074eddbf1a3f82aa00459e?f=json):
+The item the outlines were made from ("MDB Wards 2021") has an empty licence field. On 15 November 2026 its portal page said "No License Provided. Request permission to use". This project asked, and had found no reply by 22 December 2026. MDB publishes this text on its "MDB Wards 2026" item, read on 22 December 2026 from [the item's public JSON](https://www.arcgis.com/sharing/rest/content/items/30b6e281a5074eddbf1a3f82aa00459e?f=json):
 
 > MDB releases the municipal and ward boundary data in the public domain, i.e. for public use with only limited restrictions to ensure that the data is not misused. The user of municipal and ward boundary data shall not sell the data to third parties or appropriate it for commercial use. The user of municipal and boundary data may use it in research, publications, value-added products such as applications, but the user must appropriately recognise and acknowledge the MDB as the producer and custodian of these dataset. The user of municipal and boundary data shall not change the content of the original dataset and pass it on to third parties as the product of the MDB. If there is any errors with the dataset from MDB, the user is expected to bring it to the attention of MDB – as it is prescribed in the Spatial Data Infrastructure Act 54 of 2003, so that the qualityand integrity of the data can be improved.
 
