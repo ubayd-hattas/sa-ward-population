@@ -164,15 +164,15 @@ Order:
 
 ### Launch commands for v1.0.0 (Ubayd)
 
-Run them in PowerShell from the repository root, in this order.
+First: PR #115 is merged, you are on an up-to-date `main`, and the Stats SA email is sent. Run these in PowerShell from the repository root, in this order. Do not follow the pilot steps higher up in this file: they rebuild `web/out`.
 
-1. Check that `web/out` is still the reviewed folder. Use the tree hash from the launch list. The last line must be `ALL CHECKS PASS`.
+1. Check that `web/out` is still the folder reviewed on 23 December 2026. The last line must be `ALL CHECKS PASS`. If it is not, stop.
 
 ```powershell
-uv run python scripts/check_launch.py --expect TREE_HASH
+uv run python scripts/check_launch.py --expect b2a4bf47bb42f2bc456980c5a09491d263035c481b61cccd86e37000b2fb5df5
 ```
 
-2. Make the repository public. Old commits, pull requests and the author emails in them become public too.
+2. Make the repository public. Old commits, pull requests, Actions logs and the author emails in them become public too.
 
 ```powershell
 gh repo edit ubayd-hattas/sa-ward-population --visibility public --accept-visibility-change-consequences
@@ -184,9 +184,19 @@ gh repo edit ubayd-hattas/sa-ward-population --visibility public --accept-visibi
 gh release create v1.0.0 data/release/v1.0.0/ward_estimates_2022.csv data/release/v1.0.0/ward_estimates_2022.parquet data/release/v1.0.0/municipality_estimates_2022.csv data/release/v1.0.0/municipality_estimates_2022.parquet data/release/v1.0.0/schema.json data/release/v1.0.0/manifest.json data/release/v1.0.0/LICENSE-DATA.md --repo ubayd-hattas/sa-ward-population --target main --title "Release 1.0.0" --notes-file docs/release-notes-v1.0.0.md
 ```
 
-4. Deploy the same folder to production with the command in step 4 ("Production") near the top of this file.
+   Check a download before going on. It must say 200.
 
-5. Check the live site. The first command must print nothing. The second must show `nosniff` and no `X-Robots-Tag`. The third must say 200.
+```powershell
+(Invoke-WebRequest -UseBasicParsing https://github.com/ubayd-hattas/sa-ward-population/releases/download/v1.0.0/manifest.json).StatusCode
+```
+
+4. Deploy the same folder to production.
+
+```powershell
+vercel deploy web/out --prod --project sa-ward-population --scope ubayd-hattas-projects
+```
+
+5. Check the live site. The first command must print nothing. The second must show `nosniff` and no `X-Robots-Tag`.
 
 ```powershell
 (Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/).Content | Select-String noindex
@@ -194,10 +204,6 @@ gh release create v1.0.0 data/release/v1.0.0/ward_estimates_2022.csv data/releas
 
 ```powershell
 (Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/map/).Headers
-```
-
-```powershell
-(Invoke-WebRequest -UseBasicParsing https://github.com/ubayd-hattas/sa-ward-population/releases/download/v1.0.0/manifest.json).StatusCode
 ```
 
 Never run `npm test` or `npm run build` between the review and the deploy: both rewrite `web/out`.

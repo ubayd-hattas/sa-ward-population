@@ -2,7 +2,7 @@
 
 Independent model estimate, not an official statistic. Not affiliated with Stats SA.
 
-Draft by an agent under decision P14, written on 17 December 2026. Ubayd reads it at final validation. Every number below is copied from `docs/results.md` and quoted the way that file states it. The outline follows `docs/responsible-ai.md`, after Mitchell et al. 2019, [Model Cards for Model Reporting](https://arxiv.org/abs/1810.03993).
+Written by an AI agent for this project (decision P14) on 17 December 2026 and updated for release 1.0.0 on 23 December 2026. Every number below is copied from `docs/results.md` and quoted the way that file states it. The outline follows `docs/responsible-ai.md`, after Mitchell et al. 2019, [Model Cards for Model Reporting](https://arxiv.org/abs/1810.03993).
 
 ## 1. Model details
 

@@ -2,7 +2,7 @@
 
 Independent model estimate, not an official statistic. Not affiliated with Stats SA.
 
-Draft by an agent under decision P14, written on 17 December 2026. Ubayd reads it at final validation. The outline follows `docs/responsible-ai.md`, after Gebru et al. 2018, [Datasheets for Datasets](https://arxiv.org/abs/1803.09010). Accuracy figures are in `docs/model-card.md`, and every number there traces to `docs/results.md`.
+Written by an AI agent for this project (decision P14) on 17 December 2026 and updated for release 1.0.0 on 23 December 2026. The outline follows `docs/responsible-ai.md`, after Gebru et al. 2018, [Datasheets for Datasets](https://arxiv.org/abs/1803.09010). Accuracy figures are in `docs/model-card.md`, and every number there traces to `docs/results.md`.
 
 ## 1. What the dataset is
 
@@ -124,4 +124,4 @@ From 1.0.0 a change to any file, column or type is a major version. Description 
 
 Ubayd Hattas maintains it, in spare time, around his studies. Contact: uhattas@gmail.com. Corrections and questions about the method are welcome.
 
-The plan is to keep the release files on GitHub Releases, so that they stay available and checksummed if the project stops being maintained. No release is published yet. There is no promise of updates: this is a 2022 snapshot, and a new census year or new ward boundaries would need a new project, not a new version of this one.
+The plan is to keep the release files on GitHub Releases, so that they stay available and checksummed if the project stops being maintained. There is no promise of updates: this is a 2022 snapshot, and a new census year or new ward boundaries would need a new project, not a new version of this one.
