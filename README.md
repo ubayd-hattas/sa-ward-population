@@ -97,7 +97,7 @@ Wording follows [docs/responsible-ai.md](docs/responsible-ai.md): "model estimat
 
 ## Licence
 
-- Code: MIT, in `LICENSE`.
+- Code: MIT, in `LICENSE`. Libraries that ship with the site keep their own licences, in [web/public/third-party-notices.txt](web/public/third-party-notices.txt).
 - Columns this project computes: CC BY-NC 4.0. `LICENSE-DATA.md` lists them.
 - Stats SA figures stay under Stats SA's terms: credit Stats SA as the source, say the analysis is your own processing, and get Stats SA's prior written permission before selling the data or a reprocessed version. In the release these are `reference_population` and `difference_pct`.
 - Inputs are credited as sources: Google Open Buildings (CC BY 4.0), ESA WorldCover (CC BY 4.0), VIIRS night lights, European Commission JRC GHSL and NASA SRTM.

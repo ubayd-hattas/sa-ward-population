@@ -40,6 +40,7 @@ beforeEach(() => {
   fs.cpSync(OUTLINES, path.join(out, 'outlines'), { recursive: true })
   put('data/manifest.json', '{"municipal_published": false}')
   put('vercel.json', GOOD_HEADERS)
+  put('third-party-notices.txt', 'Licence texts')
 })
 
 afterEach(() => {
@@ -274,6 +275,13 @@ describe('checkOut', () => {
     expect(checkOut(out).join('\n')).toContain('wards.json: its columns are not exactly')
     put('data/wards.json', JSON.stringify({ ...index, rows: index.rows.map((r: unknown[]) => [...r, 0.2]) }))
     expect(checkOut(out).join('\n')).toContain('a row does not have 10 values')
+  })
+
+  it('refuses a build without the licence texts', () => {
+    fs.rmSync(path.join(out, 'third-party-notices.txt'))
+    expect(checkOut(out).join('\n')).toMatch(/third-party-notices\.txt is missing/)
+    put('third-party-notices.txt', '')
+    expect(checkOut(out).join('\n')).toMatch(/third-party-notices\.txt is missing/)
   })
 
   it('refuses a second file beside the worker, and a missing worker', () => {

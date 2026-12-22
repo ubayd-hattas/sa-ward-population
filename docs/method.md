@@ -186,7 +186,7 @@ Each ward gets a settlement type from simple, documented rules on its features (
 
 - Error and coverage per type.
 - A residual map, and Moran's I on the residuals. Clustered residuals mean a regional factor is missing, such as household size.
-- The 20 wards with the largest differences, each looked at on satellite imagery by Ubayd, with a written note.
+- The 20 wards with the largest differences: planned as a look at satellite imagery, done as a note from the data only (P14). Nobody looked at imagery. The note ranked named wards, so it was deleted before the repository went public (P26).
 - Sensitivity: rerun with 2021 buildings instead of 2022.
 
 Expected weak spots and reasons:

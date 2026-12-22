@@ -226,14 +226,15 @@ export function MethodView({ municipal }: { /** False when the release withholds
       <p>
         The <Link href="/map/" className="link">map</Link> has no background map and no boundary
         download. Every ward&rsquo;s estimate and interval is also in the{' '}
-        <Link href="/wards/" className="link">ward lookup</Link>
+        <Link href="/wards/" className="link">ward lookup</Link> and the{' '}
+        <Link href="/downloads/" className="link">downloads</Link>.{' '}
         {municipal && (
           <>
-            , the <Link href="/municipalities/" className="link">municipality table</Link>
+            Municipal totals are in the{' '}
+            <Link href="/municipalities/" className="link">municipality table</Link>.{' '}
           </>
-        )}{' '}
-        and the <Link href="/downloads/" className="link">downloads</Link>. Places are not ranked by the
-        size of a difference.
+        )}
+        Places are not ranked by the size of a difference.
       </p>
     </div>
   )
