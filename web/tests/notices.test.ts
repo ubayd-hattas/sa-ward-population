@@ -26,6 +26,16 @@ describe('the third-party notices', () => {
     for (const name of names) expect(text).toContain(`\n${name} `)
   })
 
+  it('name what Next compiles in, at the version it ships', () => {
+    const text = read(`public/${NOTICES_FILE}`)
+    for (const name of ['process', 'react-server-dom-turbopack', 'whatwg-fetch', 'object-assign']) {
+      expect(text).toContain(`\n${name} (MIT, compiled into next)`)
+    }
+    const polyfills = read('node_modules/next/dist/build/polyfills/polyfill-nomodule.js')
+    const version = polyfills.match(/version:"(3\.[\d.]+)"/)?.[1]
+    expect(text).toContain(`\ncore-js ${version} (MIT`)
+  })
+
   it('are linked from the About page', () => {
     expect(read('src/components/AboutView.tsx')).toContain(`href="/${NOTICES_FILE}"`)
   })
