@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 
 export const NAV_LINKS = [
   { href: '/', label: 'Overview' },
+  { href: '/map/', label: 'Map' },
   { href: '/wards/', label: 'Find a ward' },
   { href: '/municipalities/', label: 'Municipalities' },
   { href: '/downloads/', label: 'Downloads' },

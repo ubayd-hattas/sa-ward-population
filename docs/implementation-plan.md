@@ -152,13 +152,13 @@ Changes from R2, anything that slipped, and Ubayd's reading. No new Opus task is
 
 ## Week 9: national site (11 to 17 Jan)
 
-11 January is the MDB cut-off (decision L5). If no permission is on file, T5.3 and T5.4 are skipped and the site launches as tables and charts.
+11 January is the MDB cut-off (decision L5). If no permission is on file, T5.3 and T5.4 are skipped and the site launches as tables and charts. (Replaced on 22 December by L10: the map is public with credit to MDB.)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
 | T5.4n | Site moves from the pilot to the national release: all nine provinces, the full intervals, a municipality table, a downloads page, the pilot label removed. Still `noindex` until launch. | Sonnet, medium | M | `web/*` | Works at phone and desktop width. Every number is reachable without a map. Lighthouse run recorded. | |
-| T5.3 | Only with MDB permission. Tile build workflow: tippecanoe in GitHub Actions turns the release GeoJSON into `wards.pmtiles` and attaches it to the release. Read the workflow's third-party steps before adding them. | Sonnet, medium | S | `.github/workflows/tiles.yml` | A PMTiles file on the release. Its size is recorded. | Vector tiles and why a single static file can replace a tile server. |
-| T5.4 | Only with MDB permission. Public map: MapLibre choropleth from the PMTiles file, ward search, ward panel with estimate, interval, comparison figure and caveat. MDB credited in the wording it asked for. | Sonnet, medium | M | `web/*` | The map is one route to the numbers, never the only one. Basemap licence recorded. | MapLibre and PMTiles. |
+| T5.3 | Only with MDB permission (replaced by L10 on 22 December). Tile build workflow: tippecanoe in GitHub Actions turns the release GeoJSON into `wards.pmtiles` and attaches it to the release. Read the workflow's third-party steps before adding them. | Sonnet, medium | S | `.github/workflows/tiles.yml` | A PMTiles file on the release. Its size is recorded. | Vector tiles and why a single static file can replace a tile server. |
+| T5.4 | Only with MDB permission (replaced by L10 on 22 December). Public map: MapLibre choropleth from the PMTiles file, ward search, ward panel with estimate, interval, comparison figure and caveat. MDB credited in the wording it asked for. | Sonnet, medium | M | `web/*` | The map is one route to the numbers, never the only one. Basemap licence recorded. | MapLibre and PMTiles. |
 | T5.1 | Optional, first thing cut. FastAPI app with the endpoints in `architecture.md`. Do it only if weeks 1 to 8 finished on time. | Sonnet, medium | M | `api/*`, `tests/api/*` | Tests pass. Every response carries `kind`, the interval and the model version. | A typed read-only API. |
 | T5.2 | Optional, with T5.1. Deploy the API after checking current Hobby limits. Ubayd approves and runs the deploy. | Sonnet, low | S | `api/vercel.json`, `docs/api.md` | Public URL answers. Limits documented with links. | Serverless limits and why caching does most of the work. |
 
@@ -223,7 +223,7 @@ If nothing national runs in November, December carries all of buildings 2022 (42
 
 | Risk | Likelihood | Fallback |
 |---|---|---|
-| MDB does not permit publishing ward geometry, or does not answer | Medium | Decision L5: tables and charts, no map, and users join to MDB's own download. The private map stays private. Ask today (T0.7), follow up on 30 November. |
+| MDB does not permit publishing ward geometry, or does not answer | Medium | Decision L5: tables and charts, no map, and users join to MDB's own download. The private map stays private. (Replaced on 22 December by L10.) Ask today (T0.7), follow up on 30 November. |
 | The version 3 extract costs much more than version 2 | Low | T1.9 stops if the Cape Town batch costs more than 1.3 times its old cost. Then drop `presence_area_m2` first, keep built volume. |
 | Unmasked volume turns out badly contaminated in rural provinces | Medium | Both volume columns are extracted and both B2 rows are reported. The model sees both. |
 | The 16 m check for 2016 fails | Low | 2016 runs at 8 m. December still fits (78 to 95 hours) if buildings 2022 started in November. If not, 2016 moves to January. |
@@ -248,7 +248,7 @@ If time runs short, finish this and stop:
 2. Pipeline from manual files and cached exports to release files, one command, tested in CI (through T4.5).
 3. Out-of-fold ward estimates for the whole country with spatial cross-validation, baselines on the same folds, and the random-versus-spatial comparison.
 4. Calibrated 90% intervals with measured coverage.
-5. The national site as tables and charts, reading static JSON. No Python API, and a map only if MDB agrees.
+5. The national site as tables and charts, reading static JSON. No Python API, and a map only if MDB agrees (replaced by L10 on 22 December).
 6. README, model card and one blog post.
 
 Cut first: the FastAPI deployment, the IEC check, the report, every stretch item.

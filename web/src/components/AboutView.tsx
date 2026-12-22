@@ -60,6 +60,14 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
           permission.
         </li>
         <li>
+          <strong>Municipal Demarcation Board (MDB).</strong> The ward outlines on the map are
+          simplified from MDB&rsquo;s 2020 ward boundaries. MDB is the producer and custodian of
+          that data and has not endorsed this project. The outlines are under neither licence
+          above and may not be sold or used commercially.{' '}
+          <code className="font-mono text-caption">LICENSE-BOUNDARIES.md</code> in the repository
+          has the terms.
+        </li>
+        <li>
           <strong>Google Open Buildings</strong> (2.5D Temporal v1 and V3 polygons), by Google
           Research, under{' '}
           <a className="link" href="https://creativecommons.org/licenses/by/4.0/">
@@ -87,8 +95,9 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
       <h2>Data this site reads</h2>
       <p>
         The site is built from the public release files: the ward table{manifest.municipal_published ? ', the municipal table' : ''} and the
-        manifest. It carries no boundary data. The files are on the{' '}
-        <Link href="/downloads/" className="link">downloads page</Link>.
+        manifest, on the <Link href="/downloads/" className="link">downloads page</Link>. The{' '}
+        <Link href="/map/" className="link">map</Link> also reads simplified ward outlines. They are
+        not part of the release files.
       </p>
 
       <h2>Author and contact</h2>

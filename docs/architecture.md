@@ -2,7 +2,7 @@
 
 Written 15 November 2026. Working name: `sa-ward-population`. Python package: `wardpop`.
 
-**Amended at review R1, 16 November 2026.** `docs/decisions.md` wins where the two disagree. The crosswalk failed its test, so the release has no `estimate_informed`, `population_2011` or `negative_growth_flag` columns and `processed/census_history_on_2020wards.parquet` is never written (M8). Geometry files are published only with MDB's permission (L2, L5). The copy check covers public copy only (W9). The API is optional (C7).
+**Amended at review R1, 16 November 2026.** `docs/decisions.md` wins where the two disagree. The crosswalk failed its test, so the release has no `estimate_informed`, `population_2011` or `negative_growth_flag` columns and `processed/census_history_on_2020wards.parquet` is never written (M8). The release files hold no geometry. The site's map reads simplified outlines (L10, P25). The copy check covers public copy only (W9). The API is optional (C7).
 
 ## Principles
 
@@ -112,7 +112,7 @@ data/release/v0.9.0/                        public
 data/release-private/v0.9.0/                never published or deployed
   ward_estimates_constrained_2022.csv       estimate_constrained (W14)
   manifest.json                             hashes of the private files
-  wards_simplified.geojson                  only with --with-private-geometry (L2, W12)
+  wards_simplified.geojson                  only with --with-private-geometry (L10)
 ```
 
 "2022" is in every data file name (W7, W15). The table names inside `schema.json` are `ward_estimates` and `municipality_estimates`. Both tables are sorted by code, and neither has a rank or sorted-by-difference field (W3). The private folder is a sibling of `data/release/`, so no copy of the release folder carries it along. `check_release` refuses any file in the public folder that this list does not name, any geometry file, and any column whose name holds "constrained".
@@ -161,7 +161,7 @@ What the release leaves out, and why. `schema.json` lists each item under `withh
 |---|---|---|
 | `estimate_constrained` (`estimate` scaled to the Census 2022 municipal total) | W14, W2, M16 | Private file only. Not in the release and not on the site. Adding it later would be a major version. |
 | `estimate_informed`, `informed_low`, `informed_high`, `population_2011`, `negative_growth_flag` | M8 | Never made: the crosswalk failed its test. |
-| `wards.pmtiles`, `wards_simplified.geojson` (ward geometry) | L2, W12 | Not public until MDB's reply is filed and its terms recorded. Outlines go to the private folder by hand only. Adding them later adds files and changes no existing column; whether that is a minor or a major version is not decided yet. |
+| `wards.pmtiles`, `wards_simplified.geojson` (ward geometry) | L10, L11 | Not in the release. The site's map has its own simplified outline files, under MDB's terms (`LICENSE-BOUNDARIES.md`). |
 
 `reference_population`, in both tables, and `difference_pct`, in the ward table only because it is computed from the ward figure, republish or rework Stats SA figures. They are not ours to license: they stay under Stats SA's reuse terms, and `LICENSE-DATA.md` says so. CC BY-NC covers only the columns this project produced. If the terms on the Stats SA site turn out stricter than expected, these columns are dropped and the docs link to the source files instead. Reference figures are rounded to whole people at publication. The source values are fractional.
 
@@ -187,7 +187,7 @@ Read-only, small, and replaceable by static files.
 ## Frontend
 
 - **Next.js (App Router), TypeScript, Tailwind**, in `web/`. Use the current Next.js major at build time. SA Data Hub is moving to Next 16, so match it.
-- **MapLibre GL JS** (6.17.0, BSD-3-Clause, `docs/data-sources.md`) reading one static simplified-outline file per province, written by `uv run python -m wardpop.ingest.outlines` (decisions W12, P24). No tiles, no tile server, no map API key and no basemap: the map draws on a plain background. It exists only in the private build on localhost until MDB's reply is filed and its terms are recorded (L2, W12); see `docs/private-map.md`.
+- **MapLibre GL JS** (6.17.0, BSD-3-Clause, `docs/data-sources.md`) reading one static simplified-outline file per province, written by `uv run python -m wardpop.ingest.outlines` (decisions L10, P24, P25). No tiles, no tile server, no map API key and no basemap: the map draws on a plain background. It is the public `/map` page. The held-out log error view of the same map exists only in the private build on localhost; see `docs/private-map.md`.
 - **Pages:** map with ward search, ward detail (estimate, interval, comparison figure, settlement type, plain-language caveats), municipality table, method, downloads, about.
 - **Accessibility:** the map is never the only route to a number. Every figure is reachable through search and a table. Colour scale chosen for colour-blind readers, with a text legend.
 - **Design tokens** live in one file, `web/src/styles/tokens.css`, copied from SA Data Hub with its commit hash recorded. See `sa-data-hub-integration.md`.

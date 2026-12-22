@@ -1,0 +1,2 @@
+# The outline index records each file's size in bytes, so these must not change line endings.
+web/fixtures/map-synthetic/** -text

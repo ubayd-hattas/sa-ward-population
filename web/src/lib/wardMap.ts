@@ -1,20 +1,19 @@
-// Pure helpers for the private ward map (tasks T5.4m and G9, decisions L2, W12, P11): reading
-// the outline files, joining them to the site's ward index on ward_id, and colouring wards.
-// Nothing here touches the network or the DOM, so the tests can run it in plain Node.
+// Pure helpers for the ward map (decisions L10, W12, W20, P25): reading the outline files, joining
+// them to the site's ward index on ward_id, and colouring wards. Nothing here touches the network
+// or the DOM, so the tests can run it in plain Node.
 //
 // Wording follows docs/responsible-ai.md: a difference shows two methods disagree. It does not
 // show which one is closer, so the classes say "above" and "below", never fault. Wards are
-// never ranked (W3): the colour key lists classes of difference with no counts, and every list
-// of wards is in ward code order.
+// never ranked (W3): the colour key lists classes with no counts, and every list of wards is in
+// ward code order.
 
+import { count } from './format'
 import type { Ward } from './wards'
 
-// PROVISIONAL credit (decisions W12, L2). MDB's reply is not filed, so the wording MDB asked
-// for is unknown. This plain line stands in until the reply is quoted in docs/data-sources.md
-// and its terms are recorded. Replace it with MDB's own wording then. Do not invent terms.
-export const MDB_CREDIT_PROVISIONAL = 'Ward boundaries: Municipal Demarcation Board'
-
-export const INTERVAL_LABEL = '90% interval'
+/** The credit on the map (decision W20). If MDB asks for other wording, it replaces this. */
+export const MDB_CREDIT =
+  'Ward boundaries: Municipal Demarcation Board, 2020 delimitation. Simplified for display.'
+export const MDB_PORTAL = 'https://dataportal-mdb-sa.opendata.arcgis.com/'
 
 export type Bounds = [number, number, number, number]
 
@@ -35,6 +34,8 @@ export interface OutlineIndex {
 export interface OutlineProperties {
   ward_id: string
   boundary_year: number
+  /** Measured before simplifying, in an equal-area projection. */
+  area_km2: number
 }
 
 export interface OutlineFeature {
@@ -47,22 +48,6 @@ export interface OutlineCollection {
   type: 'FeatureCollection'
   features: OutlineFeature[]
 }
-
-/** One ward's out-of-fold log error: ln(model estimate) minus ln(Stats SA figure). */
-export interface ResidualRecord {
-  ward_code: string
-  boundary_year: number
-  log_error: number
-}
-
-export interface ResidualsFile {
-  title: string
-  scheme: string
-  definition: string
-  wards: ResidualRecord[]
-}
-
-export type ColourMode = 'difference' | 'residual'
 
 export class MapDataError extends Error {
   constructor(message: string) {
@@ -107,34 +92,11 @@ export function parseOutlines(value: unknown): OutlineCollection {
   if (value.features.length === 0) throw new MapDataError('the outline file has no wards')
   for (const [i, feature] of value.features.entries()) {
     const props: unknown = isRecord(feature) ? feature.properties : null
-    if (!isRecord(props) || typeof props.ward_id !== 'string' || props.boundary_year !== 2020) {
-      throw new MapDataError(`outline ${i} lacks a string ward_id or boundary_year 2020`)
+    if (!isRecord(props) || typeof props.ward_id !== 'string' || props.boundary_year !== 2020 || !isNumber(props.area_km2) || props.area_km2 <= 0) {
+      throw new MapDataError(`outline ${i} lacks a string ward_id, boundary_year 2020 or an area_km2 above 0`)
     }
   }
   return value as unknown as OutlineCollection
-}
-
-export function parseResiduals(value: unknown): ResidualsFile {
-  if (!isRecord(value) || !Array.isArray(value.wards)) {
-    throw new MapDataError('the residuals file has no wards list')
-  }
-  for (const key of ['title', 'scheme', 'definition']) {
-    if (typeof value[key] !== 'string') throw new MapDataError(`the residuals file has no ${key}`)
-  }
-  for (const [i, ward] of value.wards.entries()) {
-    if (
-      !isRecord(ward) ||
-      typeof ward.ward_code !== 'string' ||
-      ward.boundary_year !== 2020 ||
-      !isNumber(ward.log_error)
-    ) {
-      throw new MapDataError(
-        `residuals.wards[${i}] lacks a string ward_code, boundary_year 2020 or a log_error number`,
-      )
-    }
-  }
-  if (value.wards.length === 0) throw new MapDataError('the residuals file has no wards')
-  return value as unknown as ResidualsFile
 }
 
 // Colour scales -----------------------------------------------------------------------------
@@ -148,6 +110,20 @@ export interface Class {
   label: string
 }
 
+// The model's estimate of people per km2. Wards are drawn to hold similar numbers of voters
+// within a municipality, and across the country their areas differ by a factor of over 100,000.
+// Colouring by the number of people would let the largest, emptiest wards fill the picture. Dividing by area removes that. The breaks are
+// fixed powers of ten, not quantiles, so no ward's colour depends on its rank (W3). One green
+// hue, light to dark.
+export const POPULATION_CLASSES: Class[] = [
+  { from: -Infinity, colour: '#e9f7ef', label: 'Under 1 person per km²' },
+  { from: 1, colour: '#b9e4cd', label: '1 to 10' },
+  { from: 10, colour: '#79c8a4', label: '10 to 100' },
+  { from: 100, colour: '#36a07b', label: '100 to 1,000' },
+  { from: 1000, colour: '#0f6e56', label: '1,000 to 10,000' },
+  { from: 10000, colour: '#06362b', label: '10,000 or more' },
+]
+
 // Estimate compared with Stats SA's figure, as a fraction of Stats SA's figure. A diverging
 // purple to orange scale that stays readable with common colour vision differences.
 export const DIFFERENCE_CLASSES: Class[] = [
@@ -156,17 +132,6 @@ export const DIFFERENCE_CLASSES: Class[] = [
   { from: -0.1, colour: '#f7f7f7', label: 'Within 10% of the Stats SA figure' },
   { from: 0.1, colour: '#fdb863', label: 'Estimate 10% to 25% above' },
   { from: 0.25, colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
-]
-
-// Out-of-fold log error of the national model, with the edges at ln(0.75), ln(0.9), ln(1.1)
-// and ln(1.25): the same 10% and 25% marks as the classes above, on the ratio of the estimate to
-// the Stats SA figure. A positive log error means the estimate is above that figure.
-export const RESIDUAL_CLASSES: Class[] = [
-  { from: -Infinity, colour: '#5e3c99', label: 'Estimate more than 25% below the Stats SA figure' },
-  { from: Math.log(0.75), colour: '#b2abd2', label: 'Estimate 10% to 25% below' },
-  { from: Math.log(0.9), colour: '#f7f7f7', label: 'Within 10% of the Stats SA figure' },
-  { from: Math.log(1.1), colour: '#fdb863', label: 'Estimate 10% to 25% above' },
-  { from: Math.log(1.25), colour: '#d95f02', label: 'Estimate more than 25% above the Stats SA figure' },
 ]
 
 export function classIndex(value: number, classes: readonly Class[]): number {
@@ -179,34 +144,29 @@ export function classIndex(value: number, classes: readonly Class[]): number {
 
 export interface Scale {
   classes: Class[]
-  /** The colour of one ward. A ward with nothing to compare gets NO_DATA_COLOUR. */
-  colourOf: (wardId: string) => string
+  /** The colour of one ward. A ward with nothing to show gets NO_DATA_COLOUR. */
+  colourOf: (outline: OutlineProperties) => string
 }
 
-export function buildScale(
-  mode: ColourMode,
-  wards: ReadonlyMap<string, Ward>,
-  residuals: ReadonlyMap<string, number>,
-): Scale {
-  if (mode === 'residual') {
-    return {
-      classes: RESIDUAL_CLASSES,
-      colourOf: (id) => {
-        const logError = residuals.get(id)
-        if (logError === undefined) return NO_DATA_COLOUR
-        return RESIDUAL_CLASSES[classIndex(logError, RESIDUAL_CLASSES)]?.colour ?? NO_DATA_COLOUR
-      },
-    }
+const colourIn = (classes: readonly Class[], value: number): string =>
+  classes[classIndex(value, classes)]?.colour ?? NO_DATA_COLOUR
+
+export function populationScale(wards: ReadonlyMap<string, Ward>): Scale {
+  return {
+    classes: POPULATION_CLASSES,
+    colourOf: ({ ward_id: id, area_km2: area }) => {
+      const ward = wards.get(id)
+      return ward ? colourIn(POPULATION_CLASSES, ward.estimate / area) : NO_DATA_COLOUR
+    },
   }
+}
+
+export function differenceScale(wards: ReadonlyMap<string, Ward>): Scale {
   return {
     classes: DIFFERENCE_CLASSES,
-    colourOf: (id) => {
-      const ward = wards.get(id)
-      if (!ward || ward.differencePct === null) return NO_DATA_COLOUR
-      return (
-        DIFFERENCE_CLASSES[classIndex(ward.differencePct, DIFFERENCE_CLASSES)]?.colour ??
-        NO_DATA_COLOUR
-      )
+    colourOf: ({ ward_id: id }) => {
+      const difference = wards.get(id)?.differencePct ?? null
+      return difference === null ? NO_DATA_COLOUR : colourIn(DIFFERENCE_CLASSES, difference)
     },
   }
 }
@@ -221,7 +181,7 @@ export function colouredCollection(
     features: collections.flatMap((collection) =>
       collection.features.map((feature) => ({
         ...feature,
-        properties: { ...feature.properties, fill: scale.colourOf(feature.properties.ward_id) },
+        properties: { ...feature.properties, fill: scale.colourOf(feature.properties) },
       })),
     ),
   }
@@ -235,13 +195,20 @@ export function undrawn(wards: readonly Ward[], collections: readonly OutlineCol
 
 // Text --------------------------------------------------------------------------------------
 
-/** A log error as a ratio to the Stats SA figure, with the log error itself. */
-export function residualText(logError: number | undefined): string {
-  if (logError === undefined) return 'not available'
-  const ratio = Math.exp(logError) - 1
-  const percent = `${(ratio * 100).toFixed(1)}%`
-  const log = `${logError > 0 ? '+' : ''}${logError.toFixed(3)}`
-  return `${ratio > 0 ? '+' : ''}${percent} (log error ${log})`
+const oneDecimal = (value: number): string => {
+  const [whole = '0', fraction = '0'] = value.toFixed(1).split('.')
+  return `${count(Number(whole))}.${fraction}`
+}
+
+const figure = (value: number): string => (value < 100 ? oneDecimal(value) : count(Math.round(value)))
+
+/** The number behind a ward's colour in the first view, with its interval (decision W2). */
+export function densityText(ward: Ward, areaKm2: number): string {
+  const per = (people: number) => figure(people / areaKm2)
+  return (
+    `Model estimate of people per km²: ${per(ward.estimate)} ` +
+    `(90% interval: ${per(ward.low)} to ${per(ward.high)}), over ${figure(areaKm2)} km².`
+  )
 }
 
 // Bounds ------------------------------------------------------------------------------------

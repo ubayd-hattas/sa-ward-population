@@ -6,7 +6,7 @@ This project estimates the 2022 population of every South African ward (4,468 wa
 
 It is for researchers, journalists and students who want an independent second estimate to read beside Stats SA's ward figures (the model is trained on those 2022 ward figures as its target, and uses no census figure as a feature), and for anyone learning how spatial validation and prediction intervals work on real data. It is not for allocating funds, for legal or electoral use, or for anything that needs an official or current figure. The full "not for" list is in the [model card](docs/model-card.md).
 
-**Status on 18 December 2026: release v0.9.0, not yet public.** The national site has a preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The ward map runs on localhost only, because the Municipal Demarcation Board (MDB) boundary licence is still pending. Nothing has been posted about it, and the national site has not been launched.
+**Status on 22 December 2026: release v0.9.0, not yet public.** The national site has a preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The ward map is built and goes public with the national site. Its outlines are simplified from Municipal Demarcation Board (MDB) boundaries. Nothing has been posted about it, and the national site has not been launched.
 
 ## What the release holds
 
@@ -101,7 +101,7 @@ Wording follows [docs/responsible-ai.md](docs/responsible-ai.md): "model estimat
 - Columns this project computes: CC BY-NC 4.0. `LICENSE-DATA.md` lists them.
 - Stats SA figures stay under Stats SA's terms: credit Stats SA as the source, say the analysis is your own processing, and get Stats SA's prior written permission before selling the data or a reprocessed version. In the release these are `reference_population` and `difference_pct`.
 - Inputs are credited as sources: Google Open Buildings (CC BY 4.0), ESA WorldCover (CC BY 4.0), VIIRS night lights, European Commission JRC GHSL and NASA SRTM.
-- MDB ward boundaries have no licence on the portal. MDB's permission is reported but not yet filed, so the map is private and the release carries no boundaries.
+- The ward outlines on the map are simplified from MDB's 2020 ward boundaries. MDB is their producer and custodian and has not endorsed this project. They are under neither licence above and may not be sold or used commercially: see [LICENSE-BOUNDARIES.md](LICENSE-BOUNDARIES.md). The release files carry no boundaries.
 
 Not affiliated with Statistics South Africa, the University of Cape Town or the Municipal Demarcation Board.
 

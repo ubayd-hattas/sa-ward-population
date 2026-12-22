@@ -46,5 +46,5 @@ const server = http.createServer((request, response) => {
 })
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Private map: http://localhost:${port}/map/  (this computer only; Ctrl+C to stop)`)
+  console.log(`Private log error view: http://localhost:${port}/residual-map/  (this computer only; Ctrl+C to stop)`)
 })

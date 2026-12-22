@@ -32,9 +32,12 @@ node_modules/
 out/
 # Public release files copied in by web/scripts/prepare-data.mjs
 web/public/data/
+# The map's files, copied in by the same script: simplified MDB outlines (L10) and the worker
+web/public/outlines/
+web/public/map-worker/
 web/out/
 web/.next/
-# The private ward map (decision P11): holds MDB geometry, never committed or deployed
+# The private log error view (decision P25): never committed or deployed
 web/out-private/
 web/public-private/
 
