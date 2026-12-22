@@ -54,7 +54,7 @@ export function OverviewView({ manifest, wards }: { manifest: SiteManifest; ward
         </li>
         <li>
           <Link href="/downloads/" className="link">Download the release files</Link>, with the
-          same figures as the site.
+          same estimates and intervals.
         </li>
         <li>
           <Link href="/method/" className="link">Read the method and limits</Link>, including how

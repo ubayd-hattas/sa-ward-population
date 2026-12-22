@@ -2,18 +2,18 @@
 
 Independent model estimate, not an official statistic. Not affiliated with Stats SA.
 
-Draft by an agent under decision P14, written on 17 December 2026. Ubayd reads it at final validation. The outline follows `docs/responsible-ai.md`, after Gebru et al. 2018, [Datasheets for Datasets](https://arxiv.org/abs/1803.09010). Accuracy figures are in `docs/model-card.md`, and every number there traces to `docs/results.md`.
+Written by an AI agent for this project (decision P14) on 17 December 2026 and updated for release 1.0.0 on 23 December 2026. The outline follows `docs/responsible-ai.md`, after Gebru et al. 2018, [Datasheets for Datasets](https://arxiv.org/abs/1803.09010). Accuracy figures are in `docs/model-card.md`, and every number there traces to `docs/results.md`.
 
 ## 1. What the dataset is
 
-Release 0.9.0 holds two tables and one JSON file per ward:
+Release 1.0.0 holds two tables. The pipeline also writes one JSON file per ward:
 
 - `ward_estimates_2022` (CSV and Parquet): one row per 2020 ward, 4,468 rows. Each row is a model estimate of the ward's 2022 population with a 90% interval, beside Stats SA's ward-level figure.
 - `municipality_estimates_2022` (CSV and Parquet): one row per municipality, 213 rows. Each row is the sum of the municipality's ward estimates, a 90% interval scored on whole municipalities, and Stats SA's municipal figure.
-- `api-static/v1/wards/<ward_id>.json`: 4,468 files, one per ward, with the same figures plus the interval note and a link to the method page.
+- `api-static/v1/wards/<ward_id>.json`: 4,468 files, one per ward, with the same figures plus the interval note and a link to the method page. They are not attached to the GitHub release, because they repeat the ward table.
 - `schema.json`, `manifest.json` and `LICENSE-DATA.md`.
 
-The release is not public yet. The national site has a preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The version stays 0.9.0 until Ubayd's launch decision, and from 1.0.0 the files, columns and types are frozen (decisions P22, P23).
+The files are published on the [release page](https://github.com/ubayd-hattas/sa-ward-population/releases/tag/v1.0.0) and the figures can be read on the [site](https://sa-ward-population.vercel.app). From 1.0.0 the files, columns and types are frozen (decisions P22, P23).
 
 ## 2. Why it was made, and by whom
 
@@ -36,7 +36,7 @@ The estimates are independent of the census in the sense that no census figure g
 | `reference_population` | Stats SA's ward-level 2022 figure, rounded half up. Not a model output. |
 | `difference_pct` | `(estimate - reference_population) / reference_population` from the two rounded figures, as a fraction to 4 decimals (0.12 means 12%), despite the column name. It shows where two estimates differ, not which is closer. |
 | `settlement_type` | A coarse label from building shapes and density (decision M25). |
-| `model_version`, `kind` | `0.9.0` and `model_estimate`. `kind` keeps these rows apart from official figures. |
+| `model_version`, `kind` | `1.0.0` and `model_estimate`. `kind` keeps these rows apart from official figures. |
 
 **Municipal table.** 10 columns: municipality code, `boundary_year`, name, `estimate_year`, `estimate`, `interval_low`, `interval_high`, `reference_population`, `model_version` and `kind`. `reference_population` is the sum of the wards' Stats SA figures and equals the Census 2022 municipal total.
 
@@ -114,8 +114,9 @@ The full text, with the attribution lines, is in `LICENSE-DATA.md`. If Stats SA'
 
 | Version | Date | What |
 |---|---|---|
-| pilot-0.1.0 | 21 November 2026 | Western Cape pilot, 406 wards, results only, noindex. Still the only public site. It is replaced at launch. |
-| 0.9.0 | 17 December 2026 | First national release, 4,468 wards and 213 municipalities. Schema frozen for 1.0.0 (decision P23). Not public. |
+| pilot-0.1.0 | 21 November 2026 | Western Cape pilot, 406 wards, results only, noindex. Replaced by the national site. |
+| 0.9.0 | 17 December 2026 | First national release, 4,468 wards and 213 municipalities. Schema frozen for 1.0.0 (decision P23). Never published. |
+| 1.0.0 | 23 December 2026 | First published release. Every figure is the same as in 0.9.0. Only the version, the manifest, the file hashes and one note in `schema.json` changed. |
 
 From 1.0.0 a change to any file, column or type is a major version. Description strings, version constants and licence prose are not frozen.
 
@@ -123,4 +124,4 @@ From 1.0.0 a change to any file, column or type is a major version. Description 
 
 Ubayd Hattas maintains it, in spare time, around his studies. Contact: uhattas@gmail.com. Corrections and questions about the method are welcome.
 
-The plan is to keep the release files on GitHub Releases, so that they stay available and checksummed if the project stops being maintained. No release is published yet. There is no promise of updates: this is a 2022 snapshot, and a new census year or new ward boundaries would need a new project, not a new version of this one.
+The plan is to keep the release files on GitHub Releases, so that they stay available and checksummed if the project stops being maintained. There is no promise of updates: this is a 2022 snapshot, and a new census year or new ward boundaries would need a new project, not a new version of this one.
