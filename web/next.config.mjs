@@ -1,4 +1,4 @@
-// The private ward map (task T5.4m, decision P11) exists only when this variable is "1".
+// The private log error view (decision P25) exists only when this variable is "1".
 // It is read here and nowhere in src/, so a normal build carries no trace of it.
 const privateMap = process.env.NEXT_PUBLIC_PRIVATE_MAP === '1'
 

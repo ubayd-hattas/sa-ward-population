@@ -1,7 +1,7 @@
-// Copies the private ward outlines (one file per province) and the residuals into
+// Copies the private per-ward log errors into
 // web/public-private/ (git-ignored). Refuses to run unless NEXT_PUBLIC_PRIVATE_MAP=1, and
 // refuses web/public/ and web/out/ as destinations. Run it after prepare-data: it checks the
-// outlines against web/public/data/wards.json.
+// file against web/public/data/wards.json.
 // Environment:
 //   PRIVATE_MAP_DIR     folder written by `python -m wardpop.ingest.outlines`
 //                       (default ../data/private-map)
@@ -28,7 +28,7 @@ try {
     env: process.env,
     wardsFile: path.join(webDir, 'public', 'data', 'wards.json'),
   })
-  console.log(`prepare-private-map: copied the outlines and residuals from ${used}`)
+  console.log(`prepare-private-map: copied the residuals from ${used}`)
 } catch (error) {
   if (error instanceof PrivateMapError) {
     console.error(`prepare-private-map: ${error.message}`)

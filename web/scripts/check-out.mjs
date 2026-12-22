@@ -18,4 +18,4 @@ if (errors.length > 0) {
   for (const error of errors) console.error(`  ${error}`)
   process.exit(1)
 }
-console.log('check-out: out/ holds no private path, ward key, geometry key or extra data file')
+console.log('check-out: out/ holds the nine simplified outline files the map draws, and no other geometry, private path, ward key or extra data file')

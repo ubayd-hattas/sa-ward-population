@@ -1,31 +1,23 @@
-// Helpers for the private ward map (tasks T5.4m and G9, decisions L2, L4, W12, P11).
+// Helpers for the private log error view (decisions M25, P18, P25).
 //
-// The map holds MDB ward geometry, so it never goes near the public build. The rules are:
+// The view is the public map plus the per-ward log errors, which are never published. The rules:
 //   - nothing here runs unless NEXT_PUBLIC_PRIVATE_MAP is "1";
-//   - the input files (one outline file per province, an index and the residuals) are copied into
-//     web/public-private/ and nowhere else;
+//   - ward_residuals.json is copied into web/public-private/ and nowhere else;
 //   - the finished build lives in web/out-private/, never web/out/;
 //   - web/public/ and web/out/ are refused as destinations by name and by path.
 //
-// The input folder is written by `uv run python -m wardpop.ingest.outlines`. The ward estimates
-// themselves are not copied here: the map reads the site's own web/public/data/wards.json.
+// The file is written by `uv run python -m wardpop.ingest.outlines`, to data/private-map/.
 
 import fs from 'node:fs'
 import path from 'node:path'
 
 export const FLAG_NAME = 'NEXT_PUBLIC_PRIVATE_MAP'
-export const PROVINCE_CODES = ['WC', 'EC', 'NC', 'FS', 'KZN', 'NW', 'GT', 'MP', 'LIM']
-export const OUTLINES_FOLDER = 'outlines'
-export const INDEX_FILE = 'index.json'
-// Per-ward log errors for all wards. Optional: the map works without it.
 export const RESIDUALS_FILE = 'ward_residuals.json'
 export const DEFAULT_SOURCE_DIR = '../data/private-map'
 export const STAGING_DIR = 'public-private'
 export const PRIVATE_OUT_DIR = 'out-private'
-// The folder inside out-private/ the browser fetches the files from.
+// The folder inside out-private/ the browser fetches the file from.
 export const BROWSER_FOLDER = 'private-map'
-export const WORKER_FOLDER = 'map-worker'
-export const WORKER_FILE = 'maplibre-gl-worker.mjs'
 
 export class PrivateMapError extends Error {
   constructor(message) {
@@ -129,70 +121,6 @@ export function readWardIds(wardsFile) {
   return new Set(index.rows.map((row) => row[0]))
 }
 
-/**
- * The faults in the parsed index and province collections, one line each. An empty list means
- * they fit. `collections` maps a province code to its parsed file. When `wardIds` is given, the
- * outlines must cover exactly those wards.
- */
-export function checkData(index, collections, wardIds) {
-  const faults = []
-  if (!index || !Array.isArray(index.provinces) || index.boundary_year !== 2020) {
-    return ['the outline index has no provinces list or is not on 2020 wards']
-  }
-  const listed = index.provinces.map((entry) => entry?.province)
-  if (JSON.stringify(listed) !== JSON.stringify(PROVINCE_CODES)) {
-    return [`the outline index lists ${listed.join(', ')}, not the nine provinces in order`]
-  }
-  const seen = new Map()
-  for (const entry of index.provinces) {
-    const code = entry.province
-    const collection = collections[code]
-    if (
-      typeof entry.file !== 'string' ||
-      !Number.isInteger(entry.wards) ||
-      !(entry.bytes > 0) ||
-      !Array.isArray(entry.bounds) ||
-      entry.bounds.length !== 4 ||
-      !entry.bounds.every((v) => Number.isFinite(v))
-    ) {
-      faults.push(`${code}: the index entry lacks a file, ward count, size or bounds`)
-      continue
-    }
-    if (!collection || collection.type !== 'FeatureCollection' || !Array.isArray(collection.features)) {
-      faults.push(`${code}: the outline file is not a GeoJSON FeatureCollection`)
-      continue
-    }
-    if (collection.features.length === 0 || collection.features.length !== entry.wards) {
-      faults.push(`${code}: ${collection.features.length} outlines, the index says ${entry.wards}`)
-    }
-    for (const feature of collection.features) {
-      const props = feature?.properties
-      if (typeof props?.ward_id !== 'string' || props.boundary_year !== 2020) {
-        faults.push(`${code}: a feature lacks a string ward_id or boundary_year 2020`)
-        break
-      }
-      if (seen.has(props.ward_id)) {
-        faults.push(`${code}: ward ${props.ward_id} is also in ${seen.get(props.ward_id)}`)
-        break
-      }
-      seen.set(props.ward_id, code)
-    }
-  }
-  if (wardIds && faults.length === 0) {
-    const missing = [...wardIds].filter((id) => !seen.has(id))
-    const extra = [...seen.keys()].filter((id) => !wardIds.has(id))
-    if (missing.length > 0 || extra.length > 0) {
-      faults.push(
-        `ward ids do not match the site's ward index: ${missing.length} wards have no outline` +
-          (missing[0] ? ` (for example ${missing[0]})` : '') +
-          `, ${extra.length} outlines are not wards` +
-          (extra[0] ? ` (for example ${extra[0]})` : ''),
-      )
-    }
-  }
-  return faults
-}
-
 /** Faults in the parsed residuals file against the ward ids. An empty list means it fits. */
 export function checkResiduals(residuals, wardIds) {
   if (!residuals || !Array.isArray(residuals.wards) || residuals.wards.length === 0) {
@@ -223,54 +151,19 @@ export function checkResiduals(residuals, wardIds) {
 }
 
 /**
- * Copy the private files from `sourceDir` into `destDir` (web/public-private/): the province
- * outline files, their index and, when present, the residuals. `wardsFile` is the site's ward
- * index, which the outlines and residuals must match. Returns the folder they came from.
+ * Copy the residuals from `sourceDir` into `destDir` (web/public-private/). `wardsFile` is the
+ * site's ward index, which they must match. Returns the folder they came from.
  */
 export function prepareDataset({ sourceDir, destDir, webDir, env, wardsFile }) {
   assertFlag(env)
   assertDestination(destDir, webDir, STAGING_DIR)
   const resolved = path.resolve(sourceDir)
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
-    throw new PrivateMapError(
-      `No data folder at ${resolved}. Run uv run python -m wardpop.ingest.outlines, or set ` +
-        'PRIVATE_MAP_DIR to its output, or PILOT_USE_FIXTURE=1 for the synthetic fixture.',
-    )
-  }
-  const outlinesDir = path.join(resolved, OUTLINES_FOLDER)
-  const index = readJson(path.join(outlinesDir, INDEX_FILE), INDEX_FILE)
-  const collections = {}
-  for (const entry of Array.isArray(index?.provinces) ? index.provinces : []) {
-    if (typeof entry?.file !== 'string' || /[\\/]/.test(entry.file)) {
-      throw new PrivateMapError('the outline index names a file that is not a plain file name')
-    }
-    collections[entry.province] = readJson(path.join(outlinesDir, entry.file), entry.file)
-  }
-  const wardIds = readWardIds(wardsFile)
-  const faults = checkData(index, collections, wardIds)
+  const residuals = readJson(path.join(resolved, RESIDUALS_FILE), RESIDUALS_FILE)
+  const faults = checkResiduals(residuals, readWardIds(wardsFile))
   if (faults.length > 0) throw new PrivateMapError(faults.join('; '))
-  const hasResiduals = fs.existsSync(path.join(resolved, RESIDUALS_FILE))
-  if (hasResiduals) {
-    const residuals = readJson(path.join(resolved, RESIDUALS_FILE), RESIDUALS_FILE)
-    const residualFaults = checkResiduals(residuals, wardIds)
-    if (residualFaults.length > 0) throw new PrivateMapError(residualFaults.join('; '))
-  }
-
   fs.rmSync(destDir, { recursive: true, force: true })
-  fs.mkdirSync(path.join(destDir, OUTLINES_FOLDER), { recursive: true })
-  fs.copyFileSync(
-    path.join(outlinesDir, INDEX_FILE),
-    path.join(destDir, OUTLINES_FOLDER, INDEX_FILE),
-  )
-  for (const entry of index.provinces) {
-    fs.copyFileSync(
-      path.join(outlinesDir, entry.file),
-      path.join(destDir, OUTLINES_FOLDER, entry.file),
-    )
-  }
-  if (hasResiduals) {
-    fs.copyFileSync(path.join(resolved, RESIDUALS_FILE), path.join(destDir, RESIDUALS_FILE))
-  }
+  fs.mkdirSync(destDir, { recursive: true })
+  fs.copyFileSync(path.join(resolved, RESIDUALS_FILE), path.join(destDir, RESIDUALS_FILE))
   return resolved
 }
 
@@ -283,22 +176,9 @@ export function publishToPrivateOut({ stagingDir, webDir, env }) {
   if (!fs.existsSync(outDir)) {
     throw new PrivateMapError(`${outDir} does not exist. The private build did not run.`)
   }
-  // MapLibre runs its drawing code in a web worker. The bundler cannot place that file, so it
-  // is copied beside the build and the page points MapLibre at it (same origin, no CDN).
-  const workerSource = path.join(webDir, 'node_modules', 'maplibre-gl', 'dist', WORKER_FILE)
-  if (!fs.existsSync(workerSource)) {
-    throw new PrivateMapError(`${workerSource} is missing. Run npm ci.`)
+  if (!fs.existsSync(path.join(stagingDir, RESIDUALS_FILE))) {
+    throw new PrivateMapError(`${RESIDUALS_FILE} is not in ${stagingDir}. Run prepare-private-map first.`)
   }
-  const workerDest = path.join(outDir, WORKER_FOLDER)
-  assertDestination(workerDest, webDir, PRIVATE_OUT_DIR)
-  if (!fs.existsSync(path.join(stagingDir, OUTLINES_FOLDER, INDEX_FILE))) {
-    throw new PrivateMapError(
-      `${OUTLINES_FOLDER}/${INDEX_FILE} is not in ${stagingDir}. Run prepare-private-map first.`,
-    )
-  }
-  fs.rmSync(workerDest, { recursive: true, force: true })
-  fs.mkdirSync(workerDest, { recursive: true })
-  fs.copyFileSync(workerSource, path.join(workerDest, WORKER_FILE))
   fs.rmSync(dest, { recursive: true, force: true })
   fs.cpSync(stagingDir, dest, { recursive: true })
   return dest

@@ -41,6 +41,10 @@ export function OverviewView({ manifest, wards }: { manifest: SiteManifest; ward
       <h2>Start here</h2>
       <ul>
         <li>
+          <Link href="/map/" className="link">Open the ward map</Link>, coloured by the estimate or
+          by its difference from Stats SA&rsquo;s figure.
+        </li>
+        <li>
           <Link href="/wards/" className="link">Find a ward</Link> by ward code or municipality
           name.
         </li>

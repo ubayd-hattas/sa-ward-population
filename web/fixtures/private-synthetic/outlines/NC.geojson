@@ -1,1 +1,0 @@
-{"type":"FeatureCollection","name":"synthetic_ward_outlines_2020_NC","private_notice":"SYNTHETIC TEST FIXTURE: invented squares, not real wards.","province":"NC","tolerance_m":250,"features":[{"type":"Feature","properties":{"ward_id":"99900006","boundary_year":2020},"geometry":{"type":"Polygon","coordinates":[[[21.0,-29.5],[21.3,-29.5],[21.3,-29.2],[21.0,-29.2],[21.0,-29.5]]]}}]}

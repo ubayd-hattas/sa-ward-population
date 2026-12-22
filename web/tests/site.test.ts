@@ -22,7 +22,7 @@ const WEB = path.join(__dirname, '..')
 const OUT = path.join(WEB, 'out')
 const FIXTURE = path.join(WEB, 'fixtures', 'national-synthetic')
 const NEXT_BIN = path.join(WEB, 'node_modules', 'next', 'dist', 'bin', 'next')
-const PAGES = ['index.html', 'wards/index.html', 'municipalities/index.html', 'downloads/index.html', 'method/index.html', 'about/index.html', '404.html', '404/index.html', '_not-found/index.html']
+const PAGES = ['index.html', 'map/index.html', 'wards/index.html', 'municipalities/index.html', 'downloads/index.html', 'method/index.html', 'about/index.html', '404.html', '404/index.html', '_not-found/index.html']
 
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -93,24 +93,34 @@ beforeAll(() => {
     })
 }, 300_000)
 
-describe('the normal build has no map (W12, P11)', () => {
-  const TEXT = /\.(html|txt|js|css|json|map)$/
+describe('the map in the normal build (L10, W20, P25)', () => {
+  const names = () => allFiles.map((f) => path.relative(OUT, f).replaceAll('\\', '/'))
 
-  it('has no map route and no geometry or private-map data', () => {
-    const names = allFiles.map((f) => path.relative(OUT, f).replaceAll('\\', '/').toLowerCase())
-    expect(names.filter((n) => /^(map|map-worker|private-map|outlines)\//.test(n))).toEqual([])
-    expect(names.filter((n) => /\.(geojson|pmtiles|fgb|shp|gpkg|svg)$/.test(n))).toEqual([])
-    expect(names.filter((n) => /ward_residuals|wards_wc_simplified|outlines/.test(n))).toEqual([])
+  it('holds the nine outline files, their index and the worker, and no other geometry', () => {
+    const codes = ['EC', 'FS', 'GT', 'KZN', 'LIM', 'MP', 'NC', 'NW', 'WC']
+    expect(names().filter((n) => /geojson|pmtiles|fgb|shp|gpkg|^outlines\//i.test(n)).sort()).toEqual(
+      [...codes.map((c) => `outlines/${c}.geojson`), 'outlines/index.json'].sort(),
+    )
+    expect(names().filter((n) => n.startsWith('map-worker/'))).toEqual(['map-worker/maplibre-gl-worker.mjs'])
   })
 
-  it('carries no MapLibre code, flag name or banner text in any file', () => {
-    const words = [/maplibre/i, /PRIVATE_MAP/, /private-map/i, /wards_wc_simplified/, /ward_residuals/, /MDB ward geometry/, /outlines\/index/]
+  it('carries no trace of the private log error view', () => {
+    expect(names().filter((n) => /residual|private/i.test(n))).toEqual([])
+    const words = [/PRIVATE_MAP/, /private-map/i, /ward_residuals/, /residual-map/, /log error of the national/i]
     const hits: string[] = []
-    for (const file of allFiles.filter((f) => TEXT.test(f))) {
+    for (const file of allFiles.filter((f) => /\.(html|txt|js|mjs|css|json|map)$/.test(f))) {
       const text = fs.readFileSync(file, 'utf-8')
       for (const word of words) if (word.test(text)) hits.push(`${path.relative(OUT, file)}: ${word}`)
     }
     expect(hits).toEqual([])
+  })
+
+  it('says what the map is, asks no other host for anything and has a no-script message', () => {
+    const map = page('map/index.html')
+    expect(map?.text).toContain('Ward map, 2022')
+    expect(map?.text).toContain('The map needs JavaScript')
+    const loads = [...(map?.html ?? '').matchAll(/<(?:script|link|img)[^>]+(?:src|href)="(https?:[^"]+)"/g)]
+    expect(loads.map((m) => m[1])).toEqual([])
   })
 
   it('passes the postbuild check, and hosts no release file', () => {
@@ -121,7 +131,7 @@ describe('the normal build has no map (W12, P11)', () => {
 })
 
 describe('every built page', () => {
-  it('builds the six pages and the not-found pages', () => {
+  it('builds the seven pages and the not-found pages', () => {
     expect(pages.map((p) => p.name).sort()).toEqual([...PAGES].sort())
   })
 
@@ -161,13 +171,13 @@ describe('every built page', () => {
     for (const p of pages) expect(p.text, p.name).toContain('Synthetic test data')
   })
 
-  it('has a skip link, a main landmark and six nav links with 44px targets', () => {
+  it('has a skip link, a main landmark and seven nav links with 44px targets', () => {
     for (const p of pages) {
       expect(p.html, p.name).toContain('href="#main"')
       expect(p.html, p.name).toContain('id="main"')
       const nav = p.html.match(/<nav aria-label="Main"[\s\S]*?<\/nav>/)?.[0] ?? ''
-      expect(nav.match(/<a /g)?.length, p.name).toBe(6)
-      expect(nav.match(/min-h-\[44px\]/g)?.length, p.name).toBe(6)
+      expect(nav.match(/<a /g)?.length, p.name).toBe(7)
+      expect(nav.match(/min-h-\[44px\]/g)?.length, p.name).toBe(7)
     }
   })
 

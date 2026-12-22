@@ -1,7 +1,7 @@
-// `npm run build:private`. Builds the private ward map into web/out-private/ (never web/out/).
+// `npm run build:private`. Builds the site plus the private log error view into web/out-private/ (never web/out/).
 // It sets NEXT_PUBLIC_PRIVATE_MAP=1 for the child processes only, then runs, in order:
-// prepare-data (the site's own ward index), prepare-private-map (which checks the outlines
-// against it), next build, and the copy into out-private/.
+// prepare-data (the site's own data and outlines), prepare-private-map (the log errors, checked
+// against the ward index), next build, and the copy into out-private/.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

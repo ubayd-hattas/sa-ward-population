@@ -8,6 +8,14 @@ import { checkOut, flagFault } from '../scripts/check-out-lib.mjs'
 
 let out: string
 
+const FIXTURES = path.join(__dirname, '..', 'fixtures')
+const OUTLINES = path.join(FIXTURES, 'map-synthetic', 'outlines')
+const LIBRARY = path.join(__dirname, '..', 'node_modules', 'maplibre-gl', 'dist')
+const PROVINCES = ['WC', 'WC', 'WC', 'WC', 'EC', 'NC', 'FS', 'KZN', 'NW', 'GT', 'MP', 'LIM']
+const WARDS = JSON.stringify({
+  rows: PROVINCES.map((code, i) => [`999000${String(i + 1).padStart(2, '0')}`, '1', 'SYN1', 'DC1', code, 1, 1, 1, 1, 0]),
+})
+
 const GOOD_HEADERS = JSON.stringify({
   headers: [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }],
 })
@@ -21,7 +29,9 @@ function put(relative: string, text: string): void {
 beforeEach(() => {
   out = fs.mkdtempSync(path.join(os.tmpdir(), 'pilot-out-'))
   put('index.html', '<html><title>2022</title></html>')
-  put('data/wards.json', '{"rows": []}')
+  put('data/wards.json', WARDS)
+  put('map-worker/maplibre-gl-worker.mjs', fs.readFileSync(path.join(LIBRARY, 'maplibre-gl-worker.mjs'), 'utf-8'))
+  fs.cpSync(OUTLINES, path.join(out, 'outlines'), { recursive: true })
   put('data/manifest.json', '{"municipal_published": false}')
   put('vercel.json', GOOD_HEADERS)
 })
@@ -69,7 +79,7 @@ describe('checkOut', () => {
 
   it.each([
     ['page.html', '<p>estimate_constrained</p>'],
-    ['data/wards.json', '{"columns": ["estimate_constrained"]}'],
+    ['data/wards.json', WARDS.replace('{', '{"columns": ["estimate_constrained"],')],
     ['chunk.js', 'var a = "ward_estimates_constrained_2022"'],
   ])('refuses any mention of the constrained estimate in %s (W14)', (name, text) => {
     put(name, text)
@@ -168,8 +178,12 @@ describe('checkOut', () => {
     'deep/er/WARDS.GeoJSON',
     'private-map/wards_wc_simplified.geojson',
     'data/wards_wc_simplified.geojson',
-    'outlines/WC.geojson',
+    'WC.geojson',
+    'map/WC.geojson',
+    'outlines/old/WC.geojson',
     'data/WC.geojson',
+    'outlines/wards.topojson',
+    'wards.zip',
   ])('refuses %s anywhere in out/', (name) => {
     put(name, 'x')
     expect(checkOut(out).join('\n')).toContain(`${name}: file type is not allowed`)
@@ -219,35 +233,104 @@ describe('checkOut', () => {
     expect(checkOut(out)).toEqual([])
   })
 
-  it.each([
-    'map/index.html',
-    'map-worker/w.mjs',
-    'private-map/x.txt',
-    'a/b/map/c.html',
-    'a/Private-Map/c.txt',
-    'outlines/index.json',
-    'a/Outlines/WC.txt',
-  ])(
-    'refuses the private-map path %s',
+  it('allows the map route, its library and its worker', () => {
+    put('map/index.html', '<html><title>2022</title></html>')
+    put('_next/static/chunks/a.js', 'import("maplibre-gl"); var a={coordinates:b}, c=["get","ward_id"]')
+    expect(checkOut(out)).toEqual([])
+  })
+
+  it.each(['private-map/x.txt', 'a/Private-Map/c.txt', 'residual-map/index.html', 'private/a.html'])(
+    'refuses the private path %s',
     (name) => {
       put(name, 'x')
-      expect(checkOut(out).join('\n')).toContain('private-map part')
+      expect(checkOut(out).join('\n')).toContain('path has a private part')
     },
   )
 
+  it('refuses a second file beside the worker, and a missing worker', () => {
+    put('map-worker/other.mjs', 'x')
+    expect(checkOut(out).join('\n')).toContain('only map-worker/maplibre-gl-worker.mjs is allowed')
+    fs.rmSync(path.join(out, 'map-worker'), { recursive: true })
+    expect(checkOut(out).join('\n')).toContain('maplibre-gl-worker.mjs is missing')
+  })
+
   it.each([
-    ['page.html', '<script>import("maplibre-gl")</script>', 'mentions maplibre'],
-    ['chunk.js', 'var a="MapLibre"', 'mentions maplibre'],
-    ['worker.mjs', 'var a="maplibre"', 'mentions maplibre'],
     ['page.html', 'NEXT_PUBLIC_PRIVATE_MAP', 'private-map flag'],
-    ['page.txt', 'Private view: contains MDB ward geometry, do not publish', 'private banner text'],
-    ['chunk.js', 'var g={type:"Polygon",coordinates:[[[1,2]]]}', 'unquoted coordinates list'],
-    ['chunk.js', 'var g={coordinates : [1]}', 'unquoted coordinates list'],
-    ['page.html', '<p>fetch /private-map/outlines/WC</p>', 'private-map data folder'],
-    ['chunk.js', 'fetch("x/outlines/index.json")', 'outline index'],
+    ['page.txt', 'Private view: per-ward log errors', 'private banner text'],
+    ['page.html', '<p>fetch /private-map/x</p>', 'private-map data folder'],
+    ['page.html', '<a href="/residual-map/">x</a>', 'private residual route'],
+    ['chunk.js', 'var a="Held-out log error of the model"', 'private log error view'],
+    ['chunk.js', 'var g={type:"Polygon",coordinates:[[[1,2]]]}', 'list of coordinates'],
+    ['chunk.js', 'var g={coordinates : [[1.5,2]]}', 'list of coordinates'],
+    ['chunk.js', 'var ring=[[28.0137,-26.6524],[28.0125,-26.6591]]', 'point in South Africa'],
+    ['page.html', '<script>[-33.92, 18.42]</script>', 'point in South Africa'],
   ])('refuses %s holding %s', (name, text, why) => {
     put(name, text)
     expect(checkOut(out).join('\n')).toContain(why)
+  })
+
+  it('trusts a MapLibre file only when it is unchanged', () => {
+    const name = '_next/static/media/maplibre-gl-dev.abc123.mjs'
+    const text = fs.readFileSync(path.join(LIBRARY, 'maplibre-gl-dev.mjs'), 'utf-8')
+    put(name, text)
+    expect(checkOut(out)).toEqual([])
+    put(name, `${text}\nvar estimate_constrained=1`)
+    expect(checkOut(out).join('\n')).toContain('mentions constrained')
+    put(name, text)
+    put('map-worker/maplibre-gl-worker.mjs', '// changed')
+    expect(checkOut(out).join('\n')).toContain('is not the installed maplibre-gl worker')
+  })
+
+  it("ignores MapLibre's getConstrainedCamera and no other use of the word", () => {
+    put('chunk.js', 'x.getConstrainedCamera(1)')
+    expect(checkOut(out)).toEqual([])
+    put('chunk.js', 'x.getConstrainedCamera(1);y.constrained')
+    expect(checkOut(out).join('\n')).toContain('mentions constrained')
+  })
+
+  const outlineFile = (code: string) => path.join(out, 'outlines', `${code}.geojson`)
+  /** Change one outline file, keeping the index's byte count right. */
+  function change(code: string, edit: (data: any) => void): void {
+    const data = JSON.parse(fs.readFileSync(outlineFile(code), 'utf-8'))
+    edit(data)
+    const text = JSON.stringify(data)
+    fs.writeFileSync(outlineFile(code), text)
+    const indexFile = path.join(out, 'outlines', 'index.json')
+    const index = JSON.parse(fs.readFileSync(indexFile, 'utf-8'))
+    index.provinces.find((p: any) => p.province === code).bytes = Buffer.byteLength(text)
+    fs.writeFileSync(indexFile, JSON.stringify(index))
+  }
+
+  it('wants exactly the nine outline files and their index', () => {
+    put('outlines/ZZ.geojson', '{}')
+    expect(checkOut(out).join('\n')).toMatch(/ZZ\.geojson: file type is not allowed[\s\S]*should hold exactly/)
+    fs.rmSync(path.join(out, 'outlines'), { recursive: true })
+    expect(checkOut(out).join('\n')).toContain('does not exist')
+  })
+
+  it.each<[string, (data: any) => void, RegExp]>([
+    ['an extra ward property', (d) => (d.features[0].properties.log_error = 0.1), /properties: has an extra key: log_error/],
+    ['an extra top-level key', (d) => (d.private_notice = 'x'), /extra key: private_notice/],
+    ['no credit', (d) => (d.credit = 'x'), /does not credit/],
+    ['no notice', (d) => delete d.notice, /has no notice/],
+    ['a finer tolerance', (d) => (d.tolerance_m = 10), /below 250 m/],
+    ['unrounded points', (d) => (d.features[0].geometry.coordinates[0][0][0] = 28.01234567), /more than 4 decimals/],
+    ['a point outside the country', (d) => (d.features[0].geometry.coordinates[0][0] = [0, 51]), /outside South Africa/],
+    ['2016 boundaries', (d) => (d.features[0].properties.boundary_year = 2016), /not on 2020/],
+    ['a dot instead of a polygon', (d) => (d.features[0].geometry.type = 'Point'), /not a polygon/],
+    ['a ward the site does not list', (d) => (d.features[0].properties.ward_id = '12345678'), /not a ward on the site/],
+    ['a ward of another province', (d) => (d.features[0].properties.ward_id = '99900001'), /belongs to WC|appears twice/],
+    ['a dropped ward', (d) => d.features.pop(), /0 outlines, the index says 1/],
+  ])('refuses an outline file with %s', (_name, edit, why) => {
+    change('GT', edit)
+    expect(checkOut(out).join('\n')).toMatch(why)
+  })
+
+  it('refuses an outline file that does not match its index entry, or is too large', () => {
+    fs.appendFileSync(outlineFile('GT'), ' ')
+    expect(checkOut(out).join('\n')).toMatch(/GT: \d+ bytes, the index says/)
+    change('GT', (d) => (d.name = 'x'.repeat(750_001)))
+    expect(checkOut(out).join('\n')).toMatch(/above 750000/)
   })
 
   it('still allows the public prose "its coordinates"', () => {
