@@ -53,6 +53,7 @@ const RELEASE_FILE_NAME = /(^|\/)(ward_estimates_2022|municipality_estimates_202
 // The site's own data: a manifest copy and a ward index, plus the municipal index when the
 // manifest says municipal files are published (decision W17).
 const BASE_DATA_FILES = ['data/manifest.json', 'data/wards.json']
+const NOTICES_FILE = 'third-party-notices.txt'
 const MUNICIPAL_DATA_FILE = 'data/municipalities.json'
 // Every key and column the two indexes may have, so no other per-ward figure can ride along.
 const INDEX_SHAPES = {
@@ -211,6 +212,9 @@ export function checkOut(outDir) {
     (file) => path.relative(outDir, file).replaceAll('\\', '/') === HEADERS_FILE,
   )
   if (!hasHeadersFile) errors.push(`${HEADERS_FILE} is missing from out/ (decision P10)`)
+  if (!fs.existsSync(path.join(outDir, NOTICES_FILE))) {
+    errors.push(`${NOTICES_FILE} is missing from out/, so the libraries' licence texts do not ship`)
+  }
   const sorted = dataFiles.sort()
   const expected = [...BASE_DATA_FILES]
   const manifestFile = path.join(outDir, 'data', 'manifest.json')
