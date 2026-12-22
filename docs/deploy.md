@@ -135,7 +135,7 @@ Not done: a look at the live pages at phone and desktop width.
 
 ## National launch order
 
-Added 18 December 2026 from the R4 review ("Should change" 4 and 5). Everything above covers the pilot only. The national site (release v0.9.0 today) is not public: the repository is private, there is no GitHub Release, and the one preview sits behind Vercel login. Every step marked **Ubayd** needs his yes in that session (decisions P4, P14, P15).
+Added 18 December 2026 from the R4 review ("Should change" 4 and 5). Everything above covers the pilot only. It was written when the release was v0.9.0 and nothing national was public. Every step marked **Ubayd** needs his yes in that session (decisions P4, P14, P15).
 
 The v0.9.0 build the reviewer read is not the build that launches. Cutting v1.0.0 changes `model_version`, the manifest, the SHA-256 values on the downloads page and the link targets, because `web/src/lib/downloads.ts` builds each link from the release version.
 
@@ -145,19 +145,59 @@ Order:
 
 1. Settled by 22 December 2026 (P26 and the 19 December answers). The step as written: settle the open decisions R4 lists: how `docs/notes/largest-differences.md` stays out of public view, whether the unpooled `settlement_type` labels stay in the public files, the three-reader read and the courtesy email (launch conditions under P14). Also decide, before the repository goes public: (a) the author email addresses in the commit history, which become public with the repository; (b) whether the ten-ward table and figure in `docs/notes/pilot-eda.md` and the ward list in `docs/notes/crosswalk-test.md` may be public.
 2. Done on 22 December 2026: the file is deleted and history is not rewritten (P26). The step as written: remove or rewrite `docs/notes/largest-differences.md` before the repository goes public. It ranks named wards by size of difference (W3), shows no intervals (W2) and says national intervals do not exist yet. Deleting it leaves old copies in git history. Whether to rewrite history is Ubayd's decision.
-3. **Ubayd, needs his yes (P22, checklist R4.4):** cut the v1.0.0 release files with the real pipeline.
+3. Done on 23 December 2026 from commit `c0d9961`, every figure equal to v0.9.0. The step as written (needed Ubayd's yes: P22, checklist R4.4): cut the v1.0.0 release files with the real pipeline.
 4. **Ubayd:** make the repository public.
 5. **Ubayd:** create the GitHub Release and its tag, with every file the downloads page lists. The links on a v1.0.0 build point at v1.0.0 files, so the files must exist before the site that links to them.
-6. Make these three copy changes in the launch build. None is changed before launch. The About page lines are true today and stop being true at launch. The Downloads line is untrue today and becomes true once the Release exists:
+6. Done in PR #114, with `noindex` and the `X-Robots-Tag` header removed (P26). The step as written: make these three copy changes in the launch build. None is changed before launch. The About page lines are true today and stop being true at launch. The Downloads line is untrue today and becomes true once the Release exists:
    - `web/src/components/DownloadsView.tsx`, about line 13: "as published on GitHub under release {version}" is untrue until the Release exists.
    - `web/src/components/AboutView.tsx`, about line 28: "not indexed by search engines and is not announced or linked from other sites" is untrue once indexing is on.
    - `web/src/components/AboutView.tsx`, about line 110: "The site is quiet and not for general sharing yet" is untrue at launch.
 
    Removing `noindex` is a separate decision and needs Ubayd's yes.
-7. Write the map outlines with `uv run python -m wardpop.ingest.outlines` (it checks them against the v1.0.0 ward table), build the site from the v1.0.0 release, then rerun the review's checks on that build before production:
+7. The checks in this step are one command, `uv run python scripts/check_launch.py`. Write the map outlines with `uv run python -m wardpop.ingest.outlines` (it checks them against the v1.0.0 ward table), build the site from the v1.0.0 release, then rerun the review's checks on that build before production:
    - the SHA-256 values on the downloads page against `manifest.json`;
    - `web/out/data/wards.json` and `municipalities.json` against the release CSV files, row by row;
    - the banned-phrase scan over `web/out` (the phrase list in `responsible-ai.md`; `tests/test_copy.py` skips `web/out`);
    - the geometry scan. In `web/out` the only geometry is `outlines/<PROVINCE>.geojson` for the nine provinces and `outlines/index.json` (L10). `check-out.mjs` runs at the end of every build and refuses any other geometry file, a coordinate list in any other file, an outline file with a property other than `ward_id`, `boundary_year` and `area_km2`, more than 4 decimals, a tolerance below 250 m, a missing MDB credit, a ward the site does not list, and every private path or text. The release folder holds no geometry at all: no `.geojson`, `.topojson`, `.pmtiles`, `.shp` or `.fgb` and no coordinate arrays.
-8. **Ubayd:** decide whether a fresh reviewer must recheck the v1.0.0 build before production, or whether the scripted checks in step 7 are enough. R4 left this as his decision.
+8. Decided on 22 December 2026: yes, a fresh reviewer rechecks. The step as written: decide whether a fresh reviewer must recheck the v1.0.0 build before production, or whether the scripted checks in step 7 are enough. R4 left this as his decision.
 9. **Ubayd:** production deploy, with the same `web/out` folder that was checked and no rebuild in between.
+
+### Launch commands for v1.0.0 (Ubayd)
+
+Run them in PowerShell from the repository root, in this order.
+
+1. Check that `web/out` is still the reviewed folder. Use the tree hash from the launch list. The last line must be `ALL CHECKS PASS`.
+
+```powershell
+uv run python scripts/check_launch.py --expect TREE_HASH
+```
+
+2. Make the repository public. Old commits, pull requests and the author emails in them become public too.
+
+```powershell
+gh repo edit ubayd-hattas/sa-ward-population --visibility public --accept-visibility-change-consequences
+```
+
+3. Publish the release with its seven files. The text is `docs/release-notes-v1.0.0.md`.
+
+```powershell
+gh release create v1.0.0 data/release/v1.0.0/ward_estimates_2022.csv data/release/v1.0.0/ward_estimates_2022.parquet data/release/v1.0.0/municipality_estimates_2022.csv data/release/v1.0.0/municipality_estimates_2022.parquet data/release/v1.0.0/schema.json data/release/v1.0.0/manifest.json data/release/v1.0.0/LICENSE-DATA.md --repo ubayd-hattas/sa-ward-population --target main --title "Release 1.0.0" --notes-file docs/release-notes-v1.0.0.md
+```
+
+4. Deploy the same folder to production with the command in step 4 ("Production") near the top of this file.
+
+5. Check the live site. The first command must print nothing. The second must show `nosniff` and no `X-Robots-Tag`. The third must say 200.
+
+```powershell
+(Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/).Content | Select-String noindex
+```
+
+```powershell
+(Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/map/).Headers
+```
+
+```powershell
+(Invoke-WebRequest -UseBasicParsing https://github.com/ubayd-hattas/sa-ward-population/releases/download/v1.0.0/manifest.json).StatusCode
+```
+
+Never run `npm test` or `npm run build` between the review and the deploy: both rewrite `web/out`.

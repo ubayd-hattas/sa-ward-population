@@ -6,7 +6,7 @@ This project estimates the 2022 population of every South African ward (4,468 wa
 
 It is for researchers, journalists and students who want an independent second estimate to read beside Stats SA's ward figures (the model is trained on those 2022 ward figures as its target, and uses no census figure as a feature), and for anyone learning how spatial validation and prediction intervals work on real data. It is not for allocating funds, for legal or electoral use, or for anything that needs an official or current figure. The full "not for" list is in the [model card](docs/model-card.md).
 
-**Status on 22 December 2026: release v0.9.0, not yet public.** The national site has a preview deployment (18 December 2026), behind Vercel Authentication so only members of the Vercel team can open it, and noindex. The only public site is the Western Cape pilot (pilot-0.1.0, noindex). The repository is private. The ward map is built and goes public with the national site. Its outlines are simplified from Municipal Demarcation Board (MDB) boundaries. Nothing has been posted about it, and the national site has not been launched.
+**Release 1.0.0.** The files are on the [release page](https://github.com/ubayd-hattas/sa-ward-population/releases/tag/v1.0.0) and the figures can be read on the [site](https://sa-ward-population.vercel.app), which has a ward map, a ward lookup and a municipality table. The map's outlines are simplified from Municipal Demarcation Board (MDB) boundaries. MDB has not endorsed this project.
 
 ## What the release holds
 
@@ -14,7 +14,7 @@ It is for researchers, journalists and students who want an independent second e
 - `municipality_estimates_2022`: one row per municipality (213) with the sum of its wards' estimates, a 90% interval, and Stats SA's municipal figure.
 - `schema.json`, `manifest.json` (with a SHA-256 for every file) and `LICENSE-DATA.md`.
 
-Every published ward estimate is out-of-fold: it comes from a model trained without that ward's district. The files are written to `data/release/v0.9.0/`, which is git-ignored.
+Every published ward estimate is out-of-fold: it comes from a model trained without that ward's district. The pipeline writes the files to `data/release/v1.0.0/`, which is git-ignored. The per-ward JSON files are not attached to the GitHub release, because they repeat the ward table.
 
 ## Results
 
