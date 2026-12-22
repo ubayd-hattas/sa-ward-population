@@ -9,7 +9,7 @@ Written 21 November 2026 for task T5.2p. The site is a static export, so a deplo
 - Address: Vercel assigns `<project name>.vercel.app` on the first production deploy, if the name is free. This follows decision W10: no custom domain and no DNS change for the pilot.
 - Protection: Vercel Authentication is on for individual deployment URLs and previews. The main `.vercel.app` address stays public. The site stays quiet by other means: `noindex, nofollow` on every page, no posts, no link from SA Data Hub (W5).
 
-**Never deploy `web/out-private/`** (or `web/public-private/`). They belong to the private ward map and hold MDB ward geometry (decisions L2 and P11, `docs/private-map.md`). Only `web/out` is ever uploaded.
+**Never deploy `web/out-private/`** (or `web/public-private/`). They belong to the private log error view and hold per-ward model errors (decisions M25 and P25, `docs/private-map.md`). Only `web/out` is ever uploaded. It holds the public map: nine simplified MDB outline files, their index and MapLibre's worker (decision L10).
 
 ## Before each deploy
 
@@ -44,7 +44,7 @@ npm run build
 cd ..
 ```
 
-The prebuild step copies the two public files into `web/public/data/` and must print a `prepare-data: copied ... pilot-0.2.0` line, not a fixture line. The postbuild step checks `web/out/` and must print `check-out: out/ holds no private path, ward key, geometry key or extra data file`. If either line is missing, stop. Then confirm what will be uploaded:
+The prebuild step copies the two public files into `web/public/data/` and must print a `prepare-data: copied ... pilot-0.2.0` line, not a fixture line. The postbuild step checks `web/out/` and must print `check-out: out/ holds the nine simplified outline files the map draws, and no other geometry, private path, ward key or extra data file`. If either line is missing, stop. Then confirm what will be uploaded:
 
 ```
 sha256sum web/out/data/results.json
@@ -139,6 +139,8 @@ Added 18 December 2026 from the R4 review ("Should change" 4 and 5). Everything 
 
 The v0.9.0 build the reviewer read is not the build that launches. Cutting v1.0.0 changes `model_version`, the manifest, the SHA-256 values on the downloads page and the link targets, because `web/src/lib/downloads.ts` builds each link from the release version.
 
+On 22 December 2026 Ubayd approved the launch proposal, which answers steps 1, 2, 3 and 8 and the `noindex` question in step 6 (decisions L10 and P26).
+
 Order:
 
 1. **Ubayd:** settle the open decisions R4 lists: how `docs/notes/largest-differences.md` stays out of public view, whether the unpooled `settlement_type` labels stay in the public files, the three-reader read and the courtesy email (launch conditions under P14). Also decide, before the repository goes public: (a) the author email addresses in the commit history, which become public with the repository; (b) whether the ten-ward table and figure in `docs/notes/pilot-eda.md` and the ward list in `docs/notes/crosswalk-test.md` may be public.
@@ -152,10 +154,10 @@ Order:
    - `web/src/components/AboutView.tsx`, about line 110: "The site is quiet and not for general sharing yet" is untrue at launch.
 
    Removing `noindex` is a separate decision and needs Ubayd's yes.
-7. Build the site from the v1.0.0 release, then rerun the review's checks on that build before production:
+7. Write the map outlines with `uv run python -m wardpop.ingest.outlines` (it checks them against the v1.0.0 ward table), build the site from the v1.0.0 release, then rerun the review's checks on that build before production:
    - the SHA-256 values on the downloads page against `manifest.json`;
    - `web/out/data/wards.json` and `municipalities.json` against the release CSV files, row by row;
    - the banned-phrase scan over `web/out` (the phrase list in `responsible-ai.md`; `tests/test_copy.py` skips `web/out`);
-   - the geometry scan of `web/out` and the release folder (no `.geojson`, `.topojson`, `.pmtiles`, `.shp` or `.fgb`, no coordinate arrays, no maplibre).
+   - the geometry scan. In `web/out` the only geometry is `outlines/<PROVINCE>.geojson` for the nine provinces and `outlines/index.json` (L10). `check-out.mjs` runs at the end of every build and refuses any other geometry file, a coordinate list in any other file, an outline file with a property other than `ward_id`, `boundary_year` and `area_km2`, more than 4 decimals, a tolerance below 250 m, a missing MDB credit, a ward the site does not list, and every private path or text. The release folder holds no geometry at all: no `.geojson`, `.topojson`, `.pmtiles`, `.shp` or `.fgb` and no coordinate arrays.
 8. **Ubayd:** decide whether a fresh reviewer must recheck the v1.0.0 build before production, or whether the scripted checks in step 7 are enough. R4 left this as his decision.
 9. **Ubayd:** production deploy, with the same `web/out` folder that was checked and no rebuild in between.

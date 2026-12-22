@@ -97,8 +97,8 @@ For the pilot intervals at RP and the full intervals at R3.
 
 ## E. Licence
 
-1. **No MDB geometry is public** unless `data-sources.md` records MDB's written permission. Check the built site's output folder and the release folder for `.geojson`, `.pmtiles`, `.shp`, `.fgb` and for coordinate arrays inside JSON. Check that the production build has the map switched off. Check figures and notebooks in the repo for drawn ward boundaries. One dot per ward counts as geometry (decision L2).
-2. **If MDB has given permission:** the reply is quoted in `data-sources.md` with its date, the credit line is the one MDB asked for, and only simplified geometry is published.
+1. **The only public MDB geometry is the map's outline files** (L10): `outlines/<PROVINCE>.geojson` for nine provinces and `outlines/index.json` in the built site. Check the site's output folder and the release folder for any other `.geojson`, `.pmtiles`, `.shp`, `.fgb` and for coordinate arrays inside JSON. Check that the held-out log error view is not in the build (P25). Check figures and notebooks in the repo for drawn ward boundaries. One dot per ward counts as geometry (decision L2).
+2. **The credit** under the map is the wording of W20, with the link to MDB's portal and the line that MDB has not endorsed the project. `LICENSE-BOUNDARIES.md` quotes MDB's text. If an MDB reply has been filed, its terms win over L10.
 3. **Nothing is committed that should not be.** `git ls-files data` shows only manifests. `git ls-files | rg -i "\.(csv|parquet|geojson|pmtiles|shp|xlsx|zip)$"` shows only test fixtures made from synthetic data. `.env` is not tracked. `rg -n "EE_PROJECT" .` shows the variable name only, never a project ID.
 4. **`LICENSE-DATA.md` has no TODO.** Attribution lines for Stats SA, Google Open Buildings, VIIRS, WorldCover, GHSL and SRTM are in the file and on the site's method or about page.
 5. **Stats SA figures** are credited, marked as the source for our own analysis, rounded to whole people, and not offered for sale. No code path requests anything from statssa.gov.za: `rg -n -i "statssa" src api web` shows links and credits only.
@@ -131,7 +131,7 @@ Beyond the sections above:
 2. **T1.9 did what F4 says.** The band list matches. The scale check covers the new bands and `height_p90_m` on the five T1.3 wards and the three wards named in `review-notes/R1.md`. Its numbers are in a note.
 3. **The pilot model was not tuned.** Its settings are in `config.py` from task T2.2, at a commit dated before the first results table, and have not changed since (M13).
 4. **The ward table is public only if intervals exist** for every row shown and `decisions.md` records Ubayd's yes to open question O2.
-5. **Deploy plan.** The public build has no geometry. The map exists only on localhost or behind Vercel Authentication. Ubayd's yes to deploy and to the DNS record is recorded.
+5. **Deploy plan.** The public build has no geometry but the map's outline files (L10) and no per-ward log errors. Ubayd's yes to deploy and to the DNS record is recorded.
 
 Go means: the pilot site may be deployed, quietly.
 
@@ -171,7 +171,7 @@ Bring: the live site URL, `README.md`, the model card, the data card, the blog p
 Beyond sections D, E, F and G:
 
 1. **Every claim in every public text** has a table or figure behind it. List each claim checked.
-2. **The map** is public only with MDB's permission on file. Otherwise the site is tables and charts (L5).
+2. **The map** is public under L10, credited as W20 says, with no geometry download.
 3. **The "Before launch" list** in `responsible-ai.md` is done, including Ubayd's decision on a courtesy email to Stats SA.
 4. **Making the repo public, cutting v1.0.0 and posting** each need Ubayd's explicit yes. The review confirms none has happened yet.
 5. **Secrets scan** of the full git history before the repo goes public: `git log -p | rg -n -i "api[_-]?key|token|secret|password|private_key"`, with every hit explained.

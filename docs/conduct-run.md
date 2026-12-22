@@ -52,7 +52,7 @@ their real runs.
 | B | From 1 December, 02:00 SAST | National extraction by the run order in `docs/ee-setup.md`, then the T1.5 run if it fits under the guard. Ubayd records the reading and signs in first, and reads the counter again after V3 | Cached exports |
 | C | After B | T2.1c, T2.3n, real runs of T3.2, T3.3 and T3.5, R2 notes. Ubayd: T3.4, T3.6 | R2 |
 | D | After a go from R2 | R2 changes, T4.1, T4.3, T3.5b (January quota), T4.4. Ubayd: T4.2 | R3 |
-| E | After a go from R3 | T5.4n, T5.5, drafts of T6.1, T6.2 and T6.4. T5.3 and T5.4 only with MDB permission. Ubayd: T6.3 | R4 |
+| E | After a go from R3 | T5.4n, T5.5, drafts of T6.1, T6.2 and T6.4. T5.3 and T5.4 only with MDB permission (replaced by L10 on 22 December). Ubayd: T6.3 | R4 |
 | F | After a go from R4 | T6b.2 once Ubayd approves work in that repo. Ubayd: T6.5, deploys, posts | End |
 
 T3.7 stays out unless Ubayd finds usable IEC data. T5.1, T5.2 and T7.x are not part of this

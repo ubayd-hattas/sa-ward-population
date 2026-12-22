@@ -152,7 +152,7 @@ Changes from R2, anything that slipped, and Ubayd's reading. No new Opus task is
 
 ## Week 9: national site (11 to 17 Jan)
 
-11 January is the MDB cut-off (decision L5). If no permission is on file, T5.3 and T5.4 are skipped and the site launches as tables and charts.
+11 January is the MDB cut-off (decision L5). If no permission is on file, T5.3 and T5.4 are skipped and the site launches as tables and charts. (Replaced on 22 December by L10: the map is public with credit to MDB.)
 
 | ID | Task | Who, effort | Size | Files | Done when | Ubayd learns |
 |---|---|---|---|---|---|---|
@@ -223,7 +223,7 @@ If nothing national runs in November, December carries all of buildings 2022 (42
 
 | Risk | Likelihood | Fallback |
 |---|---|---|
-| MDB does not permit publishing ward geometry, or does not answer | Medium | Decision L5: tables and charts, no map, and users join to MDB's own download. The private map stays private. Ask today (T0.7), follow up on 30 November. |
+| MDB does not permit publishing ward geometry, or does not answer | Medium | Decision L5: tables and charts, no map, and users join to MDB's own download. The private map stays private. (Replaced on 22 December by L10.) Ask today (T0.7), follow up on 30 November. |
 | The version 3 extract costs much more than version 2 | Low | T1.9 stops if the Cape Town batch costs more than 1.3 times its old cost. Then drop `presence_area_m2` first, keep built volume. |
 | Unmasked volume turns out badly contaminated in rural provinces | Medium | Both volume columns are extracted and both B2 rows are reported. The model sees both. |
 | The 16 m check for 2016 fails | Low | 2016 runs at 8 m. December still fits (78 to 95 hours) if buildings 2022 started in November. If not, 2016 moves to January. |

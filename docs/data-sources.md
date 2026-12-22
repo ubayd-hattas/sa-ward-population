@@ -206,26 +206,26 @@ All three already rest on census inputs. When we compare against them we say so,
 
 ## Ward outlines for the map (G9, 16 December 2026)
 
-`uv run python -m wardpop.ingest.outlines` reads the stored 2020 ward table (`data/interim/wards_2020.parquet`, which `wardpop ingest` made from the MDB 2020 ward shapefile) and writes one simplified outline file per province to `data/private-map/outlines/<PROVINCE>.geojson`, with an `index.json`, the out-of-fold log errors in `ward_residuals.json` and this table in `outline-sizes.md`. The folder is git-ignored and holds MDB geometry, so it is never committed, published or deployed (L2, W12). `data/raw` is not touched.
+`uv run python -m wardpop.ingest.outlines` reads the stored 2020 ward table (`data/interim/wards_2020.parquet`, which `wardpop ingest` made from the MDB 2020 ward shapefile) and writes one simplified outline file per province to `data/public-map/outlines/<PROVINCE>.geojson`, with an `index.json` and this table in `outline-sizes.md`. Each file carries the MDB credit and, per ward, `ward_id`, `boundary_year` and MDB's area as `area_km2`, which the map divides by. The site build copies these files into `web/out/outlines/` (L10, P25). They are git-ignored and are not in the release files. The same command writes the out-of-fold log errors to `data/private-map/ward_residuals.json`, which is never committed, published or deployed. `data/raw` is not touched.
 
-The table below is the script's own output (the real run on 16 December 2026), not typed by hand. Sizes are in KB of 1,000 bytes. The area change compares each ward's outline, as written, with its stored `area_km2`.
+The table below is the script's own output (the real run on 22 December 2026), not typed by hand. Sizes are in KB of 1,000 bytes. The area change compares each ward's outline, as written, with its stored `area_km2`.
 
 Simplification tolerance 250 m, coordinates rounded to 0.0001 degrees (about 11 m).
 
 | Province | Wards | File (KB) | Gzipped (KB) | Median area change | 95th percentile area change |
 |---|---|---|---|---|---|
-| WC | 406 | 268 | 55 | 1.5% | 14.9% |
-| EC | 710 | 704 | 153 | 0.5% | 7.8% |
-| NC | 232 | 207 | 47 | 0.4% | 19.4% |
-| FS | 319 | 278 | 61 | 1.6% | 16.9% |
-| KZN | 901 | 681 | 141 | 0.8% | 7.1% |
-| NW | 403 | 238 | 48 | 0.8% | 9.0% |
-| GT | 529 | 209 | 36 | 2.0% | 13.4% |
-| MP | 400 | 236 | 47 | 0.9% | 10.5% |
-| LIM | 568 | 381 | 78 | 0.6% | 4.6% |
-| All nine | 4,468 | 3,202 | 665 | | |
+| WC | 406 | 276 | 58 | 1.5% | 14.9% |
+| EC | 710 | 718 | 158 | 0.5% | 7.8% |
+| NC | 232 | 212 | 49 | 0.4% | 19.4% |
+| FS | 319 | 285 | 63 | 1.6% | 16.9% |
+| KZN | 901 | 698 | 147 | 0.8% | 7.1% |
+| NW | 403 | 246 | 50 | 0.8% | 9.0% |
+| GT | 529 | 219 | 40 | 2.0% | 13.4% |
+| MP | 400 | 244 | 50 | 0.9% | 10.5% |
+| LIM | 568 | 393 | 82 | 0.6% | 4.6% |
+| All nine | 4,468 | 3,290 | 696 | | |
 
-**Why 250 m.** The script refuses any province file above 750 KB, so the largest province (Eastern Cape, 153 KB gzipped) loads in a few seconds on a slow phone connection. Measured on all nine provinces at one coordinate precision: 100 m gives 1.2 MB for the Eastern Cape, 150 m gives 952 KB, 200 m gives 807 KB and 250 m gives 704 KB. 250 m is the smallest of those that meets the budget. A coarser 500 m saves another 28% of the total (2,306 KB) but moves the median Western Cape ward's area by 3.4% and the 95th percentile ward's by 40%, so it was not taken.
+**Why 250 m.** The script refuses any province file above 750 KB, so the largest province (Eastern Cape, 158 KB gzipped) loads in a few seconds on a slow phone connection. Measured on 16 December, before the credit lines and areas added about 3% to each file, on all nine provinces at one coordinate precision: 100 m gives 1.2 MB for the Eastern Cape, 150 m gives 952 KB, 200 m gives 807 KB and 250 m gives 704 KB. 250 m is the smallest of those that meets the budget. A coarser 500 m saves another 28% of the total (2,306 KB) but moves the median Western Cape ward's area by 3.4% and the 95th percentile ward's by 40%, so it was not taken.
 
 **What the outlines are good for.** Finding a ward and seeing roughly where it is. A small urban ward can lose a tenth or more of its area (the 95th percentile column), and neighbours are simplified one by one, so a thin gap or overlap can show along a shared edge. The source wards fail GEOS's coverage check in every province, so a simplifier that keeps shared edges identical cannot be used. They are not a boundary product and nothing should be measured from them.
 
@@ -240,9 +240,9 @@ Recorded for R3 should change 9 and checklist E.6 (decision W12). Read on 16 Dec
 | `react`, the UI library that ships in `web/out` | 19.3.1, read from `web/node_modules/react/package.json` after `npm ci` | MIT (the `license` field of the package) | `web/node_modules/react/LICENSE` after `npm ci`; the package page is [npmjs.com/package/react/v/19.3.1](https://www.npmjs.com/package/react/v/19.3.1) |
 | `react-dom`, the React renderer that ships in `web/out` | 19.3.1, read from `web/node_modules/react-dom/package.json` after `npm ci` | MIT (the `license` field of the package) | `web/node_modules/react-dom/LICENSE` after `npm ci`; the package page is [npmjs.com/package/react-dom/v/19.3.1](https://www.npmjs.com/package/react-dom/v/19.3.1) |
 
-- `maplibre-gl` is in the private map only (`web/out-private/`, built on the laptop). It is not in the public build `web/out`, so its licence text does not ship with the public site today. `next`, `react` and `react-dom` are in `web/out`. MIT asks that the copyright notice and permission text travel with copies of the code. `web/out` carries no licence notice text (0 licence files, 0 permission texts, 0 `@license` comments, per the R4 recheck). Whether the launch build needs one is Ubayd's licence call before production.
+- `maplibre-gl` has been in the public build `web/out` since 22 December (L10, P25), so its licence text has to ship with the site. `next`, `react` and `react-dom` are in `web/out`. MIT asks that the copyright notice and permission text travel with copies of the code. `web/out` carries no licence notice text (0 licence files, 0 permission texts, 0 `@license` comments, per the R4 recheck). Whether the launch build needs one is Ubayd's licence call before production.
 - The licence file holds MapLibre's own notice (copyright 2023, MapLibre contributors) and a second BSD-3-Clause notice for code taken from mapbox-gl-js v1.13 and earlier (copyright 2020, Mapbox).
-- BSD-3-Clause lets us use and redistribute the library, source or built, if we keep its copyright notice, the conditions and the disclaimer with any redistribution, and do not use MapLibre's name to endorse the site. If the map is ever served publicly, the licence text has to ship with it (for example on the about page). Today the map is built only on the laptop, so nothing is redistributed.
+- BSD-3-Clause lets us use and redistribute the library, source or built, if we keep its copyright notice, the conditions and the disclaimer with any redistribution, and do not use MapLibre's name to endorse the site. The map is served publicly, so the licence text ships with it.
 - The map draws on a plain background. It loads no basemap tiles, no fonts and no sprites, so there is no other third-party asset to record. Its drawing worker is copied from `node_modules` next to the build, and nothing is fetched from a CDN.
 
 ## Still open
