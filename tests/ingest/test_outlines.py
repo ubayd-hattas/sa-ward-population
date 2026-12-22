@@ -1,4 +1,4 @@
-"""Per-province ward outlines for the private map, on synthetic polygons (task G9)."""
+"""Per-province ward outlines for the map, on synthetic polygons (task G9)."""
 
 import json
 from pathlib import Path
@@ -62,15 +62,18 @@ def _points(feature: dict[str, Any]) -> int:
     return sum(len(ring) for ring in feature["geometry"]["coordinates"])
 
 
-def test_a_province_file_holds_only_its_own_wards_with_two_properties() -> None:
+def test_a_province_file_holds_only_its_own_wards_with_three_properties() -> None:
     part = outlines.simplify_province(_frame(), "WC")
     collection = json.loads(part.text)
     assert part.ward_ids == IDS["WC"]
+    areas = _frame().filter(pl.col("province") == "WC")["area_km2"].to_list()
     assert [f["properties"] for f in collection["features"]] == [
-        {"ward_id": "10100001", "boundary_year": 2020},
-        {"ward_id": "10100002", "boundary_year": 2020},
+        {"ward_id": "10100001", "boundary_year": 2020, "area_km2": round(areas[0], 4)},
+        {"ward_id": "10100002", "boundary_year": 2020, "area_km2": round(areas[1], 4)},
     ]
-    assert collection["private_notice"].startswith("PRIVATE")
+    assert collection["credit"] == outlines.CREDIT
+    assert "Not a product of MDB" in collection["notice"]
+    assert "private" not in part.text.lower()
     assert collection["province"] == "WC"
     assert all(isinstance(f["properties"]["ward_id"], str) for f in collection["features"])
 
@@ -192,19 +195,28 @@ def _inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     return {"release": release, "errors": errors, "interim": tmp_path / "interim"}
 
 
+def _write(out: Path, tmp_path: Path, paths: dict[str, Path]) -> pl.DataFrame:
+    return outlines.write_outlines(
+        out, tmp_path / "private-map", paths["interim"], paths["release"], paths["errors"]
+    )
+
+
 def test_the_whole_run_writes_nine_files_an_index_residuals_and_a_size_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = _inputs(tmp_path, monkeypatch)
-    out = tmp_path / "private-map"
-    table = outlines.write_outlines(out, paths["interim"], paths["release"], paths["errors"])
+    out = tmp_path / "public-map"
+    table = _write(out, tmp_path, paths)
     files = sorted(p.name for p in (out / "outlines").iterdir())
     assert files == sorted([*(f"{p}.geojson" for p in schemas.PROVINCES), "index.json"])
     index = json.loads((out / "outlines" / "index.json").read_text(encoding="utf-8"))
     assert [p["province"] for p in index["provinces"]] == list(schemas.PROVINCES)
     assert sum(p["wards"] for p in index["provinces"]) == 10
     assert index["provinces"][0]["bounds"][0] < index["provinces"][0]["bounds"][2]
-    residuals = json.loads((out / "ward_residuals.json").read_text(encoding="utf-8"))
+    residuals = json.loads(
+        (tmp_path / "private-map" / "ward_residuals.json").read_text(encoding="utf-8")
+    )
+    assert not list(out.rglob("*residual*"))
     assert len(residuals["wards"]) == 10
     assert "geometry" not in json.dumps(residuals)
     assert (out / outlines.SIZES_FILE).read_text(encoding="utf-8").startswith("Simplification")
@@ -215,22 +227,30 @@ def test_a_second_run_leaves_no_stale_province_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = _inputs(tmp_path, monkeypatch)
-    out = tmp_path / "private-map"
+    out = tmp_path / "public-map"
     (out / "outlines").mkdir(parents=True)
     (out / "outlines" / "OLD.geojson").write_text("{}", encoding="utf-8")
-    outlines.write_outlines(out, paths["interim"], paths["release"], paths["errors"])
+    _write(out, tmp_path, paths)
     assert not (out / "outlines" / "OLD.geojson").exists()
 
 
-def test_the_output_folder_must_be_named_private_map(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("out", "private", "match"),
+    [
+        ("release-copy", "private-map", "named public-map"),
+        ("public-map", "elsewhere", "named private-map"),
+        ("public-map", "public-map/private-map", "inside the public one"),
+    ],
+)
+def test_the_two_folders_must_have_their_names_and_stay_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, out: str, private: str, match: str
 ) -> None:
     paths = _inputs(tmp_path, monkeypatch)
-    with pytest.raises(outlines.OutlineError, match="private-map"):
+    with pytest.raises(outlines.OutlineError, match=match):
         outlines.write_outlines(
-            tmp_path / "release-copy", paths["interim"], paths["release"], paths["errors"]
+            tmp_path / out, tmp_path / private, paths["interim"], paths["release"], paths["errors"]
         )
-    assert not (tmp_path / "release-copy").exists()
+    assert not (tmp_path / out).exists()
 
 
 def test_nothing_is_written_when_the_outlines_miss_a_released_ward(
@@ -240,16 +260,20 @@ def test_nothing_is_written_when_the_outlines_miss_a_released_ward(
     pl.DataFrame({"ward_id": ["10100001", "10100002", "99999999"]}).write_parquet(
         paths["release"] / "ward_estimates_2022.parquet"
     )
-    out = tmp_path / "private-map"
+    out = tmp_path / "public-map"
     with pytest.raises(outlines.OutlineError, match="not sound"):
-        outlines.write_outlines(out, paths["interim"], paths["release"], paths["errors"])
+        _write(out, tmp_path, paths)
     assert not out.exists()
 
 
 def test_a_missing_release_file_names_the_flag(tmp_path: Path) -> None:
     with pytest.raises(outlines.OutlineError, match="--release-dir"):
         outlines.write_outlines(
-            tmp_path / "private-map", tmp_path, tmp_path / "nowhere", tmp_path / "errors"
+            tmp_path / "public-map",
+            tmp_path / "private-map",
+            tmp_path,
+            tmp_path / "nowhere",
+            tmp_path / "errors",
         )
 
 
@@ -275,7 +299,8 @@ def test_the_command_line_prints_the_size_table(
     paths = _inputs(tmp_path, monkeypatch)
     code = outlines.main(
         [
-            "--out", str(tmp_path / "private-map"),
+            "--out", str(tmp_path / "public-map"),
+            "--private-out", str(tmp_path / "private-map"),
             "--interim-dir", str(paths["interim"]),
             "--release-dir", str(paths["release"]),
             "--errors-dir", str(paths["errors"]),
@@ -283,3 +308,19 @@ def test_the_command_line_prints_the_size_table(
     )  # fmt: skip
     assert code == 0
     assert "| Province | Wards |" in capsys.readouterr().out
+
+
+def test_the_wards_are_checked_against_the_data_release_not_the_package_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wardpop.export import release
+
+    seen: list[Path] = []
+
+    def stop(*args: Any) -> pl.DataFrame:
+        seen.append(args[3])
+        raise outlines.OutlineError("stop")
+
+    monkeypatch.setattr(outlines, "write_outlines", stop)
+    assert outlines.main([]) == 2
+    assert seen == [release.release_dir()]

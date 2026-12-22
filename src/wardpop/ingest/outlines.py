@@ -1,13 +1,16 @@
-"""Simplified ward outlines for the map, one static file per province (task G9, decisions W12, L2).
+"""Simplified ward outlines for the site's map, one static file per province (decisions L10, W12).
 
-MDB ward geometry is not public (decision L2), so these files are written to a git-ignored
-folder named `private-map` and read only by the private map build (`docs/private-map.md`). The
-folder holds:
+Two folders, both git-ignored:
 
-- `outlines/<PROVINCE>.geojson`: one file per province, one simplified polygon per ward.
-- `outlines/index.json`: for each province its ward count, its bounding box and the size of its
-  file (raw and gzipped), checked against a schema and a size budget.
-- `ward_residuals.json`: the out-of-fold log error of every ward, with no geometry (M25, P18).
+- `data/public-map/outlines/<PROVINCE>.geojson` and `outlines/index.json`: what the public map
+  draws, one simplified polygon per ward. They are made from Municipal Demarcation Board (MDB)
+  ward boundaries, so every file carries the credit and says it is changed and not MDB's product
+  (`LICENSE-BOUNDARIES.md`). `outline-sizes.md` beside them is the size table for the docs.
+- `data/private-map/ward_residuals.json`: the out-of-fold log error of every ward, with no
+  geometry. It stays private (M25, P18, P25) and is never written into the public folder.
+
+Each outline carries the ward's `area_km2`, measured before simplifying in the equal-area
+projection. The map divides the estimate by it to colour wards by people per km2.
 
 The wards come from the stored 2020 ward table (`data/interim/wards_2020.parquet`), which
 `wardpop ingest` made from the MDB 2020 ward shapefile. Nothing under `data/raw` is read or
@@ -48,7 +51,8 @@ from wardpop.ingest.private_map import (
     read_residuals,
 )
 
-FOLDER_NAME = "private-map"  # the output folder must have this name, so it is never public
+PUBLIC_FOLDER = "public-map"  # the outlines go to a folder with this name
+PRIVATE_FOLDER = "private-map"  # the residuals go to a folder with this name, never public
 OUTLINES_DIR = "outlines"
 INDEX_FILE = "index.json"
 SIZES_FILE = "outline-sizes.md"
@@ -59,9 +63,15 @@ TOLERANCE_M = (
 PRECISION_DEG = 1e-4  # about 11 m: coordinates are rounded to this, which keeps the files small
 SIZE_BUDGET_BYTES = 750_000  # no province file may be larger than this, before compression
 SOUTH_AFRICA_BOUNDS = (16.0, -35.5, 33.5, -22.0)  # lon/lat box around the country
-PRIVATE_NOTICE = (
-    "PRIVATE: contains MDB ward geometry. Do not publish, share, deploy or post (decision L2)."
+AREA_DECIMALS = 4  # km2, so 100 m2. The smallest ward is about 0.2 km2
+CREDIT = "Ward boundaries: Municipal Demarcation Board, 2020 delimitation. Simplified for display."
+NOTICE = (
+    "Made from Municipal Demarcation Board (MDB) ward boundaries and changed: simplified, rounded "
+    "and split by province. Not a product of MDB, which has not endorsed this project. MDB is the "
+    "producer and custodian of the original data. Not for sale or commercial use. Not for "
+    "measuring or for deciding which ward a place is in."
 )
+SOURCE_URL = "https://dataportal-mdb-sa.opendata.arcgis.com/"
 
 
 class OutlineError(ValueError):
@@ -125,13 +135,18 @@ def simplify_province(
     features: list[dict[str, Any]] = []
     ward_ids = rows["ward_id"].to_list()
     years = rows["boundary_year"].to_list()
-    for ward_id, year, geometry in zip(ward_ids, years, geometries, strict=True):
+    areas = rows["area_km2"].to_list()
+    for ward_id, year, area, geometry in zip(ward_ids, years, areas, geometries, strict=True):
         if geometry.is_empty or geometry.geom_type not in ("Polygon", "MultiPolygon"):
             raise OutlineError(f"ward {ward_id} has no polygon left after simplifying")
         features.append(
             {
                 "type": "Feature",
-                "properties": {"ward_id": str(ward_id), "boundary_year": int(year)},
+                "properties": {
+                    "ward_id": str(ward_id),
+                    "boundary_year": int(year),
+                    "area_km2": round(float(area), AREA_DECIMALS),
+                },
                 "geometry": json.loads(shapely.to_geojson(geometry)),
             }
         )
@@ -142,8 +157,10 @@ def simplify_province(
     change = np.abs(written_area.to_numpy() - before) / before
     collection = {
         "type": "FeatureCollection",
-        "name": f"private_ward_outlines_2020_{province}",
-        "private_notice": PRIVATE_NOTICE,
+        "name": f"ward_outlines_2020_simplified_{province}",
+        "credit": CREDIT,
+        "notice": NOTICE,
+        "source": SOURCE_URL,
         "province": province,
         "tolerance_m": tolerance_m,
         "features": features,
@@ -251,8 +268,10 @@ def residuals_document(
 def index_document(table: pl.DataFrame, tolerance_m: float) -> dict[str, Any]:
     """`outlines/index.json`: what the map needs to know before it fetches a province file."""
     return {
-        "title": "Private ward outlines, 2020 wards, one file per province",
-        "private_notice": PRIVATE_NOTICE,
+        "title": "Simplified ward outlines, 2020 wards, one file per province",
+        "credit": CREDIT,
+        "notice": NOTICE,
+        "source": SOURCE_URL,
         "boundary_year": BOUNDARY_YEAR,
         "tolerance_m": tolerance_m,
         "provinces": [
@@ -270,20 +289,26 @@ def index_document(table: pl.DataFrame, tolerance_m: float) -> dict[str, Any]:
 
 def write_outlines(
     out_dir: Path,
+    private_dir: Path,
     interim_dir: Path,
     release_dir: Path,
     errors_dir: Path,
     tolerance_m: float = TOLERANCE_M,
     precision_deg: float = PRECISION_DEG,
 ) -> pl.DataFrame:
-    """Write the province files, their index, the size table and the residuals to `out_dir`.
+    """Write the province files, their index and the size table to `out_dir`.
 
-    `out_dir` must be named `private-map`. Returns the size table. Nothing is written unless
-    every check passes: the ward ids match the released ward table, every file is within the
-    size budget, and the residuals cover every ward.
+    The residuals go to `private_dir`. The two folders must be named `public-map` and
+    `private-map`. Returns the size table. Nothing is written unless every check passes: the
+    ward ids match the released ward table, every file is within the size budget, and the
+    residuals cover every ward.
     """
-    if out_dir.name != FOLDER_NAME:
-        raise OutlineError(f"the output folder must be named {FOLDER_NAME} (decision L2)")
+    if out_dir.name != PUBLIC_FOLDER:
+        raise OutlineError(f"the outline folder must be named {PUBLIC_FOLDER} (decision P25)")
+    if private_dir.name != PRIVATE_FOLDER:
+        raise OutlineError(f"the residuals folder must be named {PRIVATE_FOLDER} (decision P25)")
+    if out_dir.resolve() in private_dir.resolve().parents:
+        raise OutlineError("the residuals folder must not be inside the public one (decision P25)")
     release_file = release_dir / "ward_estimates_2022.parquet"
     if not release_file.is_file():
         raise OutlineError(f"missing {release_file}: pass --release-dir")
@@ -309,7 +334,8 @@ def write_outlines(
         json.dumps(index_document(table, tolerance_m), separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
-    (out_dir / RESIDUALS_FILE).write_text(
+    private_dir.mkdir(parents=True, exist_ok=True)
+    (private_dir / RESIDUALS_FILE).write_text(
         json.dumps(residuals, separators=(",", ":")) + "\n", encoding="utf-8"
     )
     (out_dir / SIZES_FILE).write_text(markdown_table(table, tolerance_m), encoding="utf-8")
@@ -317,14 +343,17 @@ def write_outlines(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from wardpop.export import release  # the release version, not the package version
+
     parser = argparse.ArgumentParser(
         prog="python -m wardpop.ingest.outlines",
-        description="Write simplified ward outlines, one file per province, for the private map. "
-        "The output is MDB geometry: never commit, publish or deploy it (decision L2).",
+        description="Write simplified ward outlines, one file per province, for the site's map "
+        "(decision L10), and the private per-ward log errors, which are never published.",
     )
-    parser.add_argument("--out", type=Path, default=config.DATA_DIR / FOLDER_NAME)
+    parser.add_argument("--out", type=Path, default=config.DATA_DIR / PUBLIC_FOLDER)
+    parser.add_argument("--private-out", type=Path, default=config.DATA_DIR / PRIVATE_FOLDER)
     parser.add_argument("--interim-dir", type=Path, default=config.INTERIM_DIR)
-    parser.add_argument("--release-dir", type=Path, default=config.RELEASE_DIR)
+    parser.add_argument("--release-dir", type=Path, default=release.release_dir())
     parser.add_argument("--errors-dir", type=Path, default=config.PROCESSED_DIR / "errors")
     parser.add_argument("--tolerance", type=float, default=TOLERANCE_M, help="metres")
     parser.add_argument("--precision", type=float, default=PRECISION_DEG, help="degrees")
@@ -332,6 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         table = write_outlines(
             args.out,
+            args.private_out,
             args.interim_dir,
             args.release_dir,
             args.errors_dir,
@@ -342,7 +372,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"outlines stopped: {err}".encode("ascii", "replace").decode("ascii"))
         return 2
     print(markdown_table(table, args.tolerance))
-    print(f"Wrote {args.out}. MDB geometry: never commit, publish or deploy it.")
+    print(f"Wrote {args.out}. Terms: LICENSE-BOUNDARIES.md. Never commit the files.")
+    print(f"Wrote {args.private_out / RESIDUALS_FILE}. Private: never publish it.")
     return 0
 
 

@@ -27,8 +27,8 @@ sibling folder that is never published or deployed:
 
 - `ward_estimates_constrained_2022.csv`: `estimate_constrained` (M16). Kept private by Ubayd's
   answer to O3 (W14): not in the release and not on the site.
-- `wards_simplified.geojson`, only with `--with-private-geometry`: ward outlines. MDB geometry
-  is not public until MDB's reply is filed and its terms recorded (L2, W12).
+- `wards_simplified.geojson`, only with `--with-private-geometry`: ward outlines. The
+  release files hold no geometry (L10). The site's map has its own files (`ingest/outlines.py`).
 
 The pilot export (`pilot.py`, `--pilot`) is a separate path and is not changed (P16). This
 module reuses its rounding rule and its JSON Schema checker as they are.
@@ -432,9 +432,10 @@ WITHHELD: tuple[dict[str, str], ...] = (
     },
     {
         "item": "ward geometry (outlines, tiles)",
-        "decisions": "L2, W12",
-        "reason": "MDB ward geometry is not published until MDB's reply is filed and its terms "
-        "are recorded.",
+        "decisions": "L10, L11",
+        "reason": "The release files hold no boundaries. The project site draws a map from "
+        "simplified Municipal Demarcation Board outlines, under the Board's own terms and not "
+        "under this release's licence.",
     },
     {
         "item": "estimate_informed, informed_low, informed_high, population_2011, "
@@ -1231,7 +1232,7 @@ def stray_files(directory: Path, expected: Sequence[str] = PUBLIC_FILES) -> list
     for path in sorted(p for p in directory.rglob("*") if p.is_file()):
         name = path.relative_to(directory).as_posix()
         if name.lower().endswith(GEOMETRY_SUFFIXES):
-            faults.append(f"{name}: a geometry file in the public folder (decisions L2, W12)")
+            faults.append(f"{name}: a geometry file in the public folder (decision L10)")
         elif name not in expected and not WARD_FILE_NAME.fullmatch(name):
             faults.append(f"{name}: not a release file")
     return faults
@@ -1601,7 +1602,7 @@ def write_release(
         "files": {name: _sha256(hidden / name) for name in sorted(keep - {"manifest.json"})},
         "withheld_under": {
             CONSTRAINED_PRIVATE_FILE: "W14, W2, M16",
-            GEOMETRY_PRIVATE_FILE: "L2, W12",
+            GEOMETRY_PRIVATE_FILE: "L10",
         },
     }
     (hidden / "manifest.json").write_bytes(_dump(private_manifest).encode("utf-8"))
