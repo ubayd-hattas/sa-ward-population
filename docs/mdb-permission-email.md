@@ -33,17 +33,20 @@ First-year BSc, University of Cape Town
 
 ## Follow-up
 
-Drafted 19 December 2026 as a reply in the original thread, which was sent to info@demarcation.org.za on 15 November 2026. No reply was found in the mailbox on 19 December 2026. Not sent: Ubayd sends it. It adds the one-dot-per-ward question, which the sent email did not include.
+Redrafted 22 December 2026, after Ubayd decided that the map may be public with credit (decision L10). It replaces the draft of 19 December, which said the map was being held back. No reply to the 15 November 2026 email (sent to info@demarcation.org.za) was found in Gmail on 22 December 2026. Not sent: sending is optional and up to Ubayd, and only once the map is live. The older draft in Gmail is out of date and should be replaced with this text or deleted.
 
 Dear Municipal Demarcation Board,
 
 I am following up on my email of 15 November 2026, below, about using MDB ward boundaries in a free, non-commercial student project. If you have already replied, I am sorry, I have not found it. Could you please send it again?
 
-The project is nearly ready to publish, and I am holding the map back until I hear from you. Three short answers would settle it:
+The project's website shows a map that draws simplified 2020 ward boundaries. I followed the licence text on your "MDB Wards 2026" item: the map credits the Board, says the outlines are simplified and are not the Board's product, and says the Board has not endorsed the project. The credit reads: "Ward boundaries: Municipal Demarcation Board, 2020 delimitation. Simplified for display."
 
-1. May I publish an interactive map that draws simplified 2020 ward boundaries, credited to the Board? The web page loads the simplified outlines as a data file, so a visitor could technically save that file.
-2. Is this credit acceptable: "Ward boundaries: Municipal Demarcation Board, 2020 delimitation. Simplified for display."? If not, what wording would you like?
-3. If drawing the boundaries is not possible, may I show one dot per ward at its centre instead?
+Two questions:
+
+1. Does that licence text also cover the 2020 delimitation ("MDB Wards 2021" on your portal), whose licence field is empty?
+2. Would you like different wording for the credit, or any change to the map? The page loads the simplified outlines as data files, so a visitor could technically save them. If you would rather I did not show the boundaries, tell me and I will take the map down.
+
+One thing I noticed in the data: in the 2020 ward file, neighbouring wards do not share exactly the same edge everywhere, in every province. I can send examples if that helps.
 
 If someone else handles data permissions, please forward this or tell me whom to contact.
 

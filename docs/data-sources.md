@@ -42,7 +42,7 @@ Other facts from the check:
 
 **Not confirmed:**
 
-- **Boundaries.** Resolved on 15 November 2026 (task T0.6, code side). Three MDB ward shapefiles are now on disk and their codes match the tables exactly. See "Boundary files" below. Their licence is not granted, which is a risk for publishing (see "MDB licence gap").
+- **Boundaries.** Resolved on 15 November 2026 (task T0.6, code side). Three MDB ward shapefiles are now on disk and their codes match the tables exactly. See "Boundary files" below. Their licence position is under "MDB licence position" below.
 - **Census 2022 reference night:** midnight of 2 to 3 February 2022, per Ubayd from [Stats SA's results release](https://www.statssa.gov.za/?p=16716) and the census "How the count was done" document. I did not fetch Stats SA pages myself.
 - `printedoutput.pdf` (122 pages, images, no text layer): Ubayd will deal with it. Nothing uses it.
 
@@ -97,14 +97,27 @@ Downloaded by Ubayd on 15 November 2026 with the Download button on the [MDB ope
 - **The 2011 file's municipality and district attributes are 2016 codes** (found in T1.1b). Its 4,277 ward codes have 234 five-digit prefixes (the 2011 municipalities), but `LocalMunic` holds only 213 codes, all of them 2016 municipality codes: each 2011 ward is labelled with the 2016 municipality it lies in, and one 2011 municipality's wards can carry up to three. So `wards_2011` leaves `muni_code` and `district_code` empty; digits 1 to 5 of `ward_id` identify the 2011 municipality. The 2016 and 2020 attributes match their own ward codes one to one.
 - **How `wardpop ingest` reads them (T1.1b).** Each zip is read from memory and SHA-256 checked. `Shape__Are` and `Shape__Len` are never read. Exact duplicates are dropped (2011 only), invalid polygons are repaired in the source projection (one 2011 ward, `52902022`, a ring self-intersection; area change 3e-15), and geometry is stored in EPSG:4326 as GeoParquet. `area_km2` is measured in an Albers equal-area projection centred on South Africa (`config.EQUAL_AREA_CRS`) and agrees with the geodesic area on the WGS 84 ellipsoid to within 0.006% for every ward. The three vintages cover the same total area, 1,220,813 km2, to within 1e-8. GDAL reverses the ring order of some 2020 polygons while reading (stored the wrong way round in the file); shapes are unchanged. Later stages read the tables with `wardpop.wards.read_wards`, which needs no GeoPandas.
 
-## MDB licence gap
+## MDB licence position
 
-All three portal pages say "No License Provided. Request permission to use". The files are free to download, but no right to republish them is granted.
+Rewritten 22 December 2026 (decision L10). Until then the map waited for an MDB reply.
 
-- **Internal use** (analysis, feature extraction, a private repo) is a reasonable reading of free download from a public portal, and the project proceeds on that footing.
-- **Publishing needs MDB permission.** The release map (`wards.pmtiles`, `wards_simplified.geojson`) republishes ward geometry, and so does any public notebook or figure that draws ward boundaries. Until permission is given, nothing built from MDB polygons is published. The raw shapefiles are never committed, and they stay in `data/raw/`.
-- **Fallbacks if MDB says no or does not answer:** publish tables only, without geometry (ward codes, estimates, intervals), and let users join to MDB's own download; or draw the map from Stats SA's published ward images only for the write-up. A public map without ward polygons is not possible.
-- Task T0.7: Ubayd sent the permission email (reported 17 November 2026). Follow-up due 30 November 2026. Decision L5 sets the 11 January 2027 cut-off.
+- **What the used item says.** The 2020 ward polygons come from the item "MDB Wards 2021" (ArcGIS id `279fbf82a48f46678ddd498627af3f0a`, owner MDBUser1). Its licence field is empty, read again on 22 December 2026. On 15 November 2026 all three portal pages (2011, 2016, 2021) said "No License Provided. Request permission to use".
+- **What MDB says about its ward data elsewhere.** MDB's item "MDB Wards 2026" (ArcGIS id `30b6e281a5074eddbf1a3f82aa00459e`, same owner) has a licence text. Read on 22 December 2026 from [the item's public JSON](https://www.arcgis.com/sharing/rest/content/items/30b6e281a5074eddbf1a3f82aa00459e?f=json), field `licenseInfo`, HTML tags removed, wording and spelling unchanged:
+
+  > MDB releases the municipal and ward boundary data in the public domain, i.e. for public use with only limited restrictions to ensure that the data is not misused. The user of municipal and ward boundary data shall not sell the data to third parties or appropriate it for commercial use. The user of municipal and boundary data may use it in research, publications, value-added products such as applications, but the user must appropriately recognise and acknowledge the MDB as the producer and custodian of these dataset. The user of municipal and boundary data shall not change the content of the original dataset and pass it on to third parties as the product of the MDB. If there is any errors with the dataset from MDB, the user is expected to bring it to the attention of MDB – as it is prescribed in the Spatial Data Infrastructure Act 54 of 2003, so that the qualityand integrity of the data can be improved.
+
+- **How this project reads it.** The text speaks of "the municipal and ward boundary data" in general, but it sits on the 2026 item. That it also covers the 2020 delimitation is our reading, not something MDB has confirmed.
+- **No reply.** Ubayd asked MDB for permission on 15 November 2026. No reply was found in Gmail on 22 December 2026. If one arrives, its terms win.
+- **The decision.** Ubayd decided on 22 December 2026 that the map may be public with proper credit (L10).
+
+| MDB's term | What the project does |
+|---|---|
+| No sale, no commercial use | The site is free and non-commercial. `LICENSE-BOUNDARIES.md` passes the condition on. |
+| Acknowledge MDB as producer and custodian | Credit in `LICENSE-BOUNDARIES.md`, on the map page and in every public outline file (map task, P25). |
+| Do not change the data and pass it on as MDB's product | The outlines are simplified. The licence file, the map page and the outline files say so and say they are not MDB's product. |
+| Report errors to MDB | Any error found in the boundaries goes to MDB. The source wards fail a shared-edge check in every province (see "Ward outlines for the map"), which the redrafted follow-up email tells MDB. |
+
+The raw shapefiles are never committed or published. They stay in `data/raw/`.
 
 Parsing rules for the SuperWEB exports, all confirmed on the files:
 
@@ -133,7 +146,7 @@ Parsing rules for the SuperWEB exports, all confirmed on the files:
 | Census 2022 municipal totals | 213 municipal totals | The municipal sheets in the same spreadsheets | Same | VERIFIED | Equal to the sum of wards. PES-adjusted. |
 | Census 2011 on 2016 wards | Persons and household heads | On disk | Same | VERIFIED (persons). Households: cross-check only, 4.3% above the published total | Stats SA's own realignment of 2011 data to 2016 boundaries. |
 | Census 1996, 2001, 2011 on 2011 wards | Persons and dwellings | On disk | Same | VERIFIED | 234 municipalities, so both ward and municipal boundaries differ from 2020. |
-| 2020 ward boundaries (4,468 wards) | Polygons for the target | On disk, from the MDB open data portal | "No License Provided. Request permission to use" | VERIFIED (codes match the tables exactly) | Internal use only until MDB permits publishing. Web Mercator, reproject before measuring. |
+| 2020 ward boundaries (4,468 wards) | Polygons for the target | On disk, from the MDB open data portal | Licence field empty on this item. See "MDB licence position" | VERIFIED (codes match the tables exactly) | Simplified outlines may be public on the site's map (L10). Originals are not republished. Web Mercator, reproject before measuring. |
 | 2016 ward boundaries (4,392 wards) | Polygons for the 2011-on-2016 data | On disk, MDB portal | Same | VERIFIED (codes match exactly) | Needed for the crosswalk. |
 | 2011 ward boundaries (4,277 wards) | Polygons for the time series | On disk, MDB portal | Same | VERIFIED after dropping duplicates (8,554 records, 4,277 unique, exact copies) | Needed for the crosswalk. |
 | 2026 ward boundaries | 4,488 wards, handed to the IEC in December 2025 ([SA News](https://www.sanews.gov.za/node/78743)) | MDB | Not checked | VERIFIED that they exist | Out of scope. No population figures exist on them. |
@@ -236,7 +249,7 @@ Recorded for R3 should change 9 and checklist E.6 (decision W12). Read on 16 Dec
 
 Left after T0.4 (Sonnet, done 15 Nov 2026) and for T0.7 (Ubayd):
 
-1. MDB permission to publish ward geometry (T0.7, Ubayd sends the email).
+1. An MDB reply (T0.7). The map no longer waits for it (L10). If it arrives, its terms win.
 2. The exact reuse wording on the [Stats SA copyright page](https://www.statssa.gov.za/?page_id=425). Ubayd checked it on 21 November 2026 (see `LICENSE-DATA.md`): copyright protected, reuse allowed if Stats SA is acknowledged as the source of the basic data and the analysis is stated to be the user's own. The no-selling condition comes from Stats SA publications, not from this page. The pipeline never fetches that page.
 3. `printedoutput.pdf` (Ubayd).
 4. Rows still UNVERIFIED or PARTLY after T0.4 are listed with reasons in the table above: IEC ward data (not found, site blocked my fetch), OpenStreetMap (unused), VIIRS year coverage (tested by T0.3), Meta population (low priority), the Vercel and Azure function and credit details (search summaries only), and GitHub Pages limits (not needed unless Pages is used).
