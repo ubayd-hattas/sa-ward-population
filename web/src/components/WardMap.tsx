@@ -110,6 +110,8 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
   const [hovered, setHovered] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [mapProblem, setMapProblem] = useState<string | null>(null)
+  /** False until the wards are on the screen, which can be seconds after the data arrives. */
+  const [drawn, setDrawn] = useState(false)
   const [query, setQuery] = useState('')
   const [province, setProvince] = useState('')
   const container = useRef<HTMLDivElement | null>(null)
@@ -134,6 +136,7 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
 
   const retry = () => {
     setMapProblem(null)
+    setDrawn(false)
     setLoad({ state: 'loading' })
     setAttempt((n) => n + 1)
   }
@@ -240,6 +243,9 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
             source: 'wards',
             filter: ['==', ['get', 'ward_id'], selectedRef.current ?? ''],
             paint: { 'line-color': '#1b1b19', 'line-width': 3 },
+          })
+          map.once('idle', () => {
+            if (!cancelled) setDrawn(true)
           })
         })
         map.on('mouseenter', 'wards-fill', () => {
@@ -357,6 +363,14 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
               ref={container}
               className="h-[420px] w-full rounded border border-rule sm:h-[540px] lg:h-[520px]"
             />
+            {!drawn && !mapProblem && (
+              <p
+                role="status"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-small"
+              >
+                Drawing the map. This can take a few seconds.
+              </p>
+            )}
             {/* A mouse-only hint. The search list names every ward for everyone else. */}
             {pointed && (
               <p
