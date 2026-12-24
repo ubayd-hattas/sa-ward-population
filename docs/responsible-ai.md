@@ -90,4 +90,4 @@ Following Gebru et al. 2018, [Datasheets for Datasets](https://arxiv.org/abs/180
 
 - Review RP (before the pilot site is public) and review R4 (before launch) read every public page against this file. Both are run by Opus at xhigh with `docs/review-checklist.md`.
 - Ubayd reads the site as a ward councillor, a journalist and a Stats SA analyst would, and notes any sentence each could reasonably object to.
-- Consider sending Stats SA a short courtesy email with the link before posting publicly. Ubayd's decision. It needs his explicit yes.
+- A courtesy email to Stats SA was considered and not sent (W8). Ubayd raises the project with Stats SA directly after launch.
