@@ -104,6 +104,16 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         not part of the release files.
       </p>
 
+      <h2>Visitor statistics</h2>
+      <p>
+        This site counts page views with{' '}
+        <a className="link" href="https://vercel.com/docs/analytics/privacy-policy">
+          Vercel Web Analytics
+        </a>
+        , which uses no third-party cookies. It records the page, the referring site, the approximate
+        location, and the type of device and browser. The ward you pick is not sent.
+      </p>
+
       <h2>Author and contact</h2>
       <p>
         Ubayd Hattas is a first-year BSc student in Computer Science, Statistics and Data Science

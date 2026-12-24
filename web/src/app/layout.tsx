@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { SiteNav } from '@/components/SiteNav'
+import { ANALYTICS_SCRIPT, ANALYTICS_SETUP } from '@/lib/analytics'
 import { HEADER_LINE } from '@/lib/figures'
 import { isSynthetic, loadManifest } from '@/lib/site'
 import './globals.css'
@@ -12,6 +13,8 @@ export const metadata: Metadata = {
   title: '2022 ward population model estimates, South Africa',
   description:
     'Independent model estimates of 2022 population for South African wards, each with a 90% interval. Not an official statistic.',
+  // Proves ownership to Google Search Console. It is public by design. Removing it ends the access.
+  verification: { google: '4cQ9Aa-pr_GSQJhIg6v1WusBpalrMPjHhwhAnvcM0zU' },
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -61,6 +64,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <p>Release written: {manifest.written}</p>
           </div>
         </footer>
+        <script dangerouslySetInnerHTML={{ __html: ANALYTICS_SETUP }} />
+        <script defer src={ANALYTICS_SCRIPT} />
       </body>
     </html>
   )
