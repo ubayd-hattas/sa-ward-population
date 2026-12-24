@@ -8,7 +8,7 @@
     "prebuild": "node scripts/clean-out.mjs && node scripts/prepare-data.mjs",
     "dev": "npm run prepare-data && next dev",
     "build": "next build",
-    "postbuild": "node scripts/check-out.mjs",
+    "postbuild": "node scripts/flatten-segments.mjs && node scripts/check-out.mjs",
     "build:private": "node scripts/build-private-map.mjs",
     "serve:private": "node scripts/serve-private-map.mjs",
     "notices": "node scripts/make-notices.mjs",
