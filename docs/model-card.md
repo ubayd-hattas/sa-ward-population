@@ -8,7 +8,7 @@ Written by an AI agent for this project (decision P14) on 17 December 2026 and u
 
 | | |
 |---|---|
-| Author | Ubayd Hattas, first-year BSc student, University of Cape Town. An independent project, not affiliated with Stats SA, the University of Cape Town or the Municipal Demarcation Board. The author's father works at Stats SA. He had no part in this project, and it uses only published data. |
+| Author | Ubayd Hattas, first-year BSc student, University of Cape Town. An independent project, not affiliated with Stats SA, the University of Cape Town or the Municipal Demarcation Board. The author's father is a director at Stats SA. He had no part in this project, and it uses only published data. |
 | Date | Release 1.0.0, files written 23 December 2026. |
 | Version | Release 1.0.0. Source commit `c0d9961` (from `manifest.json`). The figures are the same as in the unpublished 0.9.0. The files, columns and types are frozen (decision P23). |
 | Type | LightGBM regression on log population density, one row per 2020 ward, with a 30-setting random search tuned inside the training folds (decision M24). Intervals come from LightGBM quantile models with a conformal adjustment (decision M28). |

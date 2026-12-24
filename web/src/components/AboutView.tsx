@@ -112,7 +112,7 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         official statistic.
       </p>
       <p>
-        The author&rsquo;s father works at Stats SA. He had no part in this project, and it uses
+        The author&rsquo;s father is a director at Stats SA. He had no part in this project, and it uses
         only published data.
       </p>
       <p>
