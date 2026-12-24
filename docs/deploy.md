@@ -162,9 +162,23 @@ Order:
 8. Decided on 22 December 2026: yes, a fresh reviewer rechecks. The step as written: decide whether a fresh reviewer must recheck the v1.0.0 build before production, or whether the scripted checks in step 7 are enough. R4 left this as his decision.
 9. **Ubayd:** production deploy, with the same `web/out` folder that was checked and no rebuild in between.
 
-### Launch commands for v1.0.0 (Ubayd)
+### Launched on 24 December 2026
 
-First: PR #115 is merged, you are on an up-to-date `main`, and the Stats SA email is sent. Run these in PowerShell from the repository root, in this order. Do not follow the pilot steps higher up in this file: they rebuild `web/out`.
+The repository is public, the GitHub Release v1.0.0 is published and `web/out` (tree hash `b2a4bf47...`) is in production, deployment `dpl_H3aAKmRJG7iXEBcDYxEKtSJuDJjr`. Every live file matched the reviewed folder by SHA-256 except two: Vercel appends its toolbar loader to one script, and `vercel.json` is not served as is. The Stats SA email was not sent (W8).
+
+### Updating the site without a new data release
+
+The data release stays v1.0.0, so nothing on GitHub Releases changes. On an up-to-date `main`: `npm run build` in `web/`, then `uv run python scripts/check_launch.py` from the root, then **Ubayd** runs the production command in step 4 below on that same folder. Do not pass the 1.0.0 launch hash to `--expect`: it belongs to the launch build and fails on any new one.
+
+After the deploy, run the live checks in step 5 below, and check that a preload file answers 200:
+
+```powershell
+(Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/map/__next.map.__PAGE__.txt).StatusCode
+```
+
+### Launch commands for v1.0.0 (Ubayd), already run
+
+First: PR #115 is merged and you are on an up-to-date `main`. Run these in PowerShell from the repository root, in this order. Do not follow the pilot steps higher up in this file: they rebuild `web/out`.
 
 1. Check that `web/out` is still the folder reviewed on 23 December 2026. The last line must be `ALL CHECKS PASS`. If it is not, stop.
 

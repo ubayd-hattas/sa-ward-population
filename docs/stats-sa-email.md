@@ -1,6 +1,6 @@
 # Draft courtesy email to Stats SA
 
-Decision W8, answered yes by Ubayd on 19 December 2026. Drafted by the assistant and not sent. Ubayd sends it, before anything is posted publicly. It asks for no permission: the Stats SA copyright page was checked on 21 November and 8 December 2026 (see `LICENSE-DATA.md`).
+**Not sent.** On 24 December 2026, at launch, Ubayd chose to raise the project with Stats SA directly instead (decision W8). The draft is kept as a record, and it is out of date where it says the project is not published yet: the national site is public. Drafted by the assistant after Ubayd's first answer on 19 December 2026. It asks for no permission: the Stats SA copyright page was checked on 21 November and 8 December 2026 (see `LICENSE-DATA.md`).
 
 **To:** info@statssa.gov.za (User Information Services, the enquiries address in Stats SA's [service standards](https://www.statssa.gov.za/wp-content/uploads/2025/11/STATSSA_SERVICE_STANDARDS.pdf), found through a web search)
 **Subject:** Courtesy note: student project using the Ward Level Small Area Population Estimates 2022

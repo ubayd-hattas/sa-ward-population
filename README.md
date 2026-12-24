@@ -103,7 +103,7 @@ Wording follows [docs/responsible-ai.md](docs/responsible-ai.md): "model estimat
 - Inputs are credited as sources: Google Open Buildings (CC BY 4.0), ESA WorldCover (CC BY 4.0), VIIRS night lights, European Commission JRC GHSL and NASA SRTM.
 - The ward outlines on the map are simplified from MDB's 2020 ward boundaries. MDB is their producer and custodian and has not endorsed this project. They are under neither licence above and may not be sold or used commercially: see [LICENSE-BOUNDARIES.md](LICENSE-BOUNDARIES.md). The release files carry no boundaries.
 
-Not affiliated with Statistics South Africa, the University of Cape Town or the Municipal Demarcation Board.
+Not affiliated with Statistics South Africa, the University of Cape Town or the Municipal Demarcation Board. The author's father is a director at Stats SA. He had no part in this project, and it uses only published data.
 
 ## Contact
 

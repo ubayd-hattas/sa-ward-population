@@ -112,6 +112,10 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         official statistic.
       </p>
       <p>
+        The author&rsquo;s father is a director at Stats SA. He had no part in this project, and it uses
+        only published data.
+      </p>
+      <p>
         Email corrections or questions about the method to{' '}
         <a
           className="link [overflow-wrap:anywhere]"
