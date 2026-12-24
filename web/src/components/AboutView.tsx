@@ -110,8 +110,9 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         <a className="link" href="https://vercel.com/docs/analytics/privacy-policy">
           Vercel Web Analytics
         </a>
-        , which uses no third-party cookies. It records the page, the referring site, the approximate
-        location, and the type of device and browser. The ward you pick is not sent.
+        , which uses no third-party cookies. It records the page, the time, the referring site, the
+        approximate location, and the type of device and browser. To count visitors, Vercel makes a
+        code from each request and discards it after 24 hours. The ward you pick is not sent.
       </p>
 
       <h2>Author and contact</h2>
