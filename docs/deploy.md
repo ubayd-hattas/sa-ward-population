@@ -168,7 +168,13 @@ The repository is public, the GitHub Release v1.0.0 is published and `web/out` (
 
 ### Updating the site without a new data release
 
-The data release stays v1.0.0, so nothing on GitHub Releases changes. On an up-to-date `main`: `npm run build` in `web/`, then `uv run python scripts/check_launch.py` from the root, then **Ubayd** runs the production command in step 4 below on that same folder.
+The data release stays v1.0.0, so nothing on GitHub Releases changes. On an up-to-date `main`: `npm run build` in `web/`, then `uv run python scripts/check_launch.py` from the root, then **Ubayd** runs the production command in step 4 below on that same folder. Do not pass the 1.0.0 launch hash to `--expect`: it belongs to the launch build and fails on any new one.
+
+After the deploy, run the live checks in step 5 below, and check that a preload file answers 200:
+
+```powershell
+(Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/map/__next.map.__PAGE__.txt).StatusCode
+```
 
 ### Launch commands for v1.0.0 (Ubayd), already run
 

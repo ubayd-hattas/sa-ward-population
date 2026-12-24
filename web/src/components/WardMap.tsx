@@ -368,7 +368,7 @@ export function WardMap({ extraView }: { extraView?: ExtraView }) {
                 role="status"
                 className="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-small"
               >
-                Drawing the map. This can take a few seconds.
+                <span className="rounded bg-paper px-3 py-2">Drawing the map. This can take a few seconds.</span>
               </p>
             )}
             {/* A mouse-only hint. The search list names every ward for everyone else. */}
