@@ -14,4 +14,12 @@
 | S5 | The deploy steps did not say to merge first, or to deploy only the reviewed folder | Fixed |
 | Nits | Wards with no range, number style, one sentence on the model, terms for ward codes | Fixed |
 
-Rebuilt after the fixes: `web/out` has tree hash `1bf555f79ce73c6aa8517538ee610c1bb6765b2e993aa34096cc350246bda748`, and `check_launch.py --new-wards` passes. A copy damaged on purpose (range warnings and the method section removed) is refused.
+## Second verdict
+
+**GO** for the rebuilt folder, tree hash `1bf555f79ce73c6aa8517538ee610c1bb6765b2e993aa34096cc350246bda748`, with no blockers. The launch check refused every copy the reviewer damaged on purpose. Four small points were left, all fixed afterwards: the ward card still had the old use line, two of the page checks were weak, the 2026 section did not point to the "Not for" list, and one unclear word in the licence file.
+
+Those fixes mean the folder to publish is a later build. Its hash is in `docs/progress-log.md` or in the hand-over to Ubayd, and only that folder may be deployed.
+
+## Not checked by the reviewer
+
+The pages in a browser (the builder opened them at 375 and 1280 px), a build without the flag (the test suite makes one), external links, and the current text of the Stats SA and MDB terms.

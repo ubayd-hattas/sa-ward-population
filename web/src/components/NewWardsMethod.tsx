@@ -43,7 +43,8 @@ export function NewWardsMethod() {
       <p>
         These figures can help with planning services, read beside official figures. They are not
         for deciding on their own how funds or services are allocated, and not for ward
-        delimitation, election results or claims about a party. Daniel de Kadt and Lethokuhle Sikosana{' '}
+        delimitation, election results or claims about a party. The other limits under &ldquo;Not
+        for&rdquo; below apply to them too. Daniel de Kadt and Lethokuhle Sikosana{' '}
         <a className="link" href="https://ddekadt.com/elections/sa-2026/">
           moved the same Stats SA figures
         </a>{' '}

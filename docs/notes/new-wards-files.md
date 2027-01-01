@@ -62,6 +62,6 @@ Behind a build flag, `NEW_WARDS=1`. Without the flag the built site holds no pag
 - In a weak province, beside the range: "In our test, <share> in 100 wards in <province> fell inside this range. The target is 90, so the range is too narrow here." The share comes from the manifest, never typed into the page.
 - A ward with a range, a figure under 5,000 and no weak-province note: "In our test, <share> in 100 wards with a figure under 5 000 fell inside this range. The target is 90, so the range is too narrow here." Both numbers come from the manifest.
 - On every ward: "The carried figure starts from Stats SA's figures for the 2020 wards. Where one of those looks too low or too high for the area, the carried figure will too." No ward is singled out for it (W3).
-- Use line: "For planning services. Not for ward delimitation, election results or claims about a party."
+- Use line: "For planning services, read beside official figures. Not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party."
 - Credits: Stats SA (Ward Level Small Area Population Estimates, 2022), Municipal Demarcation Board (2026 ward boundaries), Google Open Buildings 2.5D Temporal. Prior work: Daniel de Kadt and Lethokuhle Sikosana, https://ddekadt.com/elections/sa-2026/
 - No ranking, no "top" list, no sort by figure or by difference.

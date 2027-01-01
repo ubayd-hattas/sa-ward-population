@@ -223,12 +223,21 @@ def run(expect: str | None, new_wards: bool = False) -> list[str]:
         check("the 2026-ward files equal their release", not faults, faults[:5])
         check("the 2026-ward page is there", "new-wards/index.html" in pages)
         wanted_text = {
-            "index.html": 'href="/new-wards/"',
+            "index.html": "separate 2022 figures for the new boundaries",
             "downloads/index.html": "Files for the 2026 wards",
             "method/index.html": 'id="new-wards"',
             "about/index.html": "LICENSE-NEW-WARDS.md",
         }
-        silent = [name for name, text in wanted_text.items() if text not in pages[name]]
+        # The menu links the page everywhere, so only a link in the page's own text counts.
+        own = {
+            n: " ".join(pages[n].split("<main", 1)[-1].split("</main>")[0].split())
+            for n in wanted_text
+        }
+        silent = [
+            name
+            for name, text in wanted_text.items()
+            if text not in own[name] or 'href="/new-wards/"' not in own[name]
+        ]
         check("the other pages explain it", not silent, silent)
     else:
         check("no 2026-ward page, file or word", not present, present[:5])
