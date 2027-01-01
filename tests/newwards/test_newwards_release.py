@@ -52,7 +52,9 @@ def test_files_round_outward_and_carry_their_hash(tmp_path: Path) -> None:
     assert hashlib.sha256(readme).hexdigest() == manifest["readme_sha256"]
     text = readme.decode()
     assert "NC: 68.7% of its wards" in text and "under 5,000" in text and "74.5%" in text
-    assert "Not for ward delimitation" in text and "Stats SA" in text
+    words = " ".join(text.split())
+    assert "read beside official figures" in words and "not for ward delimitation" in words
+    assert "Stats SA" in text
     assert "model_low and model_high are its 90% interval" in text and "spans_folds" in text
     assert "CC BY-NC 4.0" in text and "LICENSE-NEW-WARDS.md" in text
 

@@ -13,3 +13,5 @@
 | S4 | The launch check passed a build that had lost its range warnings | Fixed: it compares those fields with the release, and looks for the new text on four pages |
 | S5 | The deploy steps did not say to merge first, or to deploy only the reviewed folder | Fixed |
 | Nits | Wards with no range, number style, one sentence on the model, terms for ward codes | Fixed |
+
+Rebuilt after the fixes: `web/out` has tree hash `1bf555f79ce73c6aa8517538ee610c1bb6765b2e993aa34096cc350246bda748`, and `check_launch.py --new-wards` passes. A copy damaged on purpose (range warnings and the method section removed) is refused.
