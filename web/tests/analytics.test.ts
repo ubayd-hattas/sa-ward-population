@@ -18,6 +18,17 @@ describe('visitor statistics (decision W23)', () => {
     })
   })
 
+  it.each([
+    ['https://example.test/new-wards/?ward=30901028', 'https://example.test/new-wards/'],
+    ['https://example.test/new-wards/?ward=30901028#top', 'https://example.test/new-wards/'],
+    ['https://example.test/new-wards/?ward=1&utm_source=a&ward=2', 'https://example.test/new-wards/?utm_source=a'],
+  ])('cuts the ward= parameter from %s', (sent, kept) => {
+    const queue: IArguments[] = []
+    new Function('window', ANALYTICS_SETUP)({ vaq: queue })
+    const [, beforeSend] = Array.from(queue[0]!) as [string, (event: Event) => Event]
+    expect(beforeSend({ type: 'pageview', url: sent }).url).toBe(kept)
+  })
+
   it('sets the filter before the script, which waits for the page to be read', () => {
     const layout = readFileSync(path.join(import.meta.dirname, '..', 'src', 'app', 'layout.tsx'), 'utf8')
     expect(layout.indexOf('__html: ANALYTICS_SETUP')).toBeGreaterThan(-1)

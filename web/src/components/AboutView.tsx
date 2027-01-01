@@ -1,6 +1,9 @@
 import Link from 'next/link'
 import type { SiteManifest } from '@/lib/site'
 
+// True only in a build where one ward has its own address (NEW_WARDS=1).
+const SHAREABLE_WARDS = process.env.NEW_WARDS === '1'
+
 export function AboutView({ manifest }: { manifest: SiteManifest }) {
   const wardHash = manifest.files['ward_estimates_2022.csv']
 
@@ -113,6 +116,7 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         , which uses no third-party cookies. It records the page, the time, the referring site, the
         approximate location, and the type of device and browser. To count visitors, Vercel makes a
         code from each request and discards it after 24 hours. The ward you pick is not sent.
+        {SHAREABLE_WARDS && ' A shared link to one ward holds its code, which the host can see.'}
       </p>
 
       <h2>Author and contact</h2>

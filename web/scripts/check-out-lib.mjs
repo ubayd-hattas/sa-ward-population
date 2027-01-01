@@ -9,6 +9,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  CSV_FILES, JSON_COLUMNS, JSON_KEYS, NEW_WARDS_FOLDER, NEW_WARDS_JSON, SOURCE_CSV_COLUMNS,
+  SOURCE_FILE, WARD_CSV_COLUMNS, WARD_FILE,
+} from './new-wards-lib.mjs'
 import { INDEX_PATH, OUTLINES_FOLDER, OUTLINE_PATHS, WORKER_FOLDER, WORKER_PATH, checkOutlineFolder } from './map-data-lib.mjs'
 
 // The only file types allowed in out/, by exact extension. All of them are read as text. The nine
@@ -72,6 +76,14 @@ const INDEX_SHAPES = {
     ],
   },
 }
+// The 2026-ward product (NEW_WARDS=1). Without the flag nothing in out/ may name it: not a file,
+// a link or a word. "2026 elections" is ordinary copy, so the patterns are the product's own.
+const NEW_WARDS_TRACE =
+  /new[-_ ]?wards?\b|newwards|carried_(2022|low|high)|carried to the 2026|2026[- ]wards?\b|weak_province|very_uncertain|ward_id_20\d\d|de ?kadt/i
+const NEW_WARDS_PAGE = 'new-wards/index.html'
+const NEW_WARDS_DATA = `data/${NEW_WARDS_FOLDER}/${NEW_WARDS_JSON}`
+const NEW_WARDS_CSV = CSV_FILES.map((name) => `data/${NEW_WARDS_FOLDER}/${name}`)
+const CSV_HEADERS = { [WARD_FILE]: WARD_CSV_COLUMNS, [SOURCE_FILE]: SOURCE_CSV_COLUMNS }
 // The one non-HTML config file out/ may hold: Vercel reads response headers from it.
 const HEADERS_FILE = 'vercel.json'
 // Only headers are allowed in it, so it cannot add a rewrite, redirect or route to data.
@@ -149,8 +161,31 @@ function checkIndexFile(file, relative) {
   return []
 }
 
-/** One line per fault found under `outDir`. An empty list means the folder is clean. */
-export function checkOut(outDir) {
+/** Faults in one of the 2026-ward data files of a flagged build. */
+function checkNewWardsFile(file, relative) {
+  if (NEW_WARDS_CSV.includes(relative)) {
+    const columns = CSV_HEADERS[path.posix.basename(relative)].join(',')
+    const header = fs.readFileSync(file, 'utf-8').split(/\r?\n/, 1)[0]
+    return header === columns ? [] : [`${relative}: its columns are not exactly ${columns}`]
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'))
+  } catch {
+    return [`${relative}: is not valid JSON`]
+  }
+  const shaped =
+    isObject(parsed) &&
+    JSON.stringify(Object.keys(parsed)) === JSON.stringify(JSON_KEYS) &&
+    JSON.stringify(parsed.columns) === JSON.stringify(JSON_COLUMNS)
+  return shaped ? [] : [`${relative}: its keys or columns are not the expected ones`]
+}
+
+/**
+ * One line per fault found under `outDir`. An empty list means the folder is clean.
+ * `newWards` is true for a build with NEW_WARDS=1.
+ */
+export function checkOut(outDir, { newWards = false } = {}) {
   if (!fs.existsSync(outDir)) return [`${outDir} does not exist. Run the build first.`]
   const errors = []
   const files = walk(outDir)
@@ -168,7 +203,8 @@ export function checkOut(outDir) {
       errors.push(`${relative}: path has a private part`)
     }
     const isOutline = OUTLINE_PATHS.includes(relative)
-    if (!TEXT_FILE.test(relative) && !isOutline) {
+    const isNewWardsCsv = newWards && NEW_WARDS_CSV.includes(relative)
+    if (!TEXT_FILE.test(relative) && !isOutline && !isNewWardsCsv) {
       errors.push(`${relative}: file type is not allowed in out/`)
     }
     if (parts[0] === WORKER_FOLDER && relative !== WORKER_PATH) {
@@ -176,6 +212,12 @@ export function checkOut(outDir) {
     }
     if (relative.startsWith('data/')) dataFiles.push(relative)
     if (relative in INDEX_SHAPES) errors.push(...checkIndexFile(file, relative))
+    if (newWards && (relative === NEW_WARDS_DATA || isNewWardsCsv)) {
+      errors.push(...checkNewWardsFile(file, relative))
+    }
+    if (!newWards && NEW_WARDS_TRACE.test(relative)) {
+      errors.push(`${relative}: file name belongs to the 2026-ward product, and NEW_WARDS is off`)
+    }
     if (/vercel\.json$/i.test(relative)) {
       if (relative !== HEADERS_FILE) errors.push(`${relative}: only out/${HEADERS_FILE} is allowed`)
       else errors.push(...checkHeadersFile(file))
@@ -186,8 +228,12 @@ export function checkOut(outDir) {
     if (relative === WORKER_PATH && !libraryCopy) {
       errors.push(`${relative}: is not the installed maplibre-gl worker`)
     }
-    if (TEXT_FILE.test(relative) && !libraryCopy) {
+    if ((TEXT_FILE.test(relative) || /\.csv$/i.test(relative)) && !libraryCopy) {
       const text = fs.readFileSync(file, 'utf-8')
+      const trace = newWards ? null : text.match(NEW_WARDS_TRACE)
+      if (trace) {
+        errors.push(`${relative}: mentions "${trace[0]}" of the 2026-ward product, and NEW_WARDS is off`)
+      }
       const key = text.match(FORBIDDEN_KEY)
       if (key) errors.push(`${relative}: has a ${key[1]} key`)
       if (COORDINATE_LIST.test(text)) errors.push(`${relative}: has a list of coordinates`)
@@ -228,6 +274,12 @@ export function checkOut(outDir) {
     }
   }
   if (published) expected.push(MUNICIPAL_DATA_FILE)
+  if (newWards) {
+    expected.push(NEW_WARDS_DATA, ...NEW_WARDS_CSV)
+    if (!fs.existsSync(path.join(outDir, NEW_WARDS_PAGE))) {
+      errors.push(`${NEW_WARDS_PAGE} is missing from out/, but NEW_WARDS is on`)
+    }
+  }
   expected.sort()
   if (JSON.stringify(sorted) !== JSON.stringify(expected)) {
     errors.push(

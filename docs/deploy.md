@@ -28,8 +28,9 @@ Written 21 November 2026 for task T5.2p. The site is a static export, so a deplo
    ```
 
    The RP redeploy review built from an export that hashed to `898d90f32ff6a9cf61f6c564edd2470f4266d5728d7f82e2782572d90b01ff4f`. If yours differs, stop and tell Claude before deploying: it means the export differs from what was reviewed. Make sure `PILOT_USE_FIXTURE` is not set in your terminal (`echo $PILOT_USE_FIXTURE` prints nothing), or the site would be built from synthetic numbers.
-3. Delete the old build so a failed build can never upload it: remove the folder `web/out` (the 21 November 0.1.0 build is still there).
-4. Your yes to the redeploy is written at the bottom of this file, with the date.
+3. Make sure `NEW_WARDS` is not set in your terminal (`echo $NEW_WARDS` prints nothing), unless you have said yes to publishing the 2026-ward page. After the build, `web/out/new-wards` must not exist.
+4. Delete the old build so a failed build can never upload it: remove the folder `web/out` (the 21 November 0.1.0 build is still there).
+5. Your yes to the redeploy is written at the bottom of this file, with the date.
 
 ## Steps
 

@@ -3,10 +3,13 @@
 //   PUBLIC_MAP_DIR        folder with the simplified ward outlines (default ../data/public-map)
 //   PILOT_USE_FIXTURE     set to 1 to use the synthetic fixtures in web/fixtures/national-synthetic
 //                         and web/fixtures/map-synthetic (CI sets this name, so it stays the switch)
+//   NEW_WARDS             set to 1 to add the 2026-ward files from ../data/release/new-wards-v0.1.0
+//                         (the fixture is web/fixtures/new-wards-synthetic). Unset: they are deleted
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_MAP_DIR, MapFilesError, WORKER_FILE, prepareMap } from './map-data-lib.mjs'
+import { DEFAULT_NEW_WARDS_DIR, NEW_WARDS_FOLDER, prepareNewWards } from './new-wards-lib.mjs'
 import { DEFAULT_RELEASE_DIR, PrepareDataError, prepareSiteData } from './prepare-site-data-lib.mjs'
 
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -30,6 +33,14 @@ try {
     workerSource: path.join(webDir, 'node_modules', 'maplibre-gl', 'dist', WORKER_FILE),
   })
   console.log(`prepare-data: copied nine outline files, their index and the map worker from ${map}`)
+  const newWards = prepareNewWards({
+    enabled: process.env.NEW_WARDS === '1',
+    useFixture: process.env.PILOT_USE_FIXTURE === '1',
+    sourceDir: path.resolve(webDir, DEFAULT_NEW_WARDS_DIR),
+    fixtureDir: path.join(webDir, 'fixtures', 'new-wards-synthetic'),
+    destDir: path.join(webDir, 'public', 'data', NEW_WARDS_FOLDER),
+  })
+  if (newWards) console.log(`prepare-data: wrote data/${NEW_WARDS_FOLDER}/ from ${newWards}`)
 } catch (error) {
   if (error instanceof PrepareDataError || error instanceof MapFilesError) {
     console.error(`prepare-data: ${error.message}`)

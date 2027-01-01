@@ -1,0 +1,61 @@
+/* One A4 page per ward. Scoped with :has, because the sheet stays loaded after leaving the page. */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html:has(.nw-page) {
+    font-size: 11px;
+  }
+
+  body:has(.nw-page) {
+    background: #fff;
+  }
+
+  body:has(.nw-page) nav,
+  body:has(.nw-page) footer,
+  body:has(.nw-page) a[href='#main'],
+  .nw-page .nw-screen-only {
+    display: none;
+  }
+
+  /* Browsers drop backgrounds when printing: keep the "not official" line dark on white. */
+  body:has(.nw-page) header > p {
+    background: #fff;
+    color: #000;
+  }
+
+  body:has(.nw-page) .container-page {
+    max-width: none;
+    padding: 0.5rem 0;
+  }
+
+  .nw-page article {
+    border: 0;
+    padding: 0;
+  }
+
+  /* A ward can be fed by many 2020 wards, so the table is set tight. */
+  .nw-page tr {
+    break-inside: avoid;
+  }
+
+  .nw-page th,
+  .nw-page td {
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 9px;
+    line-height: 1.15;
+  }
+
+  .nw-page h3 {
+    margin-top: 0.6rem !important;
+    margin-bottom: 0.2rem !important;
+  }
+
+  .nw-page h1,
+  .nw-page h2 {
+    margin-bottom: 0.2rem;
+  }
+}
