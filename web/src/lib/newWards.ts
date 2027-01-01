@@ -18,10 +18,10 @@ export const RANGE_MEANING =
   'the 2016 wards. It leaves out errors in the 2022 source figures. We do not know that 90% of ' +
   '2026 wards fall inside it.'
 export const SOURCE_NOTE =
-  "This figure starts from Stats SA's figures for the 2020 wards. Where one of those looks too " +
-  'low or too high for the area, this one will too.'
+  "The carried figure starts from Stats SA's figures for the 2020 wards. Where one of those looks too " +
+  'low or too high for the area, the carried figure will too.'
 export const VERY_UNCERTAIN_NOTE =
-  'Very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
+  'The carried figure is very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
 export const NOT_INDEPENDENT_NOTE =
   'The model was trained on Stats SA figures from other districts, so agreement between the two ' +
   'is not independent confirmation.'

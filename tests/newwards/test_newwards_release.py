@@ -53,6 +53,7 @@ def test_files_round_outward_and_carry_their_hash(tmp_path: Path) -> None:
     text = readme.decode()
     assert "NC: 68.7% of its wards" in text and "under 5,000" in text and "74.5%" in text
     assert "Not for ward delimitation" in text and "Stats SA" in text
+    assert "model_low and model_high are its 90% interval" in text and "spans_folds" in text
 
 
 def test_no_small_ward_note_when_none_is_needed(tmp_path: Path) -> None:

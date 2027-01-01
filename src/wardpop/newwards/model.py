@@ -92,7 +92,7 @@ def judge_municipal(
         .agg(pl.col("estimate").sum().alias("new"), pl.col("estimate").null_count().alias("blank"))
         .join(old.group_by("muni_code").agg(pl.col("estimate").sum().alias("old")), on="muni_code")
     )
-    blank = gaps.filter(pl.col("blank") > 0).height
+    blank = set(gaps.filter(pl.col("blank") > 0)["muni_code"])
     used = (
         gaps.filter((pl.col("blank") == 0) & ~pl.col("muni_code").is_in(sorted(left_out)))
         .with_columns((pl.col("new") / pl.col("old") - 1).abs().alias("gap"))
@@ -101,12 +101,14 @@ def judge_municipal(
     if used.is_empty():
         raise ValueError("no municipality can be compared for N8")
     median = float(used["gap"].median())  # type: ignore[arg-type]
-    share = float((used["gap"] <= GAP_MAX).mean())  # type: ignore[arg-type]
+    inside = int((used["gap"] <= GAP_MAX).sum())
+    share = inside / used.height
     marks.add(
         "N8",
         median < GAP_MEDIAN_MAX and share >= GAP_SHARE_MIN,
-        f"{used.height} municipalities, median gap {median:.2%}, {share:.1%} within 10%; "
-        f"{blank} have a blank ward, {len(left_out)} took part in a transfer",
+        f"{used.height} municipalities, median gap {median:.2%}, {inside} ({share:.1%}) within "
+        f"10%; left out: {len(left_out)} that took part in a transfer and "
+        f"{len(blank - left_out)} others with a blank ward",
     )
     return used
 

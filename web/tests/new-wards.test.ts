@@ -28,7 +28,7 @@ const card = (id: string) =>
   text(renderToStaticMarkup(createElement(NewWardCard, { ward: ward(id), weakProvinces: { NC: 0.687 }, smallWards: data.smallWards })))
 
 const RANGE = 'What the range means'
-const VERY = 'Very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
+const VERY = 'The carried figure is very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
 const BESIDE = '2022 people on 2026 boundaries. Areas that have grown since will be too low.'
 const BOTH =
   'The model was trained on Stats SA figures from other districts, so agreement between the two is not independent confirmation.'
@@ -75,7 +75,7 @@ describe('the wording of one ward', () => {
 
   it('marks a very uncertain ward in the given words, and no other', () => {
     expect(card('99901004')).toContain(VERY)
-    expect(card('99901003')).not.toContain('Very uncertain')
+    expect(card('99901003')).not.toContain('very uncertain')
   })
 
   it('names a weak province wherever a range is shown', () => {

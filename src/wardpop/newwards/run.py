@@ -117,6 +117,7 @@ def run_model(interim: Path, release_dir: Path) -> tuple[Marks, Path | None]:
         .select("muni_code", "estimate"),
         set(facts["left_out"]),
     )
+    marks.lines.append(f"{folds['fold'].null_count()} changed wards span folds, so are left blank")
     log_run("model", marks, interim)
     if marks.stop:
         (interim / MODEL).unlink(missing_ok=True)
