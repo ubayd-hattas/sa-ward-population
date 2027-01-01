@@ -13,6 +13,7 @@ from wardpop import config
 if TYPE_CHECKING:
     import polars as pl
 
+    from wardpop.ee.buildings import BuildingParams
     from wardpop.ee.client import RealEeClient
 
 app = typer.Typer(
@@ -39,8 +40,11 @@ IMPLEMENTED: frozenset[str] = frozenset(
     {"ingest", "crosswalk", "ee", "features", "folds", "train", "evaluate", "export", "all"}
 )
 
+# Not a stage of `wardpop all`: the 2026-ward product has its own release (decision M30).
+NEW_WARDS_HELP = "2022 population on the 2026 wards (docs/notes/new-wards-method.md)."
 ee_app = typer.Typer(help=STAGES["ee"], no_args_is_help=True, add_completion=False)
 crosswalk_app = typer.Typer(help=STAGES["crosswalk"], no_args_is_help=True, add_completion=False)
+new_wards_app = typer.Typer(help=NEW_WARDS_HELP, no_args_is_help=True, add_completion=False)
 
 
 def _ascii(text: str) -> str:
@@ -517,32 +521,20 @@ def crosswalk_cut() -> None:
         typer.echo(f"{old} to {new}: {matches.height:,} unchanged wards")
 
 
-@crosswalk_app.command("count")
-def crosswalk_count(
-    pilot: Annotated[
-        str | None,
-        typer.Option(help="Count only atoms in 2020 wards with this 5-digit prefix (a pilot)."),
-    ] = None,
-) -> None:
-    """Count 2016 buildings per atom in Earth Engine, province by province under the EECU cap."""
+def _count_by_province(
+    atoms: "pl.DataFrame", params: "BuildingParams", command: str
+) -> "pl.DataFrame":
+    """Building count per atom, one 2020 province at a time, checking the EECU guard first."""
     import ee
     import polars as pl
 
-    from wardpop.crosswalk.stage import ATOMS, COUNTS
     from wardpop.ee.budget import BudgetError, check_budget
     from wardpop.ee.buildings import eecu_projection_lines
     from wardpop.ee.pieces import PILOT_EECU_PER_KM2, PiecesError, count_atoms
     from wardpop.ee.tasks import EeTaskError
 
-    path = config.INTERIM_DIR / ATOMS
-    if not path.is_file():
-        typer.echo("Run `uv run wardpop crosswalk cut` first.", err=True)
-        raise typer.Exit(code=2)
-    atoms = pl.read_parquet(path).filter(pl.col("needs_count"))
-    if pilot:
-        atoms = atoms.filter(pl.col("ward_id_2020").str.starts_with(pilot))
     log = config.EE_DIR / "eecu-log.csv"
-    client = _ee_client("crosswalk count")
+    client = _ee_client(command)
     rate = PILOT_EECU_PER_KM2
     parts = []
     # One province at a time (first digit of the 2020 ward code), checking the budget before each.
@@ -556,7 +548,7 @@ def crosswalk_count(
             raise typer.Exit(code=1) from None
         typer.echo(f"Province {province}: {km2:,.0f} km2; month so far {used:.1f} EECU-hours")
         try:
-            counts, outcomes = count_atoms(client, batch, log, echo=typer.echo)
+            counts, outcomes = count_atoms(client, batch, log, echo=typer.echo, params=params)
         except (PiecesError, EeTaskError, ee.EEException) as err:
             typer.echo(_ascii(client.scrub(f"count stopped: {err}")), err=True)
             raise typer.Exit(code=1) from None
@@ -566,7 +558,30 @@ def crosswalk_count(
         if spent > 0:
             rate = max(rate, spent / km2)  # project the next province at the worst rate seen
         parts.append(counts)
-    counts = pl.concat(parts)
+    return pl.concat(parts)
+
+
+@crosswalk_app.command("count")
+def crosswalk_count(
+    pilot: Annotated[
+        str | None,
+        typer.Option(help="Count only atoms in 2020 wards with this 5-digit prefix (a pilot)."),
+    ] = None,
+) -> None:
+    """Count 2016 buildings per atom in Earth Engine, province by province under the EECU cap."""
+    import polars as pl
+
+    from wardpop.crosswalk.stage import ATOMS, COUNTS
+    from wardpop.ee.pieces import COUNT_PARAMS
+
+    path = config.INTERIM_DIR / ATOMS
+    if not path.is_file():
+        typer.echo("Run `uv run wardpop crosswalk cut` first.", err=True)
+        raise typer.Exit(code=2)
+    atoms = pl.read_parquet(path).filter(pl.col("needs_count"))
+    if pilot:
+        atoms = atoms.filter(pl.col("ward_id_2020").str.starts_with(pilot))
+    counts = _count_by_province(atoms, COUNT_PARAMS, "crosswalk count")
     out = config.INTERIM_DIR / (
         f"crosswalk_atom_counts_2016_pilot_{pilot}.parquet" if pilot else COUNTS
     )
@@ -655,6 +670,147 @@ def crosswalk_build() -> None:
     history.write_parquet(config.PROCESSED_DIR / HISTORY)
     flagged = int(history["reporting_only_negative_growth"].sum())
     typer.echo(f"Wrote processed/{HISTORY}; {flagged} wards below their 2011 population")
+
+
+@new_wards_app.command("ingest")
+def new_wards_ingest() -> None:
+    """Read and check the 2026 ward boundaries."""
+    from wardpop.ingest.raw import IngestError
+    from wardpop.newwards.boundaries import NAMES, municipality_names, read_2026, write_2026
+
+    try:
+        result, table = read_2026(config.RAW_DIR)
+        for check in result.checks:
+            typer.echo(_ascii(f"{'ok  ' if check.ok else 'FAIL'} {check.name}: {check.detail}"))
+        path = write_2026(result, table, config.INTERIM_DIR)
+        names = municipality_names(config.RAW_DIR)
+        names.write_parquet(config.INTERIM_DIR / NAMES)
+    except IngestError as err:
+        typer.echo(_ascii(f"ingest stopped: {err}"), err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"Wrote {path.name}, {len(table):,} wards, {names.height} municipalities")
+
+
+@new_wards_app.command("cut")
+def new_wards_cut() -> None:
+    """Cut the 2020 wards against the 2026 wards, and 2011 against 2016 for the test (laptop)."""
+    import polars as pl
+
+    from wardpop.newwards.build import cut_test
+    from wardpop.newwards.pieces import cut
+
+    for year in (2011, 2016, 2020, 2026):
+        _ward_table_for(year)
+    cut_test(config.INTERIM_DIR)
+    atoms, matches, dropped = cut(config.INTERIM_DIR)
+    need = atoms.filter(pl.col("needs_count"))
+    typer.echo(
+        f"{atoms.height:,} pieces, {dropped.height:,} mislabelled; {matches.height:,} unchanged "
+        f"wards; {need.height:,} pieces to count, {float(need['area_m2'].sum()) / 1e6:,.0f} km2"
+    )
+
+
+@new_wards_app.command("count")
+def new_wards_count() -> None:
+    """Count 2022 buildings per piece in Earth Engine, under the monthly guard."""
+    import polars as pl
+
+    from wardpop.newwards.pieces import ATOMS, COUNT_PARAMS, COUNTS, check_counts
+
+    path = config.INTERIM_DIR / ATOMS
+    if not path.is_file():
+        typer.echo("Run `uv run wardpop new-wards cut` first.", err=True)
+        raise typer.Exit(code=2)
+    atoms = pl.read_parquet(path).filter(pl.col("needs_count"))
+    counts = _count_by_province(atoms, COUNT_PARAMS, "new-wards count")
+    year = pl.lit(COUNT_PARAMS.year, dtype=pl.Int16).alias("layer_year")
+    counts = check_counts(atoms, counts.with_columns(year))
+    counts.write_parquet(config.INTERIM_DIR / COUNTS)
+    typer.echo(f"Wrote {COUNTS}, {counts.height:,} pieces")
+
+
+@new_wards_app.command("calibrate")
+def new_wards_calibrate() -> None:
+    """Test the ranges on the 2011 to 2016 redraw. Needs no 2022 count."""
+    from wardpop.newwards.build import calibrate, log_run
+
+    result = calibrate(config.INTERIM_DIR)
+    log_run("calibrate", result.marks, config.INTERIM_DIR)
+    (config.INTERIM_DIR / "new_wards_calibration.txt").write_text(
+        result.text + "\n", encoding="utf-8"
+    )
+    typer.echo(_ascii(result.text))
+    if result.marks.stop:
+        typer.echo("A pass mark failed.", err=True)
+        raise typer.Exit(code=1)
+
+
+@new_wards_app.command("build")
+def new_wards_build() -> None:
+    """Carry the 2022 figures to the 2026 wards, make the ranges and judge the pass marks."""
+    from wardpop.newwards.build import build, log_run, write
+
+    built = build(config.INTERIM_DIR)
+    log_run("build", built.marks, config.INTERIM_DIR)
+    folder = write(built, config.INTERIM_DIR, config.DATA_DIR / "release")
+    typer.echo(_ascii(built.text))
+    if built.marks.stop:
+        typer.echo("A pass mark failed: no figures written.", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Wrote {folder}")
+
+
+@new_wards_app.command("features")
+def new_wards_features(
+    dry_run: Annotated[bool, typer.Option(help="Only project the cost; start nothing.")] = False,
+    allow_new_list: Annotated[
+        bool, typer.Option(help="Accept a ward list that differs from the one begun with.")
+    ] = False,
+) -> None:
+    """Extract the model's features for the changed 2026 wards, under the monthly guard."""
+    from wardpop.newwards.features import extract
+    from wardpop.newwards.run import refit, wards_to_extract
+    from wardpop.wards import read_wards
+
+    # N7 needs no 2026 feature, so it is known before any hours are spent.
+    marks = refit(config.DATA_DIR / "release").marks
+    typer.echo(_ascii("\n".join(marks.lines)))
+    if marks.stop:
+        typer.echo("N7 failed: nothing started.", err=True)
+        raise typer.Exit(code=1)
+    wards = wards_to_extract(config.INTERIM_DIR)
+    client = _ee_client("new-wards features")
+    log = config.EE_DIR / "eecu-log.csv"
+    try:
+        table = extract(
+            client,
+            wards,
+            read_wards(2026, config.INTERIM_DIR),
+            config.INTERIM_DIR,
+            log,
+            echo=typer.echo,
+            dry_run=dry_run,
+            allow_new=allow_new_list,
+        )
+    except Exception as err:  # any message may hold the project ID, so all are scrubbed
+        stop = f"features stopped: {type(err).__name__}: {err}"
+        typer.echo(_ascii(client.scrub(stop)), err=True)
+        raise typer.Exit(code=1) from None
+    if table is not None:
+        typer.echo(f"Wrote features of {table.height:,} wards")
+
+
+@new_wards_app.command("model")
+def new_wards_model() -> None:
+    """Predict the 2026 wards with the stored models, judge N7 and N8, add them to the files."""
+    from wardpop.newwards.run import run_model
+
+    marks, folder = run_model(config.INTERIM_DIR, config.DATA_DIR / "release")
+    typer.echo(_ascii("\n".join(marks.lines)))
+    if marks.stop:
+        typer.echo("A pass mark failed: see the method note for what it stops.", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Wrote {folder}")
 
 
 def _ward_table_for(year: int) -> "pl.DataFrame":
@@ -1153,3 +1309,5 @@ for _name, _help in STAGES.items():
         app.add_typer(crosswalk_app, name="crosswalk", help=_help)
     elif _name not in IMPLEMENTED:
         app.command(name=_name, help=_help)(_stub(_name))
+
+app.add_typer(new_wards_app, name="new-wards", help=NEW_WARDS_HELP)

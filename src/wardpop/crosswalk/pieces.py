@@ -12,7 +12,8 @@ Two products:
   and one 2020 ward. Buildings are counted once per atom; a pair's piece is a union of atoms.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -50,14 +51,19 @@ def load_vintage(year: int) -> Vintage:
     )
 
 
-def area_m2(geoms: Geoms) -> npt.NDArray[np.float64]:
-    """Equal-area area of lon/lat geometries, in m2."""
+def projected(geoms: Geoms) -> Geoms:
+    """Lon/lat geometries in the equal-area projection."""
 
     def project(xy: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         x, y = _TO_EQUAL_AREA.transform(xy[:, 0], xy[:, 1])
         return np.column_stack([x, y])
 
-    return np.asarray(shapely.area(shapely.transform(geoms, project)), dtype=np.float64)
+    return np.asarray(shapely.transform(geoms, project), dtype=object)
+
+
+def area_m2(geoms: Geoms) -> npt.NDArray[np.float64]:
+    """Equal-area area of lon/lat geometries, in m2."""
+    return np.asarray(shapely.area(projected(geoms)), dtype=np.float64)
 
 
 def _polygon_parts(geom: shapely.Geometry) -> Iterator[Polygon]:
@@ -82,11 +88,25 @@ def polygonal(geom: shapely.Geometry) -> shapely.Geometry | None:
     return merged if merged.is_valid else shapely.union_all(parts)
 
 
+THREADS = 6
+THREAD_CHUNK = 64
+
+
+def _threaded(op: Callable[[Geoms, Geoms], Geoms], a: Geoms, b: Geoms) -> Geoms:
+    """A two-argument Shapely operation in chunks on threads. Shapely lets go of Python's lock
+    while it works, so this only changes the speed: same results, same order."""
+    starts = range(0, len(a), THREAD_CHUNK)
+    with ThreadPoolExecutor(THREADS) as pool:
+        parts = pool.map(lambda i: op(a[i : i + THREAD_CHUNK], b[i : i + THREAD_CHUNK]), starts)
+        out = [np.asarray(p, dtype=object) for p in parts]
+    return np.concatenate(out) if out else np.array([], dtype=object)
+
+
 def overlay(a: Geoms, b: Geoms) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp], Geoms]:
     """Every non-empty polygonal intersection of a geometry in `a` with one in `b`."""
     tree = STRtree(b)
     ia, ib = tree.query(a, predicate="intersects")
-    cut = shapely.intersection(a[ia], b[ib])
+    cut = _threaded(shapely.intersection, a[ia], b[ib])
     kept = [polygonal(g) for g in cut]
     mask = np.array([g is not None for g in kept])
     geoms = np.array([g for g in kept if g is not None], dtype=object)
@@ -94,14 +114,17 @@ def overlay(a: Geoms, b: Geoms) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.in
 
 
 def unchanged_matches(
-    old: Vintage, new: Vintage, tolerance_m2: float = UNCHANGED_M2
+    old: Vintage,
+    new: Vintage,
+    tolerance_m2: float = UNCHANGED_M2,
+    cuts: tuple[npt.NDArray[np.intp], npt.NDArray[np.intp], Geoms] | None = None,
 ) -> pl.DataFrame:
     """Old wards that one new ward reproduces to within `tolerance_m2` of symmetric difference.
 
     Columns: ward_id_<old year>, ward_id_<new year>, symdiff_m2. At most one row per old ward
-    and per new ward.
+    and per new ward. `cuts` is `overlay(old.geoms, new.geoms)` when the caller already has it.
     """
-    io, inn, cut = overlay(old.geoms, new.geoms)
+    io, inn, cut = overlay(old.geoms, new.geoms) if cuts is None else cuts
     best = (
         pl.DataFrame({"o": io, "n": inn, "shared": area_m2(cut)})
         .sort(["shared", "o", "n"], descending=[True, False, False])
@@ -109,7 +132,7 @@ def unchanged_matches(
     )
     o = best["o"].to_numpy()
     n = best["n"].to_numpy()
-    sym = area_m2(shapely.symmetric_difference(old.geoms[o], new.geoms[n]))
+    sym = area_m2(_threaded(shapely.symmetric_difference, old.geoms[o], new.geoms[n]))
     matches = pl.DataFrame(
         {
             f"ward_id_{old.year}": old.ward_ids[o],
@@ -167,7 +190,7 @@ def mislabelled_atoms(atoms: pl.DataFrame, vintages: dict[int, Vintage]) -> pl.D
     for year, vintage in vintages.items():
         index = {w: i for i, w in enumerate(vintage.ward_ids)}
         wards = vintage.geoms[[index[w] for w in atoms[f"ward_id_{year}"]]]
-        worst = np.maximum(worst, area_m2(shapely.difference(geoms, wards)))
+        worst = np.maximum(worst, area_m2(_threaded(shapely.difference, geoms, wards)))
     area = atoms["area_m2"].to_numpy()
     share = np.divide(worst, area, out=np.zeros_like(worst), where=area > 0)
     return (

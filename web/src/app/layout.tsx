@@ -17,6 +17,10 @@ export const metadata: Metadata = {
   verification: { google: '4cQ9Aa-pr_GSQJhIg6v1WusBpalrMPjHhwhAnvcM0zU' },
 }
 
+// Read when the site is built, on the server only, so a normal build never holds these words.
+const FLAGGED_LINKS =
+  process.env.NEW_WARDS === '1' ? [{ href: '/new-wards/', label: '2026 wards' }] : []
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   const manifest = loadManifest()
   return (
@@ -39,7 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 Ward population, 2022: model estimates for South Africa
               </Link>
             </p>
-            <SiteNav />
+            <SiteNav extra={FLAGGED_LINKS} />
           </div>
         </header>
         <main id="main" className="container-page py-8">

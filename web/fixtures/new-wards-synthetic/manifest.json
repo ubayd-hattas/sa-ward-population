@@ -1,0 +1,21 @@
+{
+  "version": "synthetic-0.0.0",
+  "created_utc": "2026-12-25T00:00:00+00:00",
+  "rows": 8,
+  "files": {
+    "new_wards_2022.csv": {
+      "rows": 8,
+      "sha256": "b213e4a07e516a32760a00e159ecd1452c481d5d5c77e99e2107ded15f859703"
+    },
+    "new_wards_sources.csv": {
+      "rows": 10,
+      "sha256": "5d714ef43de8a0b4e77006191c8e38a09ac13518f4be2da25a1d4808b7e77758"
+    }
+  },
+  "weak_provinces": [
+    "NC"
+  ],
+  "weak_province_coverage": {
+    "NC": 0.687
+  }
+}

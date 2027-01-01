@@ -13,12 +13,13 @@ export const NAV_LINKS = [
   { href: '/about/', label: 'About' },
 ]
 
-export function SiteNav() {
+/** `extra` holds links behind a build flag. They come from the server, so this file names none. */
+export function SiteNav({ extra = [] }: { extra?: { href: string; label: string }[] }) {
   const pathname = usePathname()
   return (
     <nav aria-label="Main" className="mt-2">
       <ul className="flex flex-wrap gap-x-5 gap-y-0">
-        {NAV_LINKS.map((link) => {
+        {[...NAV_LINKS, ...extra].map((link) => {
           const current = pathname === link.href
           return (
             <li key={link.href}>

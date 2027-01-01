@@ -2,6 +2,7 @@
 # data/raw/ holds Stats SA files downloaded by hand. They must never be committed.
 data/*
 !data/raw-manifest.json
+!data/new-wards-manifest.json
 
 # Secrets
 .env

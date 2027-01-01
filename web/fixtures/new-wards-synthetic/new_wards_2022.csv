@@ -1,0 +1,9 @@
+ward_id,boundary_year,ward_number,municipality_code,municipality_name,province_code,carried_2022,carried_low,carried_high,basis,very_uncertain,model_estimate,model_low,model_high,model_note
+99901001,2026,1,SYN1,Alpha (invented),WC,5200,,,unchanged,false,4900,3800,6400,
+99901002,2026,2,SYN1,Alpha (invented),WC,7400,,,moved_whole,false,7100,5200,9800,
+99901003,2026,3,SYN1,Alpha (invented),WC,6100,5500,6800,split,false,6500,4700,8900,
+99901004,2026,4,SYN1,Alpha (invented),WC,3000,1200,7500,split,true,,,,spans_folds
+99901005,2026,5,SYN1,Alpha (invented),WC,0,,,split,false,40,5,300,
+99902001,2026,1,SYN2,Beta (invented),NC,4300,3000,6200,split,true,,,,not_run
+99902002,2026,2,SYN2,Beta (invented),NC,2500,,,unchanged,false,,,,not_run
+99902003,2026,3,SYN2,Beta (invented),NC,8000,7000,9200,split,true,7700,5600,10500,

@@ -178,6 +178,14 @@ class RealEeClient:
                 return self.task_status(str(task.id))
         return None
 
+    def find_completed_task(self, description: str) -> TaskStatus | None:
+        for task in ee.batch.Task.list():  # newest first
+            config = task.config or {}
+            done = task.state == "COMPLETED" and task.id is not None
+            if done and config.get("description") == description:
+                return self.task_status(str(task.id))
+        return None
+
     def task_status(self, task_id: str) -> TaskStatus:
         status = _task_status(ee.data.getTaskStatus(task_id)[0])
         if status.error is None:

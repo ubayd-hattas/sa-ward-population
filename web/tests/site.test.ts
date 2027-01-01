@@ -80,7 +80,8 @@ let allFiles: string[] = []
 const page = (name: string) => pages.find((p) => p.name === name)
 
 beforeAll(() => {
-  const env = { ...process.env, PILOT_USE_FIXTURE: '1' }
+  // The 2026-ward flag stays off here, whatever the shell has set.
+  const env = { ...process.env, PILOT_USE_FIXTURE: '1', NEW_WARDS: '' }
   execFileSync(process.execPath, ['scripts/prepare-data.mjs'], { cwd: WEB, env, stdio: 'pipe' })
   execFileSync(process.execPath, [NEXT_BIN, 'build'], { cwd: WEB, env, stdio: 'pipe' })
   execFileSync(process.execPath, ['scripts/check-out.mjs'], { cwd: WEB, env, stdio: 'pipe' })
