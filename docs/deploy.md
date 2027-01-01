@@ -177,7 +177,9 @@ After the deploy, run the live checks in step 5 below, and check that a preload 
 (Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/map/__next.map.__PAGE__.txt).StatusCode
 ```
 
-### Publishing the 2026-ward page (prepared 1 January 2027, not run)
+### Publishing the 2026-ward page (run on 1 January 2027)
+
+Ubayd ran the check and the production deploy on 1 January 2027: deployment `HkncjsgVZMRSjES5SY2CtgVVganj`, `web/out` tree hash `f036950cdf4eb9761a0cb0840fda447efe5cdd078b744c8c3b83f8fbbda97886`. 93 of 95 live files match the reviewed folder by SHA-256. The other two are the ones that differed at the 1.0.0 launch: `vercel.json`, which is not served, and the script Vercel appends its toolbar loader to. The live pages were opened at 375 and 1280 px with no error. The steps below stay for the next update.
 
 Needs Ubayd's own yes (decision W24). First: [PR #120](https://github.com/ubayd-hattas/sa-ward-population/pull/120) is merged, so that the licence file the page names is on `main`. Then Ubayd:
 

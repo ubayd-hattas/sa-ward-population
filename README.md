@@ -89,7 +89,7 @@ The site is in `web/`: `npm ci`, then `NATIONAL_RELEASE_DIR=<release folder> npm
 
 ## Limits
 
-Buildings are not people. Open Buildings does not say what a building is used for, and detection is weaker in dense informal settlement and under tree cover. The building layers do not match census night exactly. The estimates are a 2022 snapshot on the 2020 wards: not a current figure, and not valid for the 2026 ward boundaries. Separate 2022 figures for the 2026 wards are built and reviewed but not published: see [section 10 of the data card](docs/data-card.md).
+Buildings are not people. Open Buildings does not say what a building is used for, and detection is weaker in dense informal settlement and under tree cover. The building layers do not match census night exactly. The estimates are a 2022 snapshot on the 2020 wards: not a current figure, and not valid for the 2026 ward boundaries. Separate 2022 figures for the 2026 wards are on the site's [2026 wards page](https://sa-ward-population.vercel.app/new-wards/), with their limits in [section 10 of the data card](docs/data-card.md) and their terms in [LICENSE-NEW-WARDS.md](LICENSE-NEW-WARDS.md).
 
 The comparison figures are Stats SA's estimates. For 119 wards they come from the 2011 distribution, and 287 wards had an unresolved collection status. Stats SA does not say which, so this project cannot flag them. Agreement with that product is not the same as being close to a true count.
 

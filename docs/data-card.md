@@ -128,7 +128,7 @@ The plan is to keep the release files on GitHub Releases, so that they stay avai
 
 ## 10. The 2026-ward files (separate product, version 0.1.0)
 
-**Status: built and reviewed on 1 January 2027, not published.** They are not part of release 1.0.0, and its files and figures do not change.
+**Status: published on 1 January 2027** on the site's [2026 wards page](https://sa-ward-population.vercel.app/new-wards/), which has the downloads. They are not part of release 1.0.0, and its files and figures do not change.
 
 Two figures for each of the 4,485 wards of 2026. Both describe 2022 people on 2026 boundaries, so areas that have grown since will be too low.
 
