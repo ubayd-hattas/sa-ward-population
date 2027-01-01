@@ -149,6 +149,6 @@ Columns are described in `docs/notes/new-wards-files.md`. Codes are text. 2020 a
 
 **Sources.** Stats SA's 2022 ward figures, and its 2011 figures for the range test. MDB's 2026 ward boundaries ("MDB Wards 2026", downloaded 25 December 2026, hash in `data/new-wards-manifest.json`), with the 2011, 2016 and 2020 boundaries. Google Open Buildings and the other model inputs in section 4. Prior work: [Daniel de Kadt and Lethokuhle Sikosana](https://ddekadt.com/elections/sa-2026/), who moved the same figures by another method. Terms are in `LICENSE-NEW-WARDS.md`.
 
-**Use.** For planning services, beside official figures. Not for ward delimitation, election results or claims about a party (decision W24).
+**Use.** They can help with planning services, read beside official figures (decision W24). They are not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party.
 
 **Checks.** The pass marks were fixed before the results (`docs/notes/new-wards-method.md`), and two reviewers recomputed the figures (`docs/review-notes/new-wards-figures.md` and `new-wards-estimates.md`). The checks that national and municipal totals are kept, and that the building layer covers the land, are checks of the code. They say nothing about accuracy.

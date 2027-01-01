@@ -169,7 +169,7 @@ The repository is public, the GitHub Release v1.0.0 is published and `web/out` (
 
 ### Updating the site without a new data release
 
-The data release stays v1.0.0, so nothing on GitHub Releases changes. On an up-to-date `main`: `npm run build` in `web/`, then `uv run python scripts/check_launch.py` from the root, then **Ubayd** runs the production command in step 4 below on that same folder. Do not pass the 1.0.0 launch hash to `--expect`: it belongs to the launch build and fails on any new one.
+If the 2026-ward page is live, use the build and check commands in the next section, or the page disappears. The data release stays v1.0.0, so nothing on GitHub Releases changes. On an up-to-date `main`: `npm run build` in `web/`, then `uv run python scripts/check_launch.py` from the root, then **Ubayd** runs the production command in step 4 below on that same folder. Do not pass the 1.0.0 launch hash to `--expect`: it belongs to the launch build and fails on any new one.
 
 After the deploy, run the live checks in step 5 below, and check that a preload file answers 200:
 
@@ -179,7 +179,7 @@ After the deploy, run the live checks in step 5 below, and check that a preload 
 
 ### Publishing the 2026-ward page (prepared 1 January 2027, not run)
 
-Needs Ubayd's own yes (decision W24). Before it, Ubayd:
+Needs Ubayd's own yes (decision W24). First: [PR #120](https://github.com/ubayd-hattas/sa-ward-population/pull/120) is merged, so that the licence file the page names is on `main`. Then Ubayd:
 
 - rereads Stats SA's copyright page (https://www.statssa.gov.za/?page_id=425) and checks that it still allows figures reworked from theirs, with credit;
 - confirms decision M31.
@@ -193,8 +193,14 @@ Release 1.0.0 on GitHub does not change (decision W25). The page, its four files
    uv run python scripts/check_launch.py --new-wards
    ```
 
-2. A fresh reviewer reads that `web/out` and records its tree hash in `docs/review-notes/`.
-3. **Ubayd:** check that the folder is the one reviewed, by adding `--expect <hash>` to the check, then run the production command in step 4 of the launch commands below.
+   This starts from an up-to-date `main`. Every rebuild gets a new hash, even with the same content.
+2. A fresh reviewer reads that `web/out` and records its tree hash in `docs/review-notes/`. From here to the deploy, never run `npm test` or `npm run build` in that folder: both rewrite `web/out`.
+3. **Ubayd:** check that the folder is the one reviewed, with the hash from step 2 and never an older one. Then run the production command in step 4 of the launch commands below, from the same folder.
+
+   ```
+   uv run python scripts/check_launch.py --new-wards --expect <hash>
+   ```
+
 4. Check the live page: `/new-wards/` and `/data/new-wards/README.txt` answer 200, and one ward opens at phone and desktop width.
 5. In a follow-up pull request, change "not published" in `README.md` and in section 10 of `docs/data-card.md`, and add the date here.
 

@@ -20,7 +20,7 @@ The first two conditions are on Stats SA's copyright page (https://www.statssa.g
 
 ## Boundaries
 
-The files hold ward codes, numbers and names, and no boundaries. The 2026 ward boundaries were used to make them. MDB is the producer and custodian of those boundaries and has not endorsed this project. MDB's own text on reuse is quoted in `LICENSE-BOUNDARIES.md`. Get the boundaries from [MDB's open data portal](https://dataportal-mdb-sa.opendata.arcgis.com/).
+The files hold no boundaries. Ward codes, ward numbers and municipality codes and names come from MDB and are not ours to license. The 2026 ward boundaries were used to make them. MDB is the producer and custodian of those boundaries and has not endorsed this project. MDB's own text on reuse is quoted in `LICENSE-BOUNDARIES.md`. Get the boundaries from [MDB's open data portal](https://dataportal-mdb-sa.opendata.arcgis.com/).
 
 ## Attribution
 

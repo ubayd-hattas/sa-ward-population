@@ -92,6 +92,9 @@ def new_ward_faults() -> list[str]:
         faults.append(f"files are {found}")
     faults += [f"{n} is not the released file" for n, h in hashes.items() if sha(site / n) != h]
     shown = json.loads((site / "new-wards.json").read_text(encoding="utf-8"))
+    for name in ("version", "created_utc", "weak_province_coverage", "small_wards"):
+        if shown[name] != manifest[name]:
+            faults.append(f"{name} is not the released value")
     for name, columns, rows in (
         ("new_wards_2022.csv", shown["columns"], shown["rows"]),
         ("new_wards_sources.csv", shown["source_columns"], shown["sources"]),
@@ -213,13 +216,22 @@ def run(expect: str | None, new_wards: bool = False) -> list[str]:
         if "0.9.0" in t or f"Release {VERSION}." not in t.replace("<!-- -->", "")
     ]
     check(f"every page names release {VERSION}", not stale, stale)
-    present = [name for name in files if "new-wards" in name or "new_wards" in name]
+    trace = re.compile(r"new[-_]wards|carried_2022|2026 wards", re.I)
+    present = [n for n in files if trace.search(n + "\n" + texts.get(n, ""))]
     if new_wards:
         faults = new_ward_faults()
         check("the 2026-ward files equal their release", not faults, faults[:5])
         check("the 2026-ward page is there", "new-wards/index.html" in pages)
+        wanted_text = {
+            "index.html": 'href="/new-wards/"',
+            "downloads/index.html": "Files for the 2026 wards",
+            "method/index.html": 'id="new-wards"',
+            "about/index.html": "LICENSE-NEW-WARDS.md",
+        }
+        silent = [name for name, text in wanted_text.items() if text not in pages[name]]
+        check("the other pages explain it", not silent, silent)
     else:
-        check("no 2026-ward page or file", not present, present[:5])
+        check("no 2026-ward page, file or word", not present, present[:5])
     check("the licence texts ship", "MapLibre contributors" in texts["third-party-notices.txt"])
 
     listing = "".join(f"{sha(path)}  {name}\n" for name, path in files.items())

@@ -213,6 +213,6 @@ The estimates above are for the 2020 wards. A separate product, version 0.1.0, p
 - **Blank wards.** 50 of the 4,485 wards have no estimate. They touch 2020 wards from more than one fold, so no fold's model is free of training data from them.
 - **No accuracy figure exists.** There is no official 2022 figure on the 2026 wards. How often the 90% interval holds on the changed wards cannot be measured. On the 2020 wards it held Stats SA's figure for 90.9% (section 9).
 - **Consistency check, not accuracy.** In 127 municipalities the changed wards cover the same land in both years. The new estimates add up to within 10% of the old ones in 121 of them (95.3%, against a mark of 95%), with a median gap of 1.88%. One fewer would have failed. The gaps in the other six run from -19.3% to +35.9%, and four of the six are in the Western Cape.
-- **Use.** For planning services, beside official figures. Not for ward delimitation, election results or claims about a party (decision W24). The rest of section 3 applies as it stands.
+- **Use.** They can help with planning services, read beside official figures (decision W24). They are not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party. The rest of section 3 applies.
 
 The method and its pass marks were written first, in `docs/notes/new-wards-method.md`. The review is in `docs/review-notes/new-wards-estimates.md`.
