@@ -15,6 +15,7 @@ export const REAL_ROWS = 4485
 export const WARD_FILE = 'new_wards_2022.csv'
 export const SOURCE_FILE = 'new_wards_sources.csv'
 export const CSV_FILES = [WARD_FILE, SOURCE_FILE]
+export const README_FILE = 'README.txt'
 
 export const WARD_CSV_COLUMNS = [
   'ward_id', 'boundary_year', 'ward_number', 'municipality_code', 'municipality_name', 'province_code',
@@ -24,7 +25,7 @@ export const WARD_CSV_COLUMNS = [
 export const SOURCE_CSV_COLUMNS = ['ward_id_2026', 'ward_id_2020', 'share_of_old_ward', 'people']
 
 // The compact JSON holds the same columns, less boundary_year (every row is 2026).
-export const JSON_KEYS = ['version', 'created_utc', 'weak_province_coverage', 'columns', 'rows', 'source_columns', 'sources']
+export const JSON_KEYS = ['version', 'created_utc', 'weak_province_coverage', 'small_wards', 'columns', 'rows', 'source_columns', 'sources']
 export const JSON_COLUMNS = WARD_CSV_COLUMNS.filter((name) => name !== 'boundary_year')
 
 const BASES = ['unchanged', 'moved_whole', 'split']
@@ -75,6 +76,14 @@ function readManifest(text) {
   ) {
     fail('new-wards manifest.json: weak_province_coverage has no share under 0.8 for each weak province.')
   }
+  const small = parsed.small_wards
+  const valid =
+    small === null ||
+    (isRecord(small) &&
+      JSON.stringify(Object.keys(small)) === JSON.stringify(['under', 'coverage']) &&
+      Number.isInteger(small.under) && small.under > 0 &&
+      typeof small.coverage === 'number' && small.coverage >= 0 && small.coverage < 0.8)
+  if (!valid) fail('new-wards manifest.json: small_wards is not null or a size and a share under 0.8.')
   return parsed
 }
 
@@ -191,6 +200,11 @@ export function buildNewWards(sourceDir, expectedRows = REAL_ROWS) {
     if (hash !== manifest.files[name].sha256) fail(`${name} does not match its SHA-256 in the manifest.`)
   }
 
+  const readme = read(README_FILE)
+  if (createHash('sha256').update(readme).digest('hex') !== manifest.readme_sha256) {
+    fail(`${README_FILE} does not match its SHA-256 in the manifest.`)
+  }
+
   const wards = table(bytes[WARD_FILE], WARD_CSV_COLUMNS, WARD_FILE).map((row, i) =>
     wardRow(row, `${WARD_FILE} row ${i + 2}`),
   )
@@ -233,26 +247,29 @@ export function buildNewWards(sourceDir, expectedRows = REAL_ROWS) {
       version: manifest.version,
       created_utc: manifest.created_utc,
       weak_province_coverage: manifest.weak_province_coverage,
+      small_wards: manifest.small_wards,
       columns: JSON_COLUMNS,
       rows: wards,
       source_columns: SOURCE_CSV_COLUMNS,
       sources,
     },
     csv: bytes,
+    readme,
   }
 }
 
 /**
  * Delete whatever an earlier build left in `destDir`, then, when `enabled`, write the compact
- * JSON and the two CSV files there. Returns the folder read, or null when the flag is off.
+ * JSON, the two CSV files and their README there. Returns the folder read, or null when the flag is off.
  */
 export function prepareNewWards({ enabled, useFixture, sourceDir, fixtureDir, destDir }) {
   fs.rmSync(destDir, { recursive: true, force: true })
   if (!enabled) return null
   const chosen = useFixture ? fixtureDir : sourceDir
-  const { data, csv } = buildNewWards(chosen, useFixture ? null : REAL_ROWS)
+  const { data, csv, readme } = buildNewWards(chosen, useFixture ? null : REAL_ROWS)
   fs.mkdirSync(destDir, { recursive: true })
   fs.writeFileSync(path.join(destDir, NEW_WARDS_JSON), JSON.stringify(data) + '\n', 'utf-8')
   for (const name of CSV_FILES) fs.writeFileSync(path.join(destDir, name), csv[name])
+  fs.writeFileSync(path.join(destDir, README_FILE), readme)
   return path.resolve(chosen)
 }

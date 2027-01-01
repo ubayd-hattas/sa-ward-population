@@ -21,7 +21,12 @@ def fake_calibration(ok: bool) -> b.Calibration:
         {"max_weight": [0.0] * 50 + [1.0] * 50, "density": [0.0] * 50 + [1e6] * 50}
     )
     tested = pl.DataFrame(
-        {"province": ["NC", "NC"], "covered": [True, False], "side": ["inside", "official_below"]}
+        {
+            "carried": [6_000.0, 6_000.0],
+            "province": ["NC", "NC"],
+            "covered": [True, False],
+            "side": ["inside", "official_below"],
+        }
     )
     marks = ev.Marks()
     marks.add("N4", ok, "invented")
@@ -74,7 +79,7 @@ def test_a_failed_mark_withdraws_the_figures(
     assert built.weak == {"NC": 0.5}
     folder = b.write(built, tmp_path, release)
     assert folder is not None
-    assert len(list(folder.iterdir())) == 3
+    assert len(list(folder.iterdir())) == 4
     b.log_run("build", built.marks, tmp_path)
 
     monkeypatch.setattr(b, "calibrate", lambda _: fake_calibration(False))

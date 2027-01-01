@@ -59,3 +59,16 @@ def test_a_different_province_is_caught() -> None:
     assert weak == ["D"]
     assert marks.passed == {"N4": False, "N5": False}
     assert marks.stop
+
+
+def test_small_wards_get_a_note_only_when_their_ranges_fall_short() -> None:
+    tested = pl.DataFrame(
+        {
+            "carried": [100.0, 4_999.0, 4_000.0, 5_000.0],
+            "province": ["A", "A", "W", "A"],
+            "covered": [True, False, False, False],
+        }
+    )
+    assert ev.small_ward_coverage(tested, ["W"]) == 0.5
+    assert ev.small_ward_coverage(tested.with_columns(covered=True), []) is None
+    assert ev.small_ward_coverage(tested.tail(1), []) is None

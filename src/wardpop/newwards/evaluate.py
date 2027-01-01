@@ -13,6 +13,7 @@ MUNICIPAL_SHARE_MIN = 0.95
 COVERAGE_RANGE = (0.85, 0.95)
 WEAK_PROVINCE = 0.80
 WEAK_PROVINCES_MAX = 2
+SMALL_WARD = 5_000  # people; post hoc, from the review of the real figures
 GROUP_MIN = 0.85
 OUTSIDE_SHARE_MAX = 0.06
 WHOLE_WITHIN = 0.02
@@ -76,6 +77,18 @@ def calibration_wards(
         ),
         joined.height - usable.height,
     )
+
+
+def small_ward_coverage(tested: pl.DataFrame, weak: list[str]) -> float | None:
+    """Held-out coverage of wards with a small carried figure, outside the weak provinces.
+
+    Those provinces have a note of their own. None when small wards are not under 80% either.
+    """
+    small = tested.filter((pl.col("carried") < SMALL_WARD) & ~pl.col("province").is_in(weak))
+    if small.is_empty():
+        return None
+    share = float(small["covered"].mean())  # type: ignore[arg-type]
+    return share if share < WEAK_PROVINCE else None
 
 
 def judge_whole(marks: Marks, wards: pl.DataFrame) -> bool:

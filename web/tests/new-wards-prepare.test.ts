@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   CSV_FILES,
+  README_FILE,
   SOURCE_FILE,
   WARD_FILE,
   buildNewWards,
@@ -76,7 +77,7 @@ describe('buildNewWards', () => {
     expect(() => buildNewWards(release, null)).toThrow(/SHA-256/)
   })
 
-  it.each([...CSV_FILES, 'manifest.json'])('refuses a release without %s', (name) => {
+  it.each([...CSV_FILES, README_FILE, 'manifest.json'])('refuses a release without %s', (name) => {
     fs.rmSync(path.join(release, name))
     expect(() => buildNewWards(release, null)).toThrow(/Missing/)
   })
@@ -88,6 +89,8 @@ describe('buildNewWards', () => {
     ['file hash', (m: Record<string, unknown>) => (m.files = {}), /no SHA-256/],
     ['file row count', (m: Record<string, unknown>) => (m.files as Record<string, { rows: number }>)['new_wards_sources.csv']!.rows = 3, /says 3 for it/],
     ['weak province', (m: Record<string, unknown>) => (m.weak_provinces = ['XX']), /weak_provinces/],
+    ['small-ward share', (m: Record<string, unknown>) => (m.small_wards = { under: 5000, coverage: 0.9 }), /small_wards/],
+    ['README hash', (m: Record<string, unknown>) => (m.readme_sha256 = ''), /README/],
     ['weak province share', (m: Record<string, unknown>) => (m.weak_province_coverage = {}), /weak_province_coverage/],
   ])('refuses a manifest with a bad %s', (_name, change, message) => {
     editManifest(change)
@@ -147,7 +150,7 @@ describe('prepareNewWards', () => {
   it('writes the JSON and byte-for-byte copies of the CSV files', () => {
     run(true)
     expect(fs.readdirSync(path.join(work, 'public')).sort()).toEqual(
-      ['new-wards.json', ...CSV_FILES].sort(),
+      ['new-wards.json', README_FILE, ...CSV_FILES].sort(),
     )
     for (const name of CSV_FILES) {
       expect(fs.readFileSync(path.join(work, 'public', name))).toEqual(

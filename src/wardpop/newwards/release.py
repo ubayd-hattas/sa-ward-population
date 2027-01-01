@@ -9,10 +9,12 @@ import pandera.polars as pa
 import polars as pl
 
 from wardpop import schemas
+from wardpop.newwards.evaluate import SMALL_WARD
 
 VERSION = "0.1.0"
 WARDS_CSV = "new_wards_2022.csv"
 SOURCES_CSV = "new_wards_sources.csv"
+README = "README.txt"
 WARD_ID = pa.Check.str_matches(schemas.WARD_ID_PATTERN)
 
 
@@ -151,8 +153,65 @@ def sources_file(weights: pl.DataFrame, population: pl.DataFrame) -> pl.DataFram
 
 def remove_release(release_dir: Path) -> None:
     folder = release_dir / f"new-wards-v{VERSION}"
-    for name in (WARDS_CSV, SOURCES_CSV, "manifest.json"):
+    for name in (WARDS_CSV, SOURCES_CSV, README, "manifest.json"):
         (folder / name).unlink(missing_ok=True)
+
+
+def readme_text(weak_provinces: dict[str, float], small_wards: float | None) -> str:
+    """What the page says beside the figures, for someone who only has the downloaded files."""
+    narrow = [f"  {p}: {c:.1%} of its wards" for p, c in sorted(weak_provinces.items())]
+    if small_wards is not None:
+        narrow.append(
+            f"  Wards with a figure under {SMALL_WARD:,}, in the other provinces: {small_wards:.1%}"
+        )
+    return "\n".join(
+        [
+            f"2022 population figures on South Africa's 2026 wards, version {VERSION}",
+            "",
+            "An independent student project. Not an official statistic, and not affiliated with",
+            "Stats SA or the Municipal Demarcation Board.",
+            "",
+            "WHAT THE FIGURES ARE",
+            "carried_2022 is Stats SA's 2022 ward figure, carried from the 2020 wards to the 2026",
+            "wards by where the buildings are. They are 2022 people on 2026 boundaries. Areas that",
+            "have grown since will be too low. Where a 2020 ward's figure looks too low or too",
+            "high for the area, the 2026 figure will too.",
+            "model_estimate is the project's own model. It was trained on Stats SA figures from",
+            "other districts, so agreement between the two is not independent confirmation. A",
+            "difference shows that two methods disagree. It does not show which is closer.",
+            "model_low and model_high are its 90% interval. It covers model error only, and not",
+            "uncertainty in Stats SA's ward figures or in the census itself. On the 2020 wards, in",
+            "districts the model had not seen, it held Stats SA's figure for 90.9% of wards (NC",
+            "84.9%, GT 87.3%). How often it holds on the changed 2026 wards cannot be measured.",
+            "model_note says why an estimate is empty. spans_folds: the ward spans areas the model",
+            "was trained on, so no fair estimate can be made.",
+            "",
+            "HOW FAR TO TRUST THE RANGE",
+            "carried_low and carried_high come from a test on the 2011 to 2016 ward changes, where",
+            "about 90% of wards fell inside the range. The range leaves out errors in the 2022",
+            "source figures. We do not know that 90% of 2026 wards fall inside it. In the test it",
+            "was too narrow, with fewer wards than that inside, for:",
+            *narrow,
+            "very_uncertain is about the carried figure. It describes wards of a kind, and says",
+            "nothing about one ward alone.",
+            "",
+            "READING THE FILES",
+            f"{WARDS_CSV} has one row per 2026 ward. {SOURCES_CSV} has the 2020 wards behind each.",
+            "Ward codes are text. Never join a 2026 code to a 2020 code: codes are reused for",
+            "different areas. People are rounded, so the rows behind a ward can add up to 1 or 2",
+            "more or fewer than its figure. A share of 0.0 means under 0.01%.",
+            "",
+            "USE",
+            "For planning services. Not for ward delimitation, election results or claims about a",
+            "party.",
+            "",
+            "CREDITS",
+            "Stats SA (Ward Level Small Area Population Estimates, 2022), Municipal Demarcation",
+            "Board (2026 ward boundaries), Google Open Buildings 2.5D Temporal. Prior work: Daniel",
+            "de Kadt and Lethokuhle Sikosana, https://ddekadt.com/elections/sa-2026/",
+            "",
+        ]
+    )
 
 
 def write_release(
@@ -160,6 +219,7 @@ def write_release(
     weights: pl.DataFrame,
     population: pl.DataFrame,
     weak_provinces: dict[str, float],
+    small_wards: float | None,
     release_dir: Path,
     model: pl.DataFrame | None = None,
     note: str = "not_run",
@@ -175,6 +235,8 @@ def write_release(
         data = table.write_csv().encode()
         (folder / name).write_bytes(data)
         files[name] = {"rows": table.height, "sha256": hashlib.sha256(data).hexdigest()}
+    readme = readme_text(weak_provinces, small_wards).encode()
+    (folder / README).write_bytes(readme)
     manifest = {
         "version": VERSION,
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -182,6 +244,9 @@ def write_release(
         "files": files,
         "weak_provinces": sorted(weak_provinces),
         "weak_province_coverage": {p: round(c, 3) for p, c in sorted(weak_provinces.items())},
+        "small_wards": small_wards
+        and {"under": SMALL_WARD, "coverage": round(small_wards, 3)},  # null when none is needed
+        "readme_sha256": hashlib.sha256(readme).hexdigest(),
     }
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return folder

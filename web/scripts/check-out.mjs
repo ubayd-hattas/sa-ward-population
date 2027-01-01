@@ -19,5 +19,5 @@ if (errors.length > 0) {
   for (const error of errors) console.error(`  ${error}`)
   process.exit(1)
 }
-if (newWards) console.log('check-out: NEW_WARDS=1, so out/ also holds the 2026-ward page and its three files')
+if (newWards) console.log('check-out: NEW_WARDS=1, so out/ also holds the 2026-ward page and its four files')
 console.log('check-out: out/ holds the nine simplified outline files the map draws, and no other geometry, private path, ward key or extra data file')

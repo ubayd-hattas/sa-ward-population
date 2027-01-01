@@ -25,10 +25,10 @@ const text = (html: string) => decode(html).replace(/<[^>]+>/g, ' ').replace(/\s
 
 const ward = (id: string) => data.wards.find((w) => w.id === id)!
 const card = (id: string) =>
-  text(renderToStaticMarkup(createElement(NewWardCard, { ward: ward(id), weakProvinces: { NC: 0.687 } })))
+  text(renderToStaticMarkup(createElement(NewWardCard, { ward: ward(id), weakProvinces: { NC: 0.687 }, smallWards: data.smallWards })))
 
 const RANGE = 'What the range means'
-const VERY = 'Very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
+const VERY = 'The carried figure is very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
 const BESIDE = '2022 people on 2026 boundaries. Areas that have grown since will be too low.'
 const BOTH =
   'The model was trained on Stats SA figures from other districts, so agreement between the two is not independent confirmation.'
@@ -75,7 +75,7 @@ describe('the wording of one ward', () => {
 
   it('marks a very uncertain ward in the given words, and no other', () => {
     expect(card('99901004')).toContain(VERY)
-    expect(card('99901003')).not.toContain('Very uncertain')
+    expect(card('99901003')).not.toContain('very uncertain')
   })
 
   it('names a weak province wherever a range is shown', () => {
@@ -95,8 +95,27 @@ describe('the wording of one ward', () => {
 
   it('says a withheld estimate is withheld, not on its way', () => {
     const held = { ...ward('99902001'), modelNote: 'withheld' as const }
-    const html = renderToStaticMarkup(createElement(NewWardCard, { ward: held, weakProvinces: {} }))
+    const html = renderToStaticMarkup(createElement(NewWardCard, { ward: held, weakProvinces: {}, smallWards: null }))
     expect(text(html)).toContain('No model estimate: it did not pass the checks set for it.')
+  })
+
+  it('names the size of a small ward beside its range, outside the weak provinces', () => {
+    const line =
+      'In our test, 74 in 100 wards with a figure under 5 000 fell inside this range. The target is 90, so the range is too narrow here.'
+    const small = (id: string, carried: number) =>
+      text(
+        renderToStaticMarkup(
+          createElement(NewWardCard, {
+            ward: { ...ward(id), carried },
+            weakProvinces: { NC: 0.687 },
+            smallWards: data.smallWards,
+          }),
+        ),
+      )
+    expect(small('99901003', 4999)).toContain(line)
+    expect(small('99901003', 5000)).not.toContain(line)
+    expect(small('99902001', 4300)).not.toContain(line)
+    expect(small('99901001', 400)).not.toContain(line)
   })
 
   it('gives each model note in its own words', () => {

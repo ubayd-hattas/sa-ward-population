@@ -88,6 +88,7 @@ class Built:
     weights: pl.DataFrame
     population: pl.DataFrame
     weak: dict[str, float]
+    small: float | None  # coverage of small wards, when it needs a note
     left_out: set[str]  # municipalities in a real transfer, for N2 and N8
 
 
@@ -292,6 +293,11 @@ def build(interim: Path) -> Built:
     lines.append(f"Wards by basis: {dict(out.group_by('basis').len().sort('basis').iter_rows())}")
     lines.append(f"Very uncertain: {int(out['very_uncertain'].sum())}")
     lines.append(f"Carried figure of 0: {out.filter(pl.col('carried') == 0)['ward_id'].to_list()}")
+    small = ev.small_ward_coverage(calibration.tested, weak)
+    if small is not None:
+        lines.append(
+            f"Outside the weak provinces, wards under {ev.SMALL_WARD:,}: {small:.1%} inside"
+        )
     text = "\n".join([*marks.lines, "", *lines])
     shares = dict(
         coverage(calibration.tested, "province")
@@ -299,7 +305,7 @@ def build(interim: Path) -> Built:
         .select("province", "coverage")
         .iter_rows()
     )
-    return Built(out, calibration.tested, marks, text, weights, people, shares, left_out)
+    return Built(out, calibration.tested, marks, text, weights, people, shares, small, left_out)
 
 
 def _touched(
@@ -327,10 +333,10 @@ def write(built: Built, interim: Path, release_dir: Path) -> Path | None:
     if not built.marks.stop:
         built.figures.write_parquet(interim / FIGURES)
         built.weights.write_parquet(interim / WEIGHTS)
-        facts = {"weak": built.weak, "left_out": sorted(built.left_out)}
+        facts = {"weak": built.weak, "small": built.small, "left_out": sorted(built.left_out)}
         (interim / FACTS).write_text(json.dumps(facts), encoding="utf-8")
         return write_release(
-            built.figures, built.weights, built.population, built.weak, release_dir
+            built.figures, built.weights, built.population, built.weak, built.small, release_dir
         )
     # A failed mark also withdraws what an earlier run wrote.
     for name in (FIGURES, WEIGHTS, FACTS, "new_wards_model_2022.parquet"):
