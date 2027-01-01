@@ -101,7 +101,9 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
         describes them.
       </p>
       <p className="text-caption text-muted">
-        The release files are hosted on GitHub, not on this site.
+        {process.env.NEW_WARDS === '1'
+          ? 'The release files are hosted on GitHub. The 2026-ward files are on this site.'
+          : 'The files are hosted on GitHub, not on this site.'}
       </p>
     </div>
   )

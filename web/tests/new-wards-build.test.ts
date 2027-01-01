@@ -42,9 +42,9 @@ describe('a build with NEW_WARDS=1', () => {
   })
 
   it('names the version of its files, which is not the release in the footer', () => {
-    const written = JSON.parse(read('data/new-wards/new-wards.json')).created_utc.slice(0, 10)
+    const { version, created_utc: created } = JSON.parse(read('data/new-wards/new-wards.json'))
     const html = read('new-wards/index.html').replaceAll('<!-- -->', '')
-    expect(html).toMatch(new RegExp(`Version \\d+\\.\\d+\\.\\d+, written ${written}`))
+    expect(html).toContain(`Version ${version}, written ${created.slice(0, 10)}`)
   })
 
   it('is explained on the other pages', () => {
