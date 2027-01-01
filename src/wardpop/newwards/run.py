@@ -127,6 +127,7 @@ def run_model(interim: Path, release_dir: Path) -> tuple[Marks, Path | None]:
         pl.read_parquet(interim / b.WEIGHTS),
         pl.read_parquet(interim / "ward_population_2022.parquet").select("ward_id", "population"),
         facts["weak"],
+        facts["small"],
         release_dir,
         None if marks.stop else new,
         "withheld",

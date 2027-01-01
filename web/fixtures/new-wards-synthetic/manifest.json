@@ -17,5 +17,10 @@
   ],
   "weak_province_coverage": {
     "NC": 0.687
-  }
+  },
+  "small_wards": {
+    "under": 5000,
+    "coverage": 0.745
+  },
+  "readme_sha256": "01c372e16eda7da062b7760da19a35978f7b5b79fc5613b931d81e7dd2e867cb"
 }

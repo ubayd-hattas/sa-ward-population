@@ -17,6 +17,9 @@ export const RANGE_MEANING =
   "The range is based on how far this method was from Stats SA's own realigned 2011 figures on " +
   'the 2016 wards. It leaves out errors in the 2022 source figures. We do not know that 90% of ' +
   '2026 wards fall inside it.'
+export const SOURCE_NOTE =
+  "This figure starts from Stats SA's figures for the 2020 wards. Where one of those looks too " +
+  'low or too high for the area, this one will too.'
 export const VERY_UNCERTAIN_NOTE =
   'Very uncertain. This describes wards of this kind. It says nothing about this ward alone.'
 export const NOT_INDEPENDENT_NOTE =
@@ -59,10 +62,17 @@ export interface NewWard {
   sources: Source[]
 }
 
+export interface SmallWards {
+  under: number
+  coverage: number
+}
+
 export interface NewWards {
   version: string
   /** Weak province code to the share of its wards inside the range when it was held out. */
   weakProvinces: Record<string, number>
+  /** Wards with a figure under `under`, and their share inside the range in the test. */
+  smallWards: SmallWards | null
   /** In ward-code order. */
   wards: NewWard[]
 }
@@ -135,6 +145,7 @@ export function parseNewWards(value: unknown): NewWards | null {
   return {
     version: v.version,
     weakProvinces: v.weak_province_coverage as Record<string, number>,
+    smallWards: (v.small_wards ?? null) as SmallWards | null,
     wards,
   }
 }
@@ -147,6 +158,21 @@ export function carriedLine(ward: NewWard): string {
   return `Range: ${count(ward.range.low)} to ${count(ward.range.high)} people.`
 }
 
+const inHundred = (share: number) => Math.floor(Math.round(share * 1000) / 10)
+
+/** Small wards outside the weak provinces, which have a note of their own. */
+export function smallWardNote(
+  small: SmallWards | null,
+  weakProvinces: Record<string, number>,
+  ward: NewWard,
+): string | null {
+  if (!small || ward.carried >= small.under || weakProvinces[ward.province] !== undefined) return null
+  return (
+    `In our test, ${inHundred(small.coverage)} in 100 wards with a figure under ` +
+    `${count(small.under)} fell inside this range. The target is 90, so the range is too narrow here.`
+  )
+}
+
 /** A province whose held-out coverage was under 80% is named wherever a range is shown. */
 export function weakProvinceNote(
   weakProvinces: Record<string, number>,
@@ -157,7 +183,7 @@ export function weakProvinceNote(
   const share = weakProvinces[province]
   if (share !== undefined) {
     return (
-      `In our test, ${Math.floor(Math.round(share * 1000) / 10)} in 100 wards in ${provinceName(province)} fell ` +
+      `In our test, ${inHundred(share)} in 100 wards in ${provinceName(province)} fell ` +
       'inside this range. The target is 90, so the range is too narrow here.'
     )
   }

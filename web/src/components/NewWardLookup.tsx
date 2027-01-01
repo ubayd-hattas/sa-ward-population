@@ -145,7 +145,11 @@ export function NewWardLookupView(props: ViewProps) {
               )}
             </span>
           </div>
-          <NewWardCard ward={selected} weakProvinces={data.weakProvinces} />
+          <NewWardCard
+            ward={selected}
+            weakProvinces={data.weakProvinces}
+            smallWards={data.smallWards}
+          />
         </div>
       )}
     </div>

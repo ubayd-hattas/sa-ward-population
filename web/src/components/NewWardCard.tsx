@@ -9,13 +9,16 @@ import {
   NOT_INDEPENDENT_NOTE,
   PRIOR_WORK_URL,
   RANGE_MEANING,
+  SOURCE_NOTE,
   UNMEASURED_NOTE,
   USE_LINE,
   VERY_UNCERTAIN_NOTE,
   carriedLine,
   shareText,
+  smallWardNote,
   weakProvinceNote,
   type NewWard,
+  type SmallWards,
 } from '@/lib/newWards'
 import { provinceName } from '@/lib/provinces'
 
@@ -29,11 +32,14 @@ const CELL = 'border-b border-rule py-1 pr-2'
 export function NewWardCard({
   ward,
   weakProvinces,
+  smallWards,
 }: {
   ward: NewWard
   weakProvinces: Record<string, number>
+  smallWards: SmallWards | null
 }) {
   const weak = weakProvinceNote(weakProvinces, ward.province)
+  const small = smallWardNote(smallWards, weakProvinces, ward)
   return (
     <article aria-labelledby="new-ward-heading" className="rounded border border-rule p-4 sm:p-6">
       <h2 id="new-ward-heading" className="!mt-0 font-display text-h2">
@@ -57,6 +63,7 @@ export function NewWardCard({
           <h3 className={SECTION}>What the range means</h3>
           <p className="!mb-0 text-small">
             {RANGE_MEANING}
+            {small && ` ${small}`}
             {weak && ` ${weak}`}
           </p>
         </>
@@ -120,6 +127,7 @@ export function NewWardCard({
       <h3 className={SECTION}>Notes</h3>
       <ul className="!mb-0 text-small">
         {ward.veryUncertain && <li>{VERY_UNCERTAIN_NOTE}</li>}
+        <li>{SOURCE_NOTE}</li>
         {ward.model && (
           <li>
             {DIFFERENCE_NOTE} {NOT_INDEPENDENT_NOTE}

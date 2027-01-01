@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  CSV_FILES, JSON_COLUMNS, JSON_KEYS, NEW_WARDS_FOLDER, NEW_WARDS_JSON, SOURCE_CSV_COLUMNS,
+  CSV_FILES, JSON_COLUMNS, JSON_KEYS, NEW_WARDS_FOLDER, NEW_WARDS_JSON, README_FILE, SOURCE_CSV_COLUMNS,
   SOURCE_FILE, WARD_CSV_COLUMNS, WARD_FILE,
 } from './new-wards-lib.mjs'
 import { INDEX_PATH, OUTLINES_FOLDER, OUTLINE_PATHS, WORKER_FOLDER, WORKER_PATH, checkOutlineFolder } from './map-data-lib.mjs'
@@ -82,6 +82,7 @@ const NEW_WARDS_TRACE =
   /new[-_ ]?wards?\b|newwards|carried_(2022|low|high)|carried to the 2026|2026[- ]wards?\b|weak_province|very_uncertain|ward_id_20\d\d|de ?kadt/i
 const NEW_WARDS_PAGE = 'new-wards/index.html'
 const NEW_WARDS_DATA = `data/${NEW_WARDS_FOLDER}/${NEW_WARDS_JSON}`
+const NEW_WARDS_README = `data/${NEW_WARDS_FOLDER}/${README_FILE}`
 const NEW_WARDS_CSV = CSV_FILES.map((name) => `data/${NEW_WARDS_FOLDER}/${name}`)
 const CSV_HEADERS = { [WARD_FILE]: WARD_CSV_COLUMNS, [SOURCE_FILE]: SOURCE_CSV_COLUMNS }
 // The one non-HTML config file out/ may hold: Vercel reads response headers from it.
@@ -275,7 +276,7 @@ export function checkOut(outDir, { newWards = false } = {}) {
   }
   if (published) expected.push(MUNICIPAL_DATA_FILE)
   if (newWards) {
-    expected.push(NEW_WARDS_DATA, ...NEW_WARDS_CSV)
+    expected.push(NEW_WARDS_DATA, NEW_WARDS_README, ...NEW_WARDS_CSV)
     if (!fs.existsSync(path.join(outDir, NEW_WARDS_PAGE))) {
       errors.push(`${NEW_WARDS_PAGE} is missing from out/, but NEW_WARDS is on`)
     }

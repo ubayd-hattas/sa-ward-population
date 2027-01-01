@@ -36,7 +36,7 @@ PEOPLE = pl.DataFrame({"ward_id": ["10101001", "10101002"], "population": [500.0
 
 
 def test_files_round_outward_and_carry_their_hash(tmp_path: Path) -> None:
-    folder = write_release(FIGURES, WEIGHTS, PEOPLE, {"NC": 0.6867}, tmp_path)
+    folder = write_release(FIGURES, WEIGHTS, PEOPLE, {"NC": 0.6867}, 0.7449, tmp_path)
     wards = pl.read_csv(folder / "new_wards_2022.csv", schema_overrides={"ward_id": pl.String})
     assert wards["ward_id"].to_list() == ["10101001", "10101002"]
     assert wards.row(1, named=True)["carried_low"] == 700
@@ -47,6 +47,18 @@ def test_files_round_outward_and_carry_their_hash(tmp_path: Path) -> None:
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == entry["sha256"]
     assert manifest["weak_provinces"] == ["NC"]
     assert manifest["weak_province_coverage"] == {"NC": 0.687}
+    assert manifest["small_wards"] == {"under": 5000, "coverage": 0.745}
+    readme = (folder / "README.txt").read_bytes()
+    assert hashlib.sha256(readme).hexdigest() == manifest["readme_sha256"]
+    text = readme.decode()
+    assert "NC: 68.7% of its wards" in text and "under 5,000" in text and "74.5%" in text
+    assert "Not for ward delimitation" in text and "Stats SA" in text
+
+
+def test_no_small_ward_note_when_none_is_needed(tmp_path: Path) -> None:
+    folder = write_release(FIGURES, WEIGHTS, PEOPLE, {}, None, tmp_path)
+    assert json.loads((folder / "manifest.json").read_text())["small_wards"] is None
+    assert "under 5,000" not in (folder / "README.txt").read_text()
 
 
 def test_a_figure_that_rounds_to_zero_has_no_range() -> None:

@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 }
 
 const FILES = [
+  { name: 'README.txt', what: 'what the figures are, how far to trust them, and the credits' },
   { name: 'new_wards_2022.csv', what: 'one row per 2026 ward, in ward-code order' },
   { name: 'new_wards_sources.csv', what: 'the 2020 wards that feed each 2026 ward' },
 ]
