@@ -1,7 +1,11 @@
 // A route only when NEW_WARDS=1: next.config.mjs lists the "newwards.tsx" extension then.
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { Suspense } from 'react'
 import { NewWardLookup } from '@/components/NewWardLookup'
+import { NEW_WARDS_URL } from '@/lib/newWards'
 import './print.css'
 
 export const metadata: Metadata = {
@@ -18,7 +22,14 @@ const FILES = [
   { name: 'new_wards_sources.csv', what: 'the 2020 wards that feed each 2026 ward' },
 ]
 
+function loadVersion(): { version: string; written: string } {
+  const file = path.join(process.cwd(), 'public', NEW_WARDS_URL)
+  const { version, created_utc: created } = JSON.parse(fs.readFileSync(file, 'utf-8'))
+  return { version, written: String(created).slice(0, 10) }
+}
+
 export default function NewWardsPage() {
+  const { version, written } = loadVersion()
   return (
     <div className="prose-page nw-page">
       <h1 className="font-display text-h1">2022 figures for the 2026 wards</h1>
@@ -37,7 +48,17 @@ export default function NewWardsPage() {
         </p>
       </noscript>
       <div className="nw-screen-only">
+        <h2>How this was made</h2>
+        <p>
+          The <Link href="/method/#new-wards" className="link">method page</Link> says how both
+          figures were made and tested, and what was not tested.
+        </p>
         <h2>Download the files</h2>
+        <p>
+          Version {version}, written {written}. These files are separate from the release named at
+          the foot of this page. The carried figures stay under Stats SA&rsquo;s terms, and the{' '}
+          <Link href="/about/" className="link">about page</Link> gives the licences.
+        </p>
         <ul>
           {FILES.map((file) => (
             <li key={file.name}>

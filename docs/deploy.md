@@ -177,6 +177,29 @@ After the deploy, run the live checks in step 5 below, and check that a preload 
 (Invoke-WebRequest -UseBasicParsing https://sa-ward-population.vercel.app/map/__next.map.__PAGE__.txt).StatusCode
 ```
 
+### Publishing the 2026-ward page (prepared 1 January 2027, not run)
+
+Needs Ubayd's own yes (decision W24). Before it, Ubayd:
+
+- rereads Stats SA's copyright page (https://www.statssa.gov.za/?page_id=425) and checks that it still allows figures reworked from theirs, with credit;
+- confirms decision M31.
+
+Release 1.0.0 on GitHub does not change (decision W25). The page, its four files and the words about it on the Overview, Method, Downloads and About pages exist only in a build with `NEW_WARDS=1`.
+
+1. Build and check in Git Bash, from the repository root, with `data/release/v1.0.0/`, `data/release/new-wards-v0.1.0/` and `data/public-map/` in place. The last line of the check must be `ALL CHECKS PASS`.
+
+   ```
+   (cd web && NEW_WARDS=1 npm run build)
+   uv run python scripts/check_launch.py --new-wards
+   ```
+
+2. A fresh reviewer reads that `web/out` and records its tree hash in `docs/review-notes/`.
+3. **Ubayd:** check that the folder is the one reviewed, by adding `--expect <hash>` to the check, then run the production command in step 4 of the launch commands below.
+4. Check the live page: `/new-wards/` and `/data/new-wards/README.txt` answer 200, and one ward opens at phone and desktop width.
+5. In a follow-up pull request, change "not published" in `README.md` and in section 10 of `docs/data-card.md`, and add the date here.
+
+To take the page down, build without `NEW_WARDS`, run the check without `--new-wards`, and deploy. Every later build of the site needs `NEW_WARDS=1`, or the page disappears.
+
 ### Launch commands for v1.0.0 (Ubayd), already run
 
 First: PR #115 is merged and you are on an up-to-date `main`. Run these in PowerShell from the repository root, in this order. Do not follow the pilot steps higher up in this file: they rebuild `web/out`.

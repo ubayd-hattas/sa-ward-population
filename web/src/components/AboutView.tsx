@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import type { SiteManifest } from '@/lib/site'
 
-// True only in a build where one ward has its own address (NEW_WARDS=1).
-const SHAREABLE_WARDS = process.env.NEW_WARDS === '1'
+// True only in a build with the 2026-ward page, where one ward has its own address.
+const NEW_WARDS = process.env.NEW_WARDS === '1'
 
 export function AboutView({ manifest }: { manifest: SiteManifest }) {
   const wardHash = manifest.files['ward_estimates_2022.csv']
@@ -74,6 +74,16 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
           <code className="font-mono text-caption">LICENSE-BOUNDARIES.md</code> in the repository
           has the terms.
         </li>
+        {NEW_WARDS && (
+          <li>
+            <strong>The 2026-ward files.</strong> The carried figures are reworked from Stats
+            SA&rsquo;s 2022 ward figures and stay under Stats SA&rsquo;s terms. The model columns
+            are under the same Creative Commons licence as above. MDB&rsquo;s 2026 ward boundaries
+            were used to make the files and are not in them.{' '}
+            <code className="font-mono text-caption">LICENSE-NEW-WARDS.md</code> in the repository
+            has the terms.
+          </li>
+        )}
         <li>
           <strong>Google Open Buildings</strong> (2.5D Temporal v1 and V3 polygons), by Google
           Research, under{' '}
@@ -105,6 +115,12 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         manifest, on the <Link href="/downloads/" className="link">downloads page</Link>. The{' '}
         <Link href="/map/" className="link">map</Link> also reads simplified ward outlines. They are
         not part of the release files.
+        {NEW_WARDS && (
+          <>
+            {' '}The <Link href="/new-wards/" className="link">2026 wards</Link> page reads its own
+            files, which are separate from this release.
+          </>
+        )}
       </p>
 
       <h2>Visitor statistics</h2>
@@ -116,7 +132,7 @@ export function AboutView({ manifest }: { manifest: SiteManifest }) {
         , which uses no third-party cookies. It records the page, the time, the referring site, the
         approximate location, and the type of device and browser. To count visitors, Vercel makes a
         code from each request and discards it after 24 hours. The ward you pick is not sent.
-        {SHAREABLE_WARDS && ' A shared link to one ward holds its code, which the host can see.'}
+        {NEW_WARDS && ' A shared link to one ward holds its code, which the host can see.'}
       </p>
 
       <h2>Author and contact</h2>

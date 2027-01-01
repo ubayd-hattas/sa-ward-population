@@ -41,6 +41,19 @@ describe('a build with NEW_WARDS=1', () => {
     expect(read('index.html')).toContain('href="/new-wards/"')
   })
 
+  it('names the version of its files, which is not the release in the footer', () => {
+    const written = JSON.parse(read('data/new-wards/new-wards.json')).created_utc.slice(0, 10)
+    const html = read('new-wards/index.html').replaceAll('<!-- -->', '')
+    expect(html).toMatch(new RegExp(`Version \\d+\\.\\d+\\.\\d+, written ${written}`))
+  })
+
+  it('is explained on the other pages', () => {
+    expect(read('method/index.html')).toContain('id="new-wards"')
+    expect(read('about/index.html')).toContain('LICENSE-NEW-WARDS.md')
+    expect(read('downloads/index.html')).toContain('Files for the 2026 wards')
+    expect(read('index.html')).toContain('separate')
+  })
+
   it('passes its own check, and fails the check for a normal build', () => {
     expect(checkOut(OUT, { newWards: true })).toEqual([])
     const faults = checkOut(OUT).join('\n')

@@ -1,10 +1,12 @@
 """Check web/out against the release files before a production deploy (deploy.md, step 7).
 
-Usage: uv run python scripts/check_launch.py [--expect TREE_HASH]
+Usage: uv run python scripts/check_launch.py [--new-wards] [--expect TREE_HASH]
 
 It reads the release files itself and shares no code with the site build, so a mistake in the
 build cannot hide here. It writes nothing. The last lines give one SHA-256 over every file in
 web/out. With --expect, the run fails when web/out is not the folder that hash came from.
+With --new-wards, web/out must hold the 2026-ward page and files (decisions W24 and W25). Without
+it, they must be absent.
 """
 
 import argparse
@@ -25,6 +27,8 @@ from tests.test_copy import banned_phrases  # noqa: E402
 VERSION = "1.0.0"
 RELEASE = ROOT / "data" / "release" / f"v{VERSION}"
 OUT = ROOT / "web" / "out"
+NEW_WARDS = ROOT / "data" / "release" / "new-wards-v0.1.0"
+NEW_WARDS_ROWS = 4485
 DOWNLOADS = f"https://github.com/ubayd-hattas/sa-ward-population/releases/download/v{VERSION}/"
 ASSETS = [
     "ward_estimates_2022.csv",
@@ -76,7 +80,45 @@ def cells_that_differ(site_file: str, rows: list[dict[str, str]]) -> int:
     return differ
 
 
-def run(expect: str | None) -> list[str]:
+def new_ward_faults() -> list[str]:
+    """What is wrong with the 2026-ward files in web/out, against the folder they came from."""
+    faults = []
+    site = OUT / "data" / "new-wards"
+    manifest = json.loads((NEW_WARDS / "manifest.json").read_text(encoding="utf-8"))
+    hashes = {name: entry["sha256"] for name, entry in manifest["files"].items()}
+    hashes["README.txt"] = manifest["readme_sha256"]
+    found = sorted(p.name for p in site.glob("*"))
+    if found != sorted([*hashes, "new-wards.json"]):
+        faults.append(f"files are {found}")
+    faults += [f"{n} is not the released file" for n, h in hashes.items() if sha(site / n) != h]
+    shown = json.loads((site / "new-wards.json").read_text(encoding="utf-8"))
+    for name, columns, rows in (
+        ("new_wards_2022.csv", shown["columns"], shown["rows"]),
+        ("new_wards_sources.csv", shown["source_columns"], shown["sources"]),
+    ):
+        with (NEW_WARDS / name).open(encoding="utf-8", newline="") as handle:
+            released = list(csv.DictReader(handle))
+        if len(released) != len(rows):
+            faults.append(f"{name}: {len(rows)} rows shown, {len(released)} released")
+            continue
+        for row, source in zip(rows, released, strict=True):
+            for column, value in zip(columns, row, strict=True):
+                text = source[column]
+                empty = value is None and text == ""
+                flag = isinstance(value, bool) and text == str(value).lower()
+                number = isinstance(value, (int, float)) and not isinstance(value, bool)
+                if not (empty or flag or value == text or (number and text and same(value, text))):
+                    faults.append(f"{name}: {column} of {row[0]} differs")
+    if len(shown["rows"]) != NEW_WARDS_ROWS:
+        faults.append(f"{len(shown['rows'])} wards")
+    for name in ("carried_low", "model_low"):
+        low, high = shown["columns"].index(name), shown["columns"].index(name[:-3] + "high")
+        if any((row[low] is None) != (row[high] is None) for row in shown["rows"]):
+            faults.append(f"{name} without its high end")
+    return faults
+
+
+def run(expect: str | None, new_wards: bool = False) -> list[str]:
     failed: list[str] = []
 
     def check(name: str, passed: bool, detail: object = "") -> None:
@@ -171,6 +213,13 @@ def run(expect: str | None) -> list[str]:
         if "0.9.0" in t or f"Release {VERSION}." not in t.replace("<!-- -->", "")
     ]
     check(f"every page names release {VERSION}", not stale, stale)
+    present = [name for name in files if "new-wards" in name or "new_wards" in name]
+    if new_wards:
+        faults = new_ward_faults()
+        check("the 2026-ward files equal their release", not faults, faults[:5])
+        check("the 2026-ward page is there", "new-wards/index.html" in pages)
+    else:
+        check("no 2026-ward page or file", not present, present[:5])
     check("the licence texts ship", "MapLibre contributors" in texts["third-party-notices.txt"])
 
     listing = "".join(f"{sha(path)}  {name}\n" for name, path in files.items())
@@ -185,7 +234,9 @@ def run(expect: str | None) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check web/out before a production deploy.")
     parser.add_argument("--expect", help="the tree hash recorded at the review")
-    failed = run(parser.parse_args().expect)
+    parser.add_argument("--new-wards", action="store_true", help="the 2026-ward page is published")
+    args = parser.parse_args()
+    failed = run(args.expect, args.new_wards)
     print(f"{len(failed)} CHECKS FAILED: DO NOT DEPLOY" if failed else "ALL CHECKS PASS")
     return 1 if failed else 0
 

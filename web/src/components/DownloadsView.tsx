@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { downloadUrl, filesFor } from '@/lib/downloads'
 import { RELEASE_REPO } from '@/lib/figures'
 import type { SiteManifest } from '@/lib/site'
@@ -77,6 +78,19 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
         </table>
       </div>
 
+      {process.env.NEW_WARDS === '1' && (
+        <>
+          <h2>Files for the 2026 wards</h2>
+          <p>
+            These are a separate set with their own version and terms. Download them from the{' '}
+            <Link href="/new-wards/" className="link">
+              2026 wards page
+            </Link>
+            .
+          </p>
+        </>
+      )}
+
       <h2>Per-ward files</h2>
       <p>
         The pipeline also writes one small JSON file per ward. They carry the same figures as the
@@ -87,7 +101,7 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
         describes them.
       </p>
       <p className="text-caption text-muted">
-        The files are hosted on GitHub, not on this site.
+        The release files are hosted on GitHub, not on this site.
       </p>
     </div>
   )

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { NewWardsMethod } from '@/components/NewWardsMethod'
 import { FIGURES, INTERVAL_NOTE } from '@/lib/figures'
 
 const th = 'border-t border-rule px-3 py-2 align-bottom font-semibold'
@@ -165,6 +166,8 @@ export function MethodView({ municipal }: { /** False when the release withholds
       </p>
         </>
       )}
+
+      {process.env.NEW_WARDS === '1' && <NewWardsMethod />}
 
       <h2>Limits</h2>
       <ul>
