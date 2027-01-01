@@ -210,7 +210,10 @@ def readme_text(weak_provinces: dict[str, float], small_wards: float | None) -> 
             "The carried and people columns stay under Stats SA's terms: credit Stats SA, say the",
             "analysis is your own processing, and get its written permission before selling them.",
             "What this project computed (the model columns, basis, very_uncertain and",
-            "share_of_old_ward) is under CC BY-NC 4.0: credit Ubayd Hattas, sa-ward-population, and",
+            (
+                "share_of_old_ward) is under CC BY-NC 4.0: credit Ubayd Hattas, "
+                "sa-ward-population, and"
+            ),
             "no commercial use. https://creativecommons.org/licenses/by-nc/4.0/",
             "Full text: LICENSE-NEW-WARDS.md in",
             "https://github.com/ubayd-hattas/sa-ward-population",
