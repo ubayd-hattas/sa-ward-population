@@ -16,9 +16,11 @@
 
 ## Second verdict
 
-**GO** for the rebuilt folder, tree hash `1bf555f79ce73c6aa8517538ee610c1bb6765b2e993aa34096cc350246bda748`, with no blockers. The launch check refused every copy the reviewer damaged on purpose. Four small points were left, all fixed afterwards: the ward card still had the old use line, two of the page checks were weak, the 2026 section did not point to the "Not for" list, and one unclear word in the licence file.
+**GO** for the rebuilt folder, tree hash `1bf555f79ce73c6aa8517538ee610c1bb6765b2e993aa34096cc350246bda748`, with no blockers. The launch check refused the copies with lost range warnings, version, method section or licence name. It passed two that had lost only a link in the page text, fixed afterwards. Four small points were left, all fixed afterwards: the ward card still had the old use line, two of the page checks were weak, the 2026 section did not point to the "Not for" list, and one unclear word in the licence file.
 
-Those fixes mean the folder to publish is a later build. Its hash is in `docs/progress-log.md` or in the hand-over to Ubayd, and only that folder may be deployed.
+## Third verdict, on the folder to publish
+
+**GO** for exactly the folder with tree hash `f036950cdf4eb9761a0cb0840fda447efe5cdd078b744c8c3b83f8fbbda97886`, built from commit `109d0c8`. File by file, only the two intended texts differ from the build before it, apart from the build ID and one renamed script. The data files are identical. A rebuild gets a new hash and is not covered.
 
 ## Not checked by the reviewer
 
