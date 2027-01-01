@@ -1,4 +1,4 @@
-"""Count 2016 buildings in each crosswalk atom, in Earth Engine (T1.8).
+"""Count buildings in each crosswalk atom, in Earth Engine (T1.8: 2016; M30: 2022).
 
 Atoms go to Earth Engine inside the export request itself, in chunks under the request limit
 and under `CHUNK_FEATURES` features so that one `getInfo` can read a chunk's result back. Each
@@ -51,14 +51,15 @@ class AtomChunk:
     features: list[dict[str, Any]]
     crs: str
     digest: str
+    params: BuildingParams = COUNT_PARAMS
 
     @property
     def output(self) -> str:
-        return f"{OUTPUT_FOLDER}/atoms_{COUNT_PARAMS.year}_{self.index:03d}_{self.digest}"
+        return f"{OUTPUT_FOLDER}/atoms_{self.params.year}_{self.index:03d}_{self.digest}"
 
     @property
     def description(self) -> str:
-        return f"wardpop_atoms_{COUNT_PARAMS.year}_{self.index:03d}_{self.digest}"
+        return f"wardpop_atoms_{self.params.year}_{self.index:03d}_{self.digest}"
 
 
 class PiecesClient(TaskClient, Protocol):
@@ -74,6 +75,7 @@ def chunk_atoms(
     atoms: pl.DataFrame,
     max_bytes: int = CHUNK_BYTES,
     max_features: int = CHUNK_FEATURES,
+    params: BuildingParams = COUNT_PARAMS,
 ) -> list[AtomChunk]:
     """Chunks of atoms in 2020-ward order (neighbours together), under both limits."""
     ordered = atoms.sort(["ward_id_2020", "atom_id"])
@@ -104,12 +106,12 @@ def chunk_atoms(
         digest = short_hash(
             ATOM_COUNT_METHOD_VERSION,
             config.BUILDINGS_TEMPORAL_ID,
-            COUNT_PARAMS.key(),
+            params.key(),
             crs,
             *ids,
             *(ordered["geometry"][i] for i in members),
         )
-        chunks.append(AtomChunk(index, ids, [features[i] for i in members], crs, digest))
+        chunks.append(AtomChunk(index, ids, [features[i] for i in members], crs, digest, params))
     return chunks
 
 
@@ -167,20 +169,23 @@ def count_atoms(
     log_path: Path,
     echo: Callable[[str], None] = print,
     sleep: Callable[[float], None] = time.sleep,
+    params: BuildingParams = COUNT_PARAMS,
 ) -> tuple[pl.DataFrame, list[ExportOutcome]]:
-    chunks = chunk_atoms(atoms)
+    chunks = chunk_atoms(atoms, params=params)
     client.ensure_folder(config.EE_ASSET_FOLDER)
     client.ensure_folder(OUTPUT_FOLDER)
     echo(f"{atoms.height:,} atoms in {len(chunks)} chunks")
     specs = [
-        ExportSpec(c.description, c.output, partial(client.start_atom_count, c, COUNT_PARAMS))
+        ExportSpec(c.description, c.output, partial(client.start_atom_count, c, params))
         for c in chunks
     ]
     outcomes = run_exports(client, specs, log_path, sleep=sleep, echo=echo)
     counts = read_counts(client, chunks, atoms)
     low = [(c, v) for c, v in coverage_by_chunk(counts, chunks) if v < COVERAGE_MIN]
     if low:
-        raise PiecesError(f"2016 layer covers under {COVERAGE_MIN:.0%} of chunks {low[:5]}")
+        raise PiecesError(
+            f"{params.year} layer covers under {COVERAGE_MIN:.0%} of chunks {low[:5]}"
+        )
     return counts, outcomes
 
 

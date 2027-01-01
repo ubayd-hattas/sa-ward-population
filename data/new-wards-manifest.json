@@ -1,0 +1,19 @@
+{
+  "note": "Raw files for the 2026-ward product only. Kept apart from raw-manifest.json so that `wardpop all` (v1.0.0) does not see a change. Files sit in data/raw and are never committed.",
+  "files": [
+    {
+      "file": "MDB_Wards_2026.zip",
+      "logical_name": "mdb_wards_2026_shapefile",
+      "source": "MDB open data portal, dataset 'MDB Wards 2026' (item 30b6e281a5074eddbf1a3f82aa00459e): https://opendata.arcgis.com/api/v3/datasets/30b6e281a5074eddbf1a3f82aa00459e_0/downloads/data?format=shp&spatialRefId=3857",
+      "downloaded": "2026-12-25",
+      "downloaded_by": "agent, with Ubayd's yes",
+      "boundary_year": 2026,
+      "records": 4485,
+      "unique_ward_ids": 4485,
+      "licence": "MDB's own text on the item, quoted in docs/data-sources.md: public use with credit, no sale, no passing changed data on as MDB's product.",
+      "projection": "Web Mercator as written in the .prj. Reproject before measuring area.",
+      "sha256": "8a6be836a67fc665ec3d6d528354fa19f5f525f82d221ee13b43c150bba3ac8a",
+      "bytes": 34586733
+    }
+  ]
+}

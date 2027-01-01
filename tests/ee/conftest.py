@@ -74,6 +74,12 @@ class FakeEe:
                 return self.tasks[task_id][0]
         return None
 
+    def find_completed_task(self, description: str) -> TaskStatus | None:
+        for task_id, desc in self.descriptions.items():
+            if desc == description and self.tasks[task_id][0].state == "COMPLETED":
+                return self.tasks[task_id][0]
+        return None
+
     def task_status(self, task_id: str) -> TaskStatus:
         queue = self.tasks[task_id]
         status = queue.pop(0) if len(queue) > 1 else queue[0]

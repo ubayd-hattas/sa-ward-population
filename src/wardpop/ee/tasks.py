@@ -19,6 +19,8 @@ from typing import Protocol
 
 # Legacy task states, as returned by `Task.list()` and `getTaskStatus`.
 ACTIVE_STATES = frozenset({"READY", "RUNNING", "CANCEL_REQUESTED"})
+POLL_TRIES = 20
+POLL_RETRY_SECONDS = 30.0
 LOG_FIELDS = ("time_utc", "description", "output", "state", "eecu_seconds")
 
 
@@ -40,6 +42,9 @@ class TaskClient(Protocol):
 
     def find_active_task(self, description: str) -> TaskStatus | None:
         """A queued or running task with this description, if any."""
+
+    def find_completed_task(self, description: str) -> TaskStatus | None:
+        """The latest completed task with this description, if Earth Engine still lists one."""
 
     def task_status(self, task_id: str) -> TaskStatus: ...
 
@@ -79,6 +84,47 @@ def append_log(log_path: Path, outcome: ExportOutcome) -> None:
         )
 
 
+def poll(
+    client: TaskClient,
+    task_id: str,
+    sleep: Callable[[float], None],
+    echo: Callable[[str], None],
+) -> TaskStatus:
+    """`task_status`, tried again after an error.
+
+    Reading a status changes nothing, so a retry is safe. Stopping instead would leave tasks
+    running that nothing logs.
+    """
+    for tries_left in reversed(range(POLL_TRIES)):
+        try:
+            return client.task_status(task_id)
+        except Exception as err:
+            if tries_left == 0:
+                raise
+            echo(f"  could not read a task's status ({type(err).__name__}), trying again")
+            sleep(POLL_RETRY_SECONDS)
+    raise AssertionError("unreachable")
+
+
+def skipped(client: TaskClient, description: str, output: str, log_path: Path) -> ExportOutcome:
+    """Log an export whose output exists.
+
+    When no row holds its cost, the run that started it was cut off before logging it. Its
+    hours then go in the log now, so that the monthly guard counts them.
+    """
+    logged = log_path.exists() and any(
+        row["output"] == output and row["state"] == "COMPLETED"
+        for row in csv.DictReader(log_path.read_text(encoding="utf-8").splitlines())
+    )
+    if not logged:
+        done = client.find_completed_task(description)
+        if done is not None:
+            append_log(log_path, ExportOutcome(description, output, done.state, done.eecu_seconds))
+    outcome = ExportOutcome(description, output, "SKIPPED", None)
+    append_log(log_path, outcome)
+    return outcome
+
+
 def run_export(
     client: TaskClient,
     description: str,
@@ -91,8 +137,7 @@ def run_export(
 ) -> ExportOutcome:
     """Skip if `output` exists, join a running task with the same description, else start."""
     if client.asset_exists(output):
-        outcome = ExportOutcome(description, output, "SKIPPED", None)
-        append_log(log_path, outcome)
+        outcome = skipped(client, description, output, log_path)
         echo(f"  skip   {description}: output exists")
         return outcome
     active = client.find_active_task(description)
@@ -102,10 +147,10 @@ def run_export(
     else:
         task_id = start()
         echo(f"  start  {description}")
-    status = client.task_status(task_id)
+    status = poll(client, task_id, sleep, echo)
     while status.state in ACTIVE_STATES:
         sleep(poll_seconds)
-        status = client.task_status(task_id)
+        status = poll(client, task_id, sleep, echo)
     outcome = ExportOutcome(description, output, status.state, status.eecu_seconds)
     append_log(log_path, outcome)
     if status.state != "COMPLETED":
@@ -140,10 +185,7 @@ def run_exports(
     outcomes: dict[str, ExportOutcome] = {}
     for spec in specs:
         if client.asset_exists(spec.output):
-            outcomes[spec.description] = ExportOutcome(
-                spec.description, spec.output, "SKIPPED", None
-            )
-            append_log(log_path, outcomes[spec.description])
+            outcomes[spec.description] = skipped(client, spec.description, spec.output, log_path)
             continue
         active = client.find_active_task(spec.description)
         task_id = active.task_id if active is not None else spec.start()
@@ -154,7 +196,7 @@ def run_exports(
     failures: list[str] = []
     while waiting:
         for task_id in list(waiting):
-            status = client.task_status(task_id)
+            status = poll(client, task_id, sleep, echo)
             if status.state in ACTIVE_STATES:
                 continue
             spec = waiting.pop(task_id)

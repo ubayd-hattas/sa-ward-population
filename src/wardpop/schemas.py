@@ -121,7 +121,7 @@ def _parent_code(present: bool) -> pa.Column:
 
 # Whether a ward table carries its own municipality and district codes. The 2011 boundary
 # file labels its wards with 2016 municipality codes, so the 2011 table leaves both empty.
-WARD_PARENT_CODES: dict[int, bool] = {2020: True, 2016: True, 2011: False}
+WARD_PARENT_CODES: dict[int, bool] = {2026: True, 2020: True, 2016: True, 2011: False}
 
 
 def wards_schema(year: int) -> pa.DataFrameSchema:

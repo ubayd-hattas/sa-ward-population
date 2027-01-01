@@ -4,7 +4,14 @@ from pathlib import Path
 import pytest
 from conftest import FakeEe
 
-from wardpop.ee.tasks import EeTaskError, run_export, short_hash
+from wardpop.ee.tasks import (
+    EeTaskError,
+    ExportSpec,
+    TaskStatus,
+    run_export,
+    run_exports,
+    short_hash,
+)
 
 
 def start_with(fake: FakeEe, description: str, output: str) -> str:
@@ -86,3 +93,47 @@ def test_short_hash_is_stable_and_sensitive() -> None:
     assert short_hash("a", b"b") != short_hash("a", b"c")
     assert short_hash("ab", "c") != short_hash("a", "bc")  # parts are separated
     assert len(short_hash("x")) == 8
+
+
+def test_a_cut_off_run_has_its_cost_logged_once_on_the_next(fake: FakeEe, tmp_path: Path) -> None:
+    log = tmp_path / "log.csv"
+    task_id = start_with(fake, "d1", "out/a")
+    while fake.task_status(task_id).state != "COMPLETED":
+        pass  # the run that started it is gone; Earth Engine finishes on its own
+    specs = [ExportSpec("d1", "out/a", lambda: pytest.fail("must not start"))]
+    for _ in range(2):
+        run_exports(fake, specs, log, echo=lambda _: None)
+    assert [(r["state"], r["eecu_seconds"]) for r in log_rows(log)] == [
+        ("COMPLETED", "12.500"),
+        ("SKIPPED", ""),
+        ("SKIPPED", ""),
+    ]
+
+
+def test_a_dropped_connection_while_waiting_does_not_end_the_run(
+    fake: FakeEe, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, drops = fake.task_status, [ConnectionError("gone"), TimeoutError("slow")]
+
+    def flaky(task_id: str) -> TaskStatus:
+        if drops:
+            raise drops.pop()
+        return real(task_id)
+
+    monkeypatch.setattr(fake, "task_status", flaky)
+    specs = [ExportSpec("d1", "out/a", lambda: start_with(fake, "d1", "out/a"))]
+    done = run_exports(fake, specs, tmp_path / "log.csv", sleep=lambda _: None, echo=lambda _: None)
+    assert done[0].state == "COMPLETED"
+    assert fake.started == ["d1"]
+
+
+def test_an_error_that_does_not_go_away_is_raised(
+    fake: FakeEe, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(task_id: str) -> TaskStatus:
+        raise ConnectionError("gone")
+
+    monkeypatch.setattr(fake, "task_status", broken)
+    specs = [ExportSpec("d1", "out/a", lambda: start_with(fake, "d1", "out/a"))]
+    with pytest.raises(ConnectionError):
+        run_exports(fake, specs, tmp_path / "log.csv", sleep=lambda _: None, echo=lambda _: None)
