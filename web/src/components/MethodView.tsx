@@ -1,8 +1,12 @@
 import Link from 'next/link'
+import { NewWardsMethod } from '@/components/NewWardsMethod'
 import { FIGURES, INTERVAL_NOTE } from '@/lib/figures'
 
 const th = 'border-t border-rule px-3 py-2 align-bottom font-semibold'
 const td = 'border-t border-rule px-3 py-2 align-top tabular-nums'
+
+// True only in a build with the 2026-ward page.
+const NEW_WARDS = process.env.NEW_WARDS === '1'
 
 export function MethodView({ municipal }: { /** False when the release withholds the municipal files (W17). */ municipal: boolean }) {
   const f = FIGURES
@@ -166,6 +170,8 @@ export function MethodView({ municipal }: { /** False when the release withholds
         </>
       )}
 
+      {NEW_WARDS && <NewWardsMethod />}
+
       <h2>Limits</h2>
       <ul>
         <li>
@@ -208,14 +214,16 @@ export function MethodView({ municipal }: { /** False when the release withholds
         </li>
         <li>
           <strong>No census-informed model.</strong> A planned model that used Census 2011
-          figures was dropped after its own test failed. This site shows the buildings-only
-          model.
+          figures was dropped after its own test failed.{' '}
+          {NEW_WARDS
+            ? 'The model on this site uses buildings and land data only.'
+            : 'This site shows the buildings-only model.'}
         </li>
       </ul>
 
       <h2>Not for</h2>
       <p>
-        These estimates are not for allocating funds or services, for legal or electoral
+        {NEW_WARDS ? 'The 2020-ward estimates' : 'These estimates'} are not for allocating funds or services, for legal or electoral
         processes, for anything that needs current or official figures, or for any use finer than
         a ward. Official figures are the ones to use for official purposes. Areas where
         independent estimates differ from Stats SA&rsquo;s may deserve a closer look, and nothing

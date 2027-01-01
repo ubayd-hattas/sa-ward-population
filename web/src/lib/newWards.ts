@@ -29,7 +29,9 @@ export const DIFFERENCE_NOTE =
   'A difference shows that two methods disagree. It does not show which is closer.'
 export const UNMEASURED_NOTE = 'How often this interval holds on the new wards cannot be measured.'
 export const USE_LINE =
-  'For planning services. Not for ward delimitation, election results or claims about a party.'
+  'For planning services, read beside official figures. Not for deciding on their own how funds ' +
+  'or services are allocated, and not for ward delimitation, election results or claims about a ' +
+  'party.'
 export const PRIOR_WORK_URL = 'https://ddekadt.com/elections/sa-2026/'
 
 export type Basis = 'unchanged' | 'moved_whole' | 'split'

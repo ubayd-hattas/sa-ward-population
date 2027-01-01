@@ -124,4 +124,31 @@ From 1.0.0 a change to any file, column or type is a major version. Description 
 
 Ubayd Hattas maintains it, in spare time, around his studies. Contact: uhattas@gmail.com. Corrections and questions about the method are welcome.
 
-The plan is to keep the release files on GitHub Releases, so that they stay available and checksummed if the project stops being maintained. There is no promise of updates: this is a 2022 snapshot, and a new census year or new ward boundaries would need a new project, not a new version of this one.
+The plan is to keep the release files on GitHub Releases, so that they stay available and checksummed if the project stops being maintained. There is no promise of updates: this is a 2022 snapshot, and a new census year or new ward boundaries would need a new project, not a new version of this one. The 2026-ward files in section 10 are kept apart for that reason, with their own version and licence file.
+
+## 10. The 2026-ward files (separate product, version 0.1.0)
+
+**Status: built and reviewed on 1 January 2027, not published.** They are not part of release 1.0.0, and its files and figures do not change.
+
+Two figures for each of the 4,485 wards of 2026. Both describe 2022 people on 2026 boundaries, so areas that have grown since will be too low.
+
+| File | Rows | What it holds |
+|---|---|---|
+| `new_wards_2022.csv` | 4,485 | The carried figure with its range, and the model estimate with its 90% interval |
+| `new_wards_sources.csv` | 8,225 | The 2020 wards behind each 2026 ward, the share of each figure that moved, and the people |
+| `README.txt` | | Limits, terms and credits for someone who has only the files |
+| `manifest.json` | | Version, date and hashes. Kept with the build, not on the site |
+
+Columns are described in `docs/notes/new-wards-files.md`. Codes are text. 2020 and 2026 wards are never joined by code, because codes are reused for different areas.
+
+**The carried figure** is Stats SA's 2022 ward figure, split between the 2026 wards by where the buildings were in 2022 (Open Buildings 2.5D Temporal). 1,047 wards did not change and show Stats SA's own figure. 101 were made with almost no splitting. 3,337 were split and have a range. Where a 2020 figure looks too low or too high for the area, the carried figure will too. The files and the page say this for every ward and single out none (decision W3).
+
+**The range** comes from running the same method on the 2011 to 2016 ward changes, where Stats SA's own realigned figures exist. With each province held out, 90.0% of 3,201 wards fell inside it. It was too narrow in three groups: the Northern Cape (68.7%), the Western Cape (79.5%) and, in the other provinces, wards with a figure under 5,000 (74.5% of 137). The last group was found in review, after the marks were judged. The page says so on the wards concerned. We do not know that 90% of 2026 wards fall inside their range, and it leaves out errors in the 2022 source figures. 553 wards are marked "very uncertain".
+
+**The model estimate** is in section 13 of the model card.
+
+**Sources.** Stats SA's 2022 ward figures, and its 2011 figures for the range test. MDB's 2026 ward boundaries ("MDB Wards 2026", downloaded 25 December 2026, hash in `data/new-wards-manifest.json`), with the 2011, 2016 and 2020 boundaries. Google Open Buildings and the other model inputs in section 4. Prior work: [Daniel de Kadt and Lethokuhle Sikosana](https://ddekadt.com/elections/sa-2026/), who moved the same figures by another method. Terms are in `LICENSE-NEW-WARDS.md`.
+
+**Use.** They can help with planning services, read beside official figures (decision W24). They are not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party.
+
+**Checks.** The pass marks were fixed before the results (`docs/notes/new-wards-method.md`), and two reviewers recomputed the figures (`docs/review-notes/new-wards-figures.md` and `new-wards-estimates.md`). The checks that national and municipal totals are kept, and that the building layer covers the land, are checks of the code. They say nothing about accuracy.

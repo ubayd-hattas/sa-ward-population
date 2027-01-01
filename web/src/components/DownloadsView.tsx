@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { downloadUrl, filesFor } from '@/lib/downloads'
 import { RELEASE_REPO } from '@/lib/figures'
 import type { SiteManifest } from '@/lib/site'
@@ -11,7 +12,7 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
       <h1 className="font-display text-h1">Downloads</h1>
       <p className="mt-4 text-lede">
         The release files, as published on GitHub under release {version}. They hold every
-        ward and municipal estimate on this site, with the same intervals. The people per km²
+        estimate on this site for the 2020 wards and the municipalities, with the same intervals. The people per km²
         figures on the map also use ward areas, which are not in the release files.
       </p>
       <ul>
@@ -77,6 +78,19 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
         </table>
       </div>
 
+      {process.env.NEW_WARDS === '1' && (
+        <>
+          <h2>Files for the 2026 wards</h2>
+          <p>
+            These are a separate set with their own version and terms. Download them from the{' '}
+            <Link href="/new-wards/" className="link">
+              2026 wards page
+            </Link>
+            .
+          </p>
+        </>
+      )}
+
       <h2>Per-ward files</h2>
       <p>
         The pipeline also writes one small JSON file per ward. They carry the same figures as the
@@ -87,7 +101,9 @@ export function DownloadsView({ manifest }: { manifest: SiteManifest }) {
         describes them.
       </p>
       <p className="text-caption text-muted">
-        The files are hosted on GitHub, not on this site.
+        {process.env.NEW_WARDS === '1'
+          ? 'The release files are hosted on GitHub. The 2026-ward files are on this site.'
+          : 'The files are hosted on GitHub, not on this site.'}
       </p>
     </div>
   )

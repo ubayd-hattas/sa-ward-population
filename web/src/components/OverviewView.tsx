@@ -113,6 +113,12 @@ export function OverviewView({ manifest, wards }: { manifest: SiteManifest; ward
       <p>
         Wards are the 2020 wards. The 2026 elections use different ones, and these estimates do
         not carry over to them.
+        {process.env.NEW_WARDS === '1' && (
+          <>
+            {' '}The <Link href="/new-wards/" className="link">2026 wards</Link> page has separate
+            2022 figures for the new boundaries.
+          </>
+        )}
       </p>
     </div>
   )

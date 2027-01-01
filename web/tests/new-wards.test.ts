@@ -44,7 +44,7 @@ describe('the wording of one ward', () => {
       'Model estimate, 2022, on the 2026 ward',
       '90% interval: 4 700 to 8 900 people.',
       'Notes',
-      'For planning services. Not for ward delimitation, election results or claims about a party.',
+      'For planning services, read beside official figures. Not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party.',
       'Credits',
       'https://ddekadt.com/elections/sa-2026/',
     ].map((part) => t.indexOf(part))

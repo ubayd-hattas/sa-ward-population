@@ -167,7 +167,7 @@ Wherever an interval appears in a release file, on the site or in these document
 3. **Detection quality varies.** Dense informal settlement, tree cover and cloudy regions have less reliable building detection. The temporal layer's confidence is uncalibrated.
 4. **Dates do not match exactly.** Census night was in early 2022. Building layers are mid-year or undated.
 5. **Wide intervals.** See section 9. The intervals are honest about a model that is often several tens of percent from Stats SA's figure, and they are wide for that reason.
-6. **Boundaries are the 2020 wards.** The 2026 elections use different wards. Estimates do not transfer to them.
+6. **Boundaries are the 2020 wards.** The 2026 elections use different wards. Estimates do not transfer to them. Section 13 covers the separate 2026-ward figures.
 7. **One year.** A 2022 snapshot. Not a current figure, and no projection.
 8. **Errors cluster in space.** Moran's I is 0.363. A region where the model is off tends to be off across neighbouring wards.
 9. **Where estimates differ most.** Farmland (27.8% median) and suburban wards (25.2%) differ most from Stats SA's figures among the larger types. By province, NC differs most (32.4% on district folds), and its intervals cover 84.9% of wards, 76.7% when the province is held out. GT's differences grow most when the province is held out (19.5% to 27.9%), and its intervals cover 85.1% then.
@@ -204,3 +204,15 @@ Only published, aggregated figures are used. There is no individual-level or hou
 Cite as: Hattas, U. (2026). *Independent model estimates of 2022 population for South African wards, release 1.0.0.* https://github.com/ubayd-hattas/sa-ward-population/releases/tag/v1.0.0. Independent model estimate, not an official statistic. Include the interval with any ward figure you quote, and credit Stats SA, with the product name, for any official figure.
 
 To report a problem, email uhattas@gmail.com with the ward code and what you saw.
+
+## 13. The model on the 2026 wards
+
+The estimates above are for the 2020 wards. A separate product, version 0.1.0, puts 2022 figures on the 2026 wards. `docs/data-card.md` section 10 describes it and gives its status.
+
+- **What it is.** 1,047 wards have the same boundary as in 2020 and keep their 1.0.0 estimate and interval. The other 3,388 estimates come from the same five district-fold models, run on features extracted again on the 2026 shapes. Nothing was tuned again.
+- **Blank wards.** 50 of the 4,485 wards have no estimate. They touch 2020 wards from more than one fold, so no fold's model is free of training data from them.
+- **No accuracy figure exists.** There is no official 2022 figure on the 2026 wards. How often the 90% interval holds on the changed wards cannot be measured. On the 2020 wards it held Stats SA's figure for 90.9% (section 9).
+- **Consistency check, not accuracy.** In 127 municipalities the changed wards cover the same land in both years. The new estimates add up to within 10% of the old ones in 121 of them (95.3%, against a mark of 95%), with a median gap of 1.88%. One fewer would have failed. The gaps in the other six run from -19.3% to +35.9%, and four of the six are in the Western Cape.
+- **Use.** They can help with planning services, read beside official figures (decision W24). They are not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party. The rest of section 3 applies.
+
+The method and its pass marks were written first, in `docs/notes/new-wards-method.md`. The review is in `docs/review-notes/new-wards-estimates.md`.

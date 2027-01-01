@@ -35,7 +35,7 @@ Empty rules: `carried_low` and `carried_high` are both empty for `unchanged` and
 
 Rows that round to 0 people are left out. People are rounded row by row, so a ward's rows can add up to 1 or 2 more or fewer than its figure. A share of 0.0 means under 0.01%.
 
-**`README.txt`**: what the page says beside the figures (what they are, where the range was too narrow in the test, use, credits), for someone who only has the files.
+**`README.txt`**: what the page says beside the figures (what they are, where the range was too narrow in the test, use, terms, credits), for someone who only has the files. The full terms are in `LICENSE-NEW-WARDS.md`.
 
 **`manifest.json`**: `version`, `created_utc`, `rows`, the SHA-256 of each file, `weak_provinces` (a list of province codes) and `weak_province_coverage` (province code to the share of wards inside the range when that province was held out), `small_wards` (`under`, `coverage`, or null) and `readme_sha256`.
 
@@ -45,7 +45,8 @@ Behind a build flag, `NEW_WARDS=1`. Without the flag the built site holds no pag
 
 - `/new-wards/`: find a ward by municipality and number. `?ward=<ward_id>` opens it directly, so a link to one ward can be shared. The view prints on one A4 page.
 - One ward shows, in this order: the carried figure with its range, what the range means, which 2020 wards it came from, the model estimate with its interval, the notes that apply, the credits.
-- A download link for the README and each CSV.
+- A download link for the README and each CSV, with the version and date of the files.
+- The Overview, Method, Downloads and About pages mention the product in the same build, and only then (W25).
 
 ## Words
 
@@ -61,6 +62,6 @@ Behind a build flag, `NEW_WARDS=1`. Without the flag the built site holds no pag
 - In a weak province, beside the range: "In our test, <share> in 100 wards in <province> fell inside this range. The target is 90, so the range is too narrow here." The share comes from the manifest, never typed into the page.
 - A ward with a range, a figure under 5,000 and no weak-province note: "In our test, <share> in 100 wards with a figure under 5 000 fell inside this range. The target is 90, so the range is too narrow here." Both numbers come from the manifest.
 - On every ward: "The carried figure starts from Stats SA's figures for the 2020 wards. Where one of those looks too low or too high for the area, the carried figure will too." No ward is singled out for it (W3).
-- Use line: "For planning services. Not for ward delimitation, election results or claims about a party."
+- Use line: "For planning services, read beside official figures. Not for deciding on their own how funds or services are allocated, and not for ward delimitation, election results or claims about a party."
 - Credits: Stats SA (Ward Level Small Area Population Estimates, 2022), Municipal Demarcation Board (2026 ward boundaries), Google Open Buildings 2.5D Temporal. Prior work: Daniel de Kadt and Lethokuhle Sikosana, https://ddekadt.com/elections/sa-2026/
 - No ranking, no "top" list, no sort by figure or by difference.
